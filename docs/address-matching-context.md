@@ -183,7 +183,13 @@ candidate -> confirmed | rejected
 Структура локального каталога:
 
 ```text
-raw/events-last-100.json
+corpora/chechenenergo-last-100-2026-07-16/events.json
+corpora/chechenenergo-last-100-2026-07-16/event-index.jsonl
+corpora/chechenenergo-last-100-2026-07-16/manifest.json
+corpora/chechenenergo-last-100-2026-07-16/events.json.sha256
+corpora/chechenenergo-last-100-2026-07-16/validation.json
+tools/freeze_corpus.py
+tools/validate_corpus.py
 analysis/summary.json
 analysis/entities.json
 analysis/events.csv
@@ -193,6 +199,9 @@ analysis/unparsed-events.json
 
 Каталог не является обязательной частью проекта и может отсутствовать в
 другом окружении.
+
+Полный формат снимка, правила валидации и ограничение baseline описаны в
+[`local-corpus-protocol.md`](local-corpus-protocol.md).
 
 ### Выборка
 
@@ -205,6 +214,17 @@ analysis/unparsed-events.json
 ```text
 11 февраля 2026 года — 16 июля 2026 года
 ```
+
+Эти 100 полных payload событий заморожены как неизменяемый baseline
+`chechenenergo-last-100-2026-07-16`. SHA-256 канонического `events.json`:
+
+```text
+35cd06fe44d49fd48d9ced0bdc0af4b8f0a57ffadfa6cb25dd7d2b54d6aff3c3
+```
+
+Исходные JSON-оболочки API-страниц для baseline не сохранились до отбора
+событий. Это известное ограничение задокументировано в манифесте; baseline не
+перезагружается с сайта во избежание подмены уже зафиксированных данных.
 
 ### Первичные результаты
 
