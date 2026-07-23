@@ -321,6 +321,21 @@ aliases без независимого подтверждения.
 [`chechenenergo-publication-grammar.md`](chechenenergo-publication-grammar.md)
 и [`extraction-rule-reliability.md`](extraction-rule-reliability.md).
 
+### Локальный прототип знаний
+
+Локальный SQLite-прототип пересобрал 100 baseline-событий в 348 сегментов,
+2 734 наблюдения сущностей и 2 583 наблюдения отношений. Они агрегированы в
+1 312 candidates: 964 сущности, 295 отношения и 53 скобочных кандидата aliases.
+Каждый candidate имеет обратную трассировку к событию, сегменту и правилу, но
+все остаются `candidate` с `confidence: unassessed`.
+
+Проверка повторного запуска не добавила дубликатов, а смена версии грамматики
+создала отдельный сохраненный `parse_run`. Связь Алхан-Чурта с Шатойской не
+была выдумана: в baseline нет явного синтаксического доказательства. Подробный
+контракт и результаты находятся в
+[`local-knowledge-prototype-contract.md`](local-knowledge-prototype-contract.md)
+и [`local-knowledge-prototype-results.md`](local-knowledge-prototype-results.md).
+
 ### Сложность исходного формата
 
 Некоторые сегменты содержат очень длинные плоские перечисления. Самый длинный
