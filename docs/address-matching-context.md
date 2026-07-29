@@ -349,6 +349,21 @@ aliases без независимого подтверждения.
 [`entity-normalization-rules.md`](entity-normalization-rules.md) и
 [`alias-rules.md`](alias-rules.md).
 
+### Уверенность и проверка кандидатов
+
+Политика `stage7-v1` оценила 1 312 локальных candidates: 126 попали в
+`auto_confirm`, 676 — в `review`, 424 — в `insufficient`, 86 — в `conflict`.
+Автоматическое подтверждение намеренно ограничено 126 устойчивыми
+типизированными лексическими терминами районов и населенных пунктов. Оно не
+создало ни одного `contains`, `source_scope` или `alias_of`.
+
+Ручная отложенная проверка 24 автоматически подтверждаемых терминов дала
+24 корректных результата в этой узкой области (наблюдаемая precision 100%).
+Все отношения и aliases остаются вне подтвержденных фактов, а production-
+матчинг не меняется. Политика и полная агрегированная сводка находятся в
+[`knowledge-confidence-policy.md`](knowledge-confidence-policy.md) и
+[`candidate-verification-results.md`](candidate-verification-results.md).
+
 ### Сложность исходного формата
 
 Некоторые сегменты содержат очень длинные плоские перечисления. Самый длинный
