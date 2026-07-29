@@ -693,6 +693,9 @@ new -> candidate -> confirmed | rejected | superseded
 
 ## Этап 8. Проверить адресные сценарии локально
 
+Контракт сценариев:
+[`local-address-resolution-scenarios.md`](local-address-resolution-scenarios.md).
+
 ### Задачи
 
 1. Собрать набор тестовых пользовательских адресов: город и улица, поселок и
