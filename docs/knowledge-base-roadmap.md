@@ -787,6 +787,8 @@ new -> candidate -> confirmed | rejected | superseded
 - [x] Определён следующий допустимый массовый источник — официальный снимок
   ГАР с явной иерархией и сохранённым происхождением:
   [`official-address-source-protocol.md`](official-address-source-protocol.md).
+- [x] Создан отдельный валидированный prebaseline-corpus с API-страницами;
+  он расширяет наблюдения и не меняет immutable baseline или решение gate.
 - [ ] `confirmed_plus_probable` не дал дополнительного подтверждённого TP:
   переход к этапу 10 не разрешён.
 
