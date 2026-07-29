@@ -364,6 +364,19 @@ aliases без независимого подтверждения.
 [`knowledge-confidence-policy.md`](knowledge-confidence-policy.md) и
 [`candidate-verification-results.md`](candidate-verification-results.md).
 
+### Локальное разрешение пользовательских адресов
+
+На восьми пользовательских сценариях локальный resolver выдал 1 `known`,
+2 `partial` и 5 `unknown`. Он нашёл только четыре прямых совпадения
+подтверждённых лексических терминов и не применил ни одной территориальной
+связи или alias. В частности, Алхан-Чурт и Шатойская остались `unknown`.
+
+Это не оценка уведомлений: результат хранит объяснение названия, но не
+принимает решение о рассылке. Контракт, покрытие и необходимые внешние
+источники зафиксированы в
+[`local-address-resolution-scenarios.md`](local-address-resolution-scenarios.md)
+и [`local-address-resolution-results.md`](local-address-resolution-results.md).
+
 ### Сложность исходного формата
 
 Некоторые сегменты содержат очень длинные плоские перечисления. Самый длинный
