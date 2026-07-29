@@ -377,6 +377,19 @@ aliases без независимого подтверждения.
 [`local-address-resolution-scenarios.md`](local-address-resolution-scenarios.md)
 и [`local-address-resolution-results.md`](local-address-resolution-results.md).
 
+### Историческая симуляция
+
+Консервативный replay без будущих знаний сравнил 67 legacy-matches с 4
+объяснимыми `confirmed` matches; режим `confirmed_plus_probable` не добавил
+ни одного. Поэтому текущих candidates недостаточно для production-интеграции,
+несмотря на то, что выборочная проверка сохранившихся knowledge-matches не
+нашла ошибок.
+
+Этап 9 не пройден: нужны подтверждённые связи улиц с территориями, aliases и
+более полная notification-level разметка. Подробные метрики и блокеры описаны
+в [`historical-matching-simulation-protocol.md`](historical-matching-simulation-protocol.md)
+и [`historical-matching-simulation-results.md`](historical-matching-simulation-results.md).
+
 ### Сложность исходного формата
 
 Некоторые сегменты содержат очень длинные плоские перечисления. Самый длинный

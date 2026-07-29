@@ -744,8 +744,11 @@ new -> candidate -> confirmed | rejected | superseded
 
 ## Этап 9. Выполнить историческую симуляцию матчинга
 
-Протокол:
-[`historical-matching-simulation-protocol.md`](historical-matching-simulation-protocol.md).
+Статус: не пройден; production-интеграция запрещена.
+
+Протокол и результат:
+[`historical-matching-simulation-protocol.md`](historical-matching-simulation-protocol.md) и
+[`historical-matching-simulation-results.md`](historical-matching-simulation-results.md).
 
 ### Задачи
 
@@ -769,6 +772,18 @@ new -> candidate -> confirmed | rejected | superseded
 
 Новый подход дает измеримое улучшение и не ухудшает согласованные показатели
 без понятного продуктового компромисса.
+
+### Результат проверки
+
+- [x] Выполнен replay 100 событий и 348 сегментов с правилом
+  `event_date < target_date`.
+- [x] Сравнены 2 784 пары на каждый режим: `legacy` дал 67 matches,
+  `confirmed` — 4, `confirmed_plus_probable` — 4.
+- [x] Проверены 12 стратифицированных решений; knowledge-matches объяснимы,
+  а часть legacy-only решений оказалась ошибочной или неопределённой.
+- [x] Алхан-Чурт и Шатойская не связаны без доказательства.
+- [ ] `confirmed_plus_probable` не дал дополнительного подтверждённого TP:
+  переход к этапу 10 не разрешён.
 
 ## Этап 10. Спроектировать и реализовать production-интеграцию под feature flag
 
