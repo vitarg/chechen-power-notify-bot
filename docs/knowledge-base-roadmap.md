@@ -789,6 +789,8 @@ new -> candidate -> confirmed | rejected | superseded
   [`official-address-source-protocol.md`](official-address-source-protocol.md).
 - [x] Создан отдельный валидированный prebaseline-corpus с API-страницами;
   он расширяет наблюдения и не меняет immutable baseline или решение gate.
+- [x] Исчерпана точечная проверка development-адресов; набор с раскрытым
+  holdout исключён из replay, а до снимка ГАР новый TP безопасно не получить.
 - [ ] `confirmed_plus_probable` не дал дополнительного подтверждённого TP:
   переход к этапу 10 не разрешён.
 
