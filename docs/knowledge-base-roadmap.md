@@ -744,6 +744,9 @@ new -> candidate -> confirmed | rejected | superseded
 
 ## Этап 9. Выполнить историческую симуляцию матчинга
 
+Протокол:
+[`historical-matching-simulation-protocol.md`](historical-matching-simulation-protocol.md).
+
 ### Задачи
 
 1. Взять тестовые адреса и исторические публикации.
