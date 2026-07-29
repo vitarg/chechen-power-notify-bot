@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from app.subscriptions.catalog import ZoneCatalogEntry
 
 
 def address_confirm_keyboard() -> InlineKeyboardMarkup:
@@ -25,22 +29,45 @@ def addresses_keyboard(address_ids: list[int]) -> InlineKeyboardMarkup | None:
     )
 
 
-def zone_catalog_keyboard(zone_names: list[str], page: int, page_size: int = 8) -> InlineKeyboardMarkup:
+def zone_catalog_keyboard(
+    entries: Sequence[ZoneCatalogEntry],
+    page: int,
+    page_size: int = 8,
+    *,
+    search_mode: bool = False,
+) -> InlineKeyboardMarkup:
     start = page * page_size
-    visible = zone_names[start : start + page_size]
+    visible = entries[start : start + page_size]
     rows = [
-        [InlineKeyboardButton(text=f"Подписаться: {name}", callback_data=f"zone:add:{index}")]
-        for index, name in enumerate(visible, start=start)
+        [
+            InlineKeyboardButton(
+                text=_zone_button_text(entry),
+                callback_data=f"zone:add:{entry.selection_key}",
+            )
+        ]
+        for entry in visible
     ]
     navigation = []
     if page > 0:
         navigation.append(InlineKeyboardButton(text="← Назад", callback_data=f"zone:page:{page - 1}"))
-    if start + page_size < len(zone_names):
+    if start + page_size < len(entries):
         navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"zone:page:{page + 1}"))
     if navigation:
         rows.append(navigation)
+    rows.append([InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search")])
+    if search_mode:
+        rows.append([InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all")])
     rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _zone_button_text(entry: ZoneCatalogEntry) -> str:
+    suffix = f" · {entry.last_mentioned_on:%d.%m.%Y}"
+    available = 64 - len("➕ ") - len(suffix)
+    name = entry.display_name
+    if len(name) > available:
+        name = name[: max(available - 1, 1)].rstrip() + "…"
+    return f"➕ {name}{suffix}"
 
 
 def zone_subscriptions_keyboard(subscription_ids: list[int]) -> InlineKeyboardMarkup | None:

@@ -11,6 +11,7 @@ class AddAddress(StatesGroup):
 
 class ZoneSubscription(StatesGroup):
     waiting_for_selection = State()
+    waiting_for_search = State()
 
 
 class BroadcastFlow(StatesGroup):

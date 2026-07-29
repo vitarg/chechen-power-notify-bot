@@ -20,6 +20,7 @@ from app.matching.address import parse_user_address
 from app.services.container import AppContainer
 from app.services.messages import format_address_confirmation, format_history_item
 from app.services.sync import SyncService
+from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry
 
 user_router = Router(name="user")
 admin_router = Router(name="admin")
@@ -168,13 +169,81 @@ async def zones(message: Message, state: FSMContext, container: AppContainer) ->
 @user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:page:"))
 async def zone_page(callback: CallbackQuery, state: FSMContext) -> None:
     data = await state.get_data()
-    options = data.get("zone_options", [])
+    options = ZoneCatalog.from_payloads(data.get("zone_options", [])).entries
     page = int(callback.data.rsplit(":", 1)[1])
-    if not options or page < 0:
+    if not options or page < 0 or page * 8 >= len(options):
         await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
         return
     await state.update_data(zone_page=page)
-    await callback.message.edit_reply_markup(reply_markup=zone_catalog_keyboard(options, page))
+    await callback.message.edit_reply_markup(
+        reply_markup=zone_catalog_keyboard(
+            options,
+            page,
+            search_mode=bool(data.get("zone_search_query")),
+        )
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:search")
+async def start_zone_search(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(ZoneSubscription.waiting_for_search)
+    await callback.message.answer(
+        "Введите фрагмент названия зоны. Поиск учитывает только точное вхождение "
+        "после нормализации регистра, пробелов, дефисов и сокращений."
+    )
+    await callback.answer()
+
+
+@user_router.message(
+    ZoneSubscription.waiting_for_search,
+    F.text,
+    ~F.text.startswith("/"),
+)
+async def search_zone(message: Message, state: FSMContext) -> None:
+    data = await state.get_data()
+    catalog = ZoneCatalog.from_payloads(data.get("zone_all_options", []))
+    result = catalog.search(message.text or "")
+    if result.normalized_query is None:
+        await message.answer("Введите непустой фрагмент названия зоны.")
+        return
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(
+        zone_options=[entry.to_payload() for entry in result.entries],
+        zone_page=0,
+        zone_search_query=result.normalized_query,
+    )
+    if result.entries:
+        text = (
+            f"Найдено зон: {len(result.entries)}. Дата рядом с названием — "
+            "последнее сохранённое упоминание."
+        )
+    else:
+        text = "Точных вхождений не найдено. Похожие названия бот не подбирает."
+    await message.answer(
+        text,
+        reply_markup=zone_catalog_keyboard(result.entries, page=0, search_mode=True),
+    )
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:all")
+@user_router.callback_query(ZoneSubscription.waiting_for_search, F.data == "zone:all")
+async def show_all_zones(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    catalog = ZoneCatalog.from_payloads(data.get("zone_all_options", []))
+    if not catalog.entries:
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(
+        zone_options=catalog.to_payloads(),
+        zone_page=0,
+        zone_search_query=None,
+    )
+    await callback.message.answer(
+        "Полный список. Дата рядом с названием — последнее сохранённое упоминание.",
+        reply_markup=zone_catalog_keyboard(catalog.entries, page=0),
+    )
     await callback.answer()
 
 
@@ -185,12 +254,12 @@ async def add_zone_subscription(
     container: AppContainer,
 ) -> None:
     data = await state.get_data()
-    options = data.get("zone_options", [])
-    index = int(callback.data.rsplit(":", 1)[1])
-    if index < 0 or index >= len(options):
+    catalog = ZoneCatalog.from_payloads(data.get("zone_all_options", []))
+    selection_key = callback.data.rsplit(":", 1)[1]
+    entry = catalog.get_by_selection_key(selection_key)
+    if entry is None:
         await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
         return
-    display_name = options[index]
     async with container.session_factory() as session:
         user = await repo.upsert_user(
             session,
@@ -201,7 +270,7 @@ async def add_zone_subscription(
         _subscription, created = await repo.add_user_zone_subscription(
             session,
             user=user,
-            display_name=display_name,
+            display_name=entry.display_name,
         )
         await session.commit()
     if created:
@@ -211,9 +280,10 @@ async def add_zone_subscription(
             bot=container.bot,
         ).notify_known_segments_for_user(callback.from_user.id)
         suffix = f" Уже известных уведомлений: {sent}." if sent else ""
-        await callback.message.answer(f"Подписка добавлена: {display_name}.{suffix}")
+        status = f"Подписка добавлена: {entry.display_name}.{suffix}"
     else:
-        await callback.message.answer(f"Подписка на «{display_name}» уже есть.")
+        status = f"Подписка на «{entry.display_name}» уже есть."
+    await callback.message.answer(f"{status}\n\n{format_zone_example(entry)}")
     await callback.answer()
 
 
@@ -422,17 +492,35 @@ def _format_sync_result(result) -> str:
 
 async def _show_zone_catalog(message: Message, state: FSMContext, container: AppContainer) -> None:
     async with container.session_factory() as session:
-        options = await repo.list_available_zone_terms(session)
-    if not options:
+        catalog = await repo.get_available_zone_catalog(session)
+    if not catalog.entries:
         await state.clear()
         await message.answer(
             "В сохранённых публикациях пока нет зон для выбора. Попробуйте /zones после следующей синхронизации."
         )
         return
     await state.set_state(ZoneSubscription.waiting_for_selection)
-    await state.update_data(zone_options=options, zone_page=0)
+    payloads = catalog.to_payloads()
+    await state.update_data(
+        zone_all_options=payloads,
+        zone_options=payloads,
+        zone_page=0,
+        zone_search_query=None,
+    )
     await message.answer(
         "Выберите термин, который Чеченэнерго прямо использует в публикациях. "
+        "Дата рядом с названием — последнее сохранённое упоминание. "
         "Это личная подписка: она не утверждает, что адрес относится к зоне.",
-        reply_markup=zone_catalog_keyboard(options, page=0),
+        reply_markup=zone_catalog_keyboard(catalog.entries, page=0),
+    )
+
+
+def format_zone_example(entry: ZoneCatalogEntry) -> str:
+    example = entry.example
+    return (
+        "Недавний пример исходной формулировки Чеченэнерго:\n"
+        f"{example.event_date:%d.%m.%Y}, {example.starts_at:%H:%M}–{example.ends_at:%H:%M}\n"
+        f"{example.raw_zone}\n\n"
+        "Пример показывает только формулировку публикации и не подтверждает "
+        "территориальную связь адреса с зоной."
     )

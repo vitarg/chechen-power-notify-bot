@@ -29,6 +29,7 @@ python -m app.main
 /start
 /addresses
 /add_address
+/zones
 /history
 /help
 /delete_me

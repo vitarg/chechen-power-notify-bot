@@ -21,7 +21,8 @@ from app.db.models import (
 from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, SourceCheckStatus
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
-from app.subscriptions.zones import matching_subscription_terms, normalize_zone_term, segment_subscription_terms
+from app.subscriptions.catalog import ZoneCatalog
+from app.subscriptions.zones import matching_subscription_terms, normalize_zone_term
 
 
 async def upsert_user(
@@ -140,17 +141,20 @@ async def delete_user_zone_subscription(session: AsyncSession, telegram_id: int,
     return True
 
 
-async def list_available_zone_terms(session: AsyncSession) -> list[str]:
-    """Возвращает только термины, явно встречавшиеся в сохранённых сегментах."""
+async def get_available_zone_catalog(session: AsyncSession) -> ZoneCatalog:
+    """Собирает каталог из явных терминов активных сохранённых сегментов."""
     segments = await session.scalars(
         select(OutageSegment)
         .where(OutageSegment.status == "active")
         .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
     )
-    terms: set[str] = set()
-    for segment in segments:
-        terms.update(segment_subscription_terms(_segment_to_domain(segment)))
-    return sorted(terms)
+    return ZoneCatalog.from_segments(_segment_to_domain(segment) for segment in segments)
+
+
+async def list_available_zone_terms(session: AsyncSession) -> list[str]:
+    """Обратимо-совместимый список имён из каталога."""
+    catalog = await get_available_zone_catalog(session)
+    return [entry.normalized_name for entry in catalog.entries]
 
 
 async def delete_user(session: AsyncSession, telegram_id: int) -> bool:

@@ -1,8 +1,11 @@
 from datetime import date, time
 from types import SimpleNamespace
 
+from app.bot.handlers import format_zone_example
+from app.bot.keyboards import zone_catalog_keyboard
 from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
+from app.subscriptions.catalog import ZoneCatalog
 from app.subscriptions.zones import matching_subscription_terms, segment_subscription_terms
 
 
@@ -34,6 +37,74 @@ def test_manual_subscription_does_not_infer_street_to_zone_relation() -> None:
     outage_segment = segment(streets=["шатойская"])
 
     assert matching_subscription_terms(["Шатойская"], outage_segment) == []
+
+
+def test_catalog_search_uses_current_normalization_and_exact_substring() -> None:
+    catalog = ZoneCatalog.from_segments(
+        [
+            segment(
+                raw_zone="Часть г. Грозного: п.Алхан-Чурт",
+                locality="Грозный",
+                landmarks=["п. Алхан-Чурт"],
+            )
+        ]
+    )
+
+    result = catalog.search("  П. АЛХАН—ЧУРТ ")
+
+    assert result.normalized_query == "алхан-чурт"
+    assert [entry.normalized_name for entry in result.entries] == ["алхан-чурт"]
+    assert [entry.normalized_name for entry in catalog.search("ХАН-Ч").entries] == ["алхан-чурт"]
+
+
+def test_catalog_search_does_not_use_fuzzy_matching_or_unapproved_fields() -> None:
+    catalog = ZoneCatalog.from_segments(
+        [
+            segment(
+                district="ахматовский",
+                streets=["шатойская"],
+                locality="грозный",
+                landmarks=["алхан-чурт"],
+            )
+        ]
+    )
+
+    assert catalog.search("алхан чурд").entries == ()
+    assert catalog.search("шатойская").entries == ()
+    assert catalog.search("ахматовский").entries == ()
+
+
+def test_selected_catalog_entry_keeps_latest_source_example() -> None:
+    catalog = ZoneCatalog.from_segments(
+        [
+            segment(
+                event_date=date(2026, 7, 28),
+                raw_zone="Старое упоминание: п.Алхан-Чурт",
+                landmarks=["алхан-чурт"],
+            ),
+            segment(
+                event_date=date(2026, 7, 29),
+                starts_at=time(10, 0),
+                ends_at=time(15, 30),
+                raw_zone="Часть г. Грозного: п.Алхан-Чурт",
+                landmarks=["алхан-чурт"],
+            ),
+        ]
+    )
+
+    restored = ZoneCatalog.from_payloads(catalog.to_payloads())
+    search_entry = restored.search("алхан-чурт").entries[0]
+    selected = restored.get_by_selection_key(search_entry.selection_key)
+    assert selected is not None
+    text = format_zone_example(selected)
+    button = zone_catalog_keyboard(restored.entries, page=0).inline_keyboard[0][0]
+
+    assert selected.last_mentioned_on == date(2026, 7, 29)
+    assert selected.example.raw_zone == "Часть г. Грозного: п.Алхан-Чурт"
+    assert "29.07.2026" in button.text
+    assert button.callback_data == f"zone:add:{selected.selection_key}"
+    assert "29.07.2026, 10:00–15:30" in text
+    assert "не подтверждает территориальную связь адреса с зоной" in text
 
 
 def test_zone_notification_explains_personal_subscription_without_address() -> None:
