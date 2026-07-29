@@ -5,8 +5,14 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
-from app.bot.keyboards import address_confirm_keyboard, addresses_keyboard, broadcast_confirm_keyboard
-from app.bot.states import AddAddress, BroadcastFlow
+from app.bot.keyboards import (
+    address_confirm_keyboard,
+    addresses_keyboard,
+    broadcast_confirm_keyboard,
+    zone_catalog_keyboard,
+    zone_subscriptions_keyboard,
+)
+from app.bot.states import AddAddress, BroadcastFlow, ZoneSubscription
 from app.db import repositories as repo
 from app.db.models import Broadcast
 from app.domain import AddressConfidence
@@ -41,7 +47,8 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
     await state.set_state(AddAddress.waiting_for_title)
     await message.answer(
         "Привет. Я буду присылать уведомления о плановых отключениях.\n\n"
-        "Как назвать первый адрес? Например: Дом, Работа, Родители."
+        "Как назвать первый адрес? Например: Дом, Работа, Родители.\n\n"
+        "Адрес сохранится как личная подпись. Уведомления настраиваются отдельным выбором зон."
     )
 
 
@@ -120,15 +127,12 @@ async def confirm_address(
         )
         await session.commit()
     await state.clear()
-    await callback.message.answer(f"Адрес сохранен: {address.title}")
-    sync_service = SyncService(
-        settings=container.settings,
-        session_factory=container.session_factory,
-        bot=container.bot,
+    await callback.message.answer(
+        f"Адрес сохранен: {address.title}\n\n"
+        "Теперь выберите зоны из формулировок Чеченэнерго. Я буду уведомлять "
+        "только при точном упоминании выбранной зоны, без предположений по адресу."
     )
-    sent = await sync_service.notify_known_segments_for_user(callback.from_user.id)
-    if sent:
-        await callback.message.answer(f"Нашел уже известные отключения по этому адресу: {sent}.")
+    await _show_zone_catalog(callback.message, state, container)
     await callback.answer()
 
 
@@ -147,6 +151,87 @@ async def addresses(message: Message, container: AppContainer) -> None:
         "\n".join(lines),
         reply_markup=addresses_keyboard([item.id for item in items]),
     )
+
+
+@user_router.message(Command("zones"))
+async def zones(message: Message, state: FSMContext, container: AppContainer) -> None:
+    async with container.session_factory() as session:
+        subscriptions = await repo.list_user_zone_subscriptions(session, message.from_user.id)
+    if subscriptions:
+        await message.answer(
+            "Ваши ручные подписки:\n" + "\n".join(f"#{item.id} {item.display_name}" for item in subscriptions),
+            reply_markup=zone_subscriptions_keyboard([item.id for item in subscriptions]),
+        )
+    await _show_zone_catalog(message, state, container)
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:page:"))
+async def zone_page(callback: CallbackQuery, state: FSMContext) -> None:
+    data = await state.get_data()
+    options = data.get("zone_options", [])
+    page = int(callback.data.rsplit(":", 1)[1])
+    if not options or page < 0:
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    await state.update_data(zone_page=page)
+    await callback.message.edit_reply_markup(reply_markup=zone_catalog_keyboard(options, page))
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:add:"))
+async def add_zone_subscription(
+    callback: CallbackQuery,
+    state: FSMContext,
+    container: AppContainer,
+) -> None:
+    data = await state.get_data()
+    options = data.get("zone_options", [])
+    index = int(callback.data.rsplit(":", 1)[1])
+    if index < 0 or index >= len(options):
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    display_name = options[index]
+    async with container.session_factory() as session:
+        user = await repo.upsert_user(
+            session,
+            telegram_id=callback.from_user.id,
+            first_name=callback.from_user.first_name,
+            username=callback.from_user.username,
+        )
+        _subscription, created = await repo.add_user_zone_subscription(
+            session,
+            user=user,
+            display_name=display_name,
+        )
+        await session.commit()
+    if created:
+        sent = await SyncService(
+            settings=container.settings,
+            session_factory=container.session_factory,
+            bot=container.bot,
+        ).notify_known_segments_for_user(callback.from_user.id)
+        suffix = f" Уже известных уведомлений: {sent}." if sent else ""
+        await callback.message.answer(f"Подписка добавлена: {display_name}.{suffix}")
+    else:
+        await callback.message.answer(f"Подписка на «{display_name}» уже есть.")
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:done")
+async def finish_zone_selection(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await callback.message.answer("Настройка зон завершена. Изменить их можно командой /zones.")
+    await callback.answer()
+
+
+@user_router.callback_query(F.data.startswith("zone:delete:"))
+async def delete_zone_subscription(callback: CallbackQuery, container: AppContainer) -> None:
+    subscription_id = int(callback.data.rsplit(":", 1)[1])
+    async with container.session_factory() as session:
+        deleted = await repo.delete_user_zone_subscription(session, callback.from_user.id, subscription_id)
+        await session.commit()
+    await callback.answer("Удалено" if deleted else "Подписка не найдена")
+    await callback.message.answer("Подписка отменена." if deleted else "Подписка не найдена.")
 
 
 @user_router.callback_query(F.data.startswith("address:delete:"))
@@ -175,6 +260,7 @@ async def help_command(message: Message) -> None:
         "Команды:\n"
         "/addresses - мои адреса\n"
         "/add_address - добавить адрес\n"
+        "/zones - ручные подписки на зоны\n"
         "/history - последние уведомления\n"
         "/delete_me - удалить мои данные"
     )
@@ -331,4 +417,22 @@ def _format_sync_result(result) -> str:
         f"Events: {result.events_found}\n"
         f"Segments: {result.segments_found}\n"
         f"Potential/sent notifications: {result.notifications_sent}"
+    )
+
+
+async def _show_zone_catalog(message: Message, state: FSMContext, container: AppContainer) -> None:
+    async with container.session_factory() as session:
+        options = await repo.list_available_zone_terms(session)
+    if not options:
+        await state.clear()
+        await message.answer(
+            "В сохранённых публикациях пока нет зон для выбора. Попробуйте /zones после следующей синхронизации."
+        )
+        return
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(zone_options=options, zone_page=0)
+    await message.answer(
+        "Выберите термин, который Чеченэнерго прямо использует в публикациях. "
+        "Это личная подписка: она не утверждает, что адрес относится к зоне.",
+        reply_markup=zone_catalog_keyboard(options, page=0),
     )

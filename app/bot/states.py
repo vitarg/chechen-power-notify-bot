@@ -9,6 +9,9 @@ class AddAddress(StatesGroup):
     waiting_for_confirmation = State()
 
 
+class ZoneSubscription(StatesGroup):
+    waiting_for_selection = State()
+
+
 class BroadcastFlow(StatesGroup):
     waiting_for_text = State()
-

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     timezone: str = Field(default="Europe/Moscow", alias="TIMEZONE")
     lookahead_days: int = Field(default=30, alias="LOOKAHEAD_DAYS")
     error_alert_threshold: int = Field(default=3, alias="ERROR_ALERT_THRESHOLD")
+    legacy_address_matching_enabled: bool = Field(default=False, alias="LEGACY_ADDRESS_MATCHING_ENABLED")
 
     @field_validator("admin_ids", mode="before")
     @classmethod
@@ -42,4 +43,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

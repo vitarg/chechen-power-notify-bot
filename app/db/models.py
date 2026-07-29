@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, String, Text, Time
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, String, Text, Time, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -34,6 +34,10 @@ class User(TimestampMixin, Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    zone_subscriptions: Mapped[list[UserZoneSubscription]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
 
 
 class UserAddress(TimestampMixin, Base):
@@ -51,6 +55,19 @@ class UserAddress(TimestampMixin, Base):
     confidence: Mapped[str] = mapped_column(String(20))
 
     user: Mapped[User] = relationship(back_populates="addresses")
+
+
+class UserZoneSubscription(TimestampMixin, Base):
+    __tablename__ = "user_zone_subscriptions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    display_name: Mapped[str] = mapped_column(String(255))
+    normalized_name: Mapped[str] = mapped_column(String(255), index=True)
+
+    user: Mapped[User] = relationship(back_populates="zone_subscriptions")
+
+    __table_args__ = (UniqueConstraint("user_id", "normalized_name", name="uq_user_zone_subscriptions_term"),)
 
 
 class Outage(TimestampMixin, Base):
@@ -127,6 +144,7 @@ class Notification(TimestampMixin, Base):
     notification_type: Mapped[str] = mapped_column(String(20))
     segment_version: Mapped[int] = mapped_column(default=1, server_default="1")
     address_titles: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    zone_names: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -162,4 +180,3 @@ class Broadcast(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
     sent_count: Mapped[int] = mapped_column(default=0, server_default="0")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import Settings
 from app.db import repositories as repo
-from app.db.models import OutageSegment, User, UserAddress
+from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
 from app.domain import NotificationType, ParsedOutageSegment
 from app.services.messages import format_segment_message
 from app.sources.chechenenergo import ChechenenergoClient
@@ -104,14 +104,15 @@ class SyncService:
                 return 0
             segments = await repo.future_segments(session, today)
             for segment in segments:
-                matches = await repo.find_matching_addresses(session, segment)
-                addresses = matches.get(user, [])
-                if addresses:
+                zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
+                zones = zone_matches.get(user, [])
+                if zones:
                     sent += await self._deliver_to_user(
                         session,
                         user,
                         segment,
-                        addresses,
+                        [],
+                        zones,
                         NotificationType.BACKFILL,
                     )
             await session.commit()
@@ -123,10 +124,10 @@ class SyncService:
         segment: OutageSegment,
         notification_type: NotificationType,
     ) -> int:
-        matches = await repo.find_matching_addresses(session, segment)
+        matches = await self._find_notification_targets(session, segment)
         sent = 0
-        for user, addresses in matches.items():
-            sent += await self._deliver_to_user(session, user, segment, addresses, notification_type)
+        for user, (addresses, zones) in matches.items():
+            sent += await self._deliver_to_user(session, user, segment, addresses, zones, notification_type)
         return sent
 
     async def _deliver_to_user(
@@ -135,9 +136,11 @@ class SyncService:
         user: User,
         segment: OutageSegment,
         addresses: list[UserAddress],
+        zones: list[UserZoneSubscription],
         notification_type: NotificationType,
     ) -> int:
         titles = [address.title for address in addresses]
+        zone_names = [subscription.display_name for subscription in zones]
         notification = await repo.create_notification(
             session,
             user_id=user.id,
@@ -145,6 +148,7 @@ class SyncService:
             notification_type=notification_type,
             segment_version=segment.version,
             address_titles=titles,
+            zone_names=zone_names,
         )
         if notification is None:
             return 0
@@ -154,8 +158,28 @@ class SyncService:
             NotificationType.UPDATE: "Обновление по плановому отключению",
             NotificationType.BACKFILL: "Уже известное плановое отключение",
         }[notification_type]
-        await self.bot.send_message(user.telegram_id, format_segment_message(segment, titles, kind=kind))
+        await self.bot.send_message(
+            user.telegram_id,
+            format_segment_message(segment, titles, zone_names, kind=kind),
+        )
         return 1
+
+    async def _find_notification_targets(
+        self,
+        session: AsyncSession,
+        segment: OutageSegment,
+    ) -> dict[User, tuple[list[UserAddress], list[UserZoneSubscription]]]:
+        """Собирает явные подписки и, только по feature flag, старый матчинг адресов."""
+        zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
+        targets: dict[User, tuple[list[UserAddress], list[UserZoneSubscription]]] = {
+            user: ([], zones) for user, zones in zone_matches.items()
+        }
+        if not self.settings.legacy_address_matching_enabled:
+            return targets
+        for user, addresses in (await repo.find_matching_addresses(session, segment)).items():
+            current_addresses, current_zones = targets.get(user, ([], []))
+            targets[user] = (current_addresses + addresses, current_zones)
+        return targets
 
     async def _find_matches_for_parsed_segment(
         self,
@@ -163,9 +187,13 @@ class SyncService:
         segment: ParsedOutageSegment,
     ) -> dict[int, list[str]]:
         matches_by_user: dict[int, list[str]] = defaultdict(list)
-        matches = await repo.find_matching_addresses(session, segment)
-        for user, addresses in matches.items():
-            matches_by_user[user.telegram_id].extend(address.title for address in addresses)
+        zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
+        for user, zones in zone_matches.items():
+            matches_by_user[user.telegram_id].extend(f"Зона: {zone.display_name}" for zone in zones)
+        if self.settings.legacy_address_matching_enabled:
+            matches = await repo.find_matching_addresses(session, segment)
+            for user, addresses in matches.items():
+                matches_by_user[user.telegram_id].extend(address.title for address in addresses)
         return matches_by_user
 
     async def _notify_admins_about_source_error(self, error: str, consecutive_errors: int) -> None:

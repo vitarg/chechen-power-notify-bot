@@ -16,10 +16,12 @@ from app.db.models import (
     SourceCheck,
     User,
     UserAddress,
+    UserZoneSubscription,
 )
 from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, SourceCheckStatus
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
+from app.subscriptions.zones import matching_subscription_terms, normalize_zone_term, segment_subscription_terms
 
 
 async def upsert_user(
@@ -87,6 +89,68 @@ async def delete_user_address(session: AsyncSession, telegram_id: int, address_i
         return False
     await session.delete(address)
     return True
+
+
+async def add_user_zone_subscription(
+    session: AsyncSession,
+    *,
+    user: User,
+    display_name: str,
+) -> tuple[UserZoneSubscription, bool]:
+    normalized_name = normalize_zone_term(display_name)
+    if normalized_name is None:
+        raise ValueError("zone subscription cannot be empty")
+    existing = await session.scalar(
+        select(UserZoneSubscription).where(
+            UserZoneSubscription.user_id == user.id,
+            UserZoneSubscription.normalized_name == normalized_name,
+        )
+    )
+    if existing is not None:
+        return existing, False
+    subscription = UserZoneSubscription(
+        user_id=user.id,
+        display_name=display_name.strip()[:255],
+        normalized_name=normalized_name,
+    )
+    session.add(subscription)
+    await session.flush()
+    return subscription, True
+
+
+async def list_user_zone_subscriptions(session: AsyncSession, telegram_id: int) -> list[UserZoneSubscription]:
+    result = await session.scalars(
+        select(UserZoneSubscription)
+        .join(User)
+        .where(User.telegram_id == telegram_id)
+        .order_by(UserZoneSubscription.display_name)
+    )
+    return list(result)
+
+
+async def delete_user_zone_subscription(session: AsyncSession, telegram_id: int, subscription_id: int) -> bool:
+    subscription = await session.scalar(
+        select(UserZoneSubscription)
+        .join(User)
+        .where(User.telegram_id == telegram_id, UserZoneSubscription.id == subscription_id)
+    )
+    if subscription is None:
+        return False
+    await session.delete(subscription)
+    return True
+
+
+async def list_available_zone_terms(session: AsyncSession) -> list[str]:
+    """Возвращает только термины, явно встречавшиеся в сохранённых сегментах."""
+    segments = await session.scalars(
+        select(OutageSegment)
+        .where(OutageSegment.status == "active")
+        .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
+    )
+    terms: set[str] = set()
+    for segment in segments:
+        terms.update(segment_subscription_terms(_segment_to_domain(segment)))
+    return sorted(terms)
 
 
 async def delete_user(session: AsyncSession, telegram_id: int) -> bool:
@@ -184,6 +248,30 @@ async def find_matching_addresses(
     return matches
 
 
+async def find_matching_zone_subscriptions(
+    session: AsyncSession,
+    segment: OutageSegment | ParsedOutageSegment,
+) -> dict[User, list[UserZoneSubscription]]:
+    result = await session.scalars(
+        select(User)
+        .where(User.is_active.is_(True))
+        .options(selectinload(User.zone_subscriptions))
+    )
+    parsed_segment = _segment_to_domain(segment)
+    matches: dict[User, list[UserZoneSubscription]] = defaultdict(list)
+    for user in result:
+        matched_terms = set(
+            matching_subscription_terms(
+                (item.normalized_name for item in user.zone_subscriptions),
+                parsed_segment,
+            )
+        )
+        for subscription in user.zone_subscriptions:
+            if subscription.normalized_name in matched_terms:
+                matches[user].append(subscription)
+    return matches
+
+
 async def create_notification(
     session: AsyncSession,
     *,
@@ -192,6 +280,7 @@ async def create_notification(
     notification_type: NotificationType,
     segment_version: int,
     address_titles: list[str],
+    zone_names: list[str],
 ) -> Notification | None:
     existing = await session.scalar(
         select(Notification).where(
@@ -209,6 +298,7 @@ async def create_notification(
         notification_type=notification_type.value,
         segment_version=segment_version,
         address_titles=address_titles,
+        zone_names=zone_names,
     )
     session.add(notification)
     await session.flush()

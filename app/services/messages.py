@@ -23,14 +23,22 @@ MONTHS = {
 def format_segment_message(
     segment: OutageSegment,
     address_titles: list[str],
+    zone_names: list[str],
     *,
     kind: str = "Плановое отключение",
 ) -> str:
-    addresses = ", ".join(address_titles)
-    address_line = "Затронутые адреса" if len(address_titles) > 1 else "Адрес"
+    targets: list[str] = []
+    if address_titles:
+        addresses = ", ".join(address_titles)
+        address_line = "Затронутые адреса" if len(address_titles) > 1 else "Адрес"
+        targets.append(f"{address_line}: {addresses}")
+    if zone_names:
+        zones = ", ".join(zone_names)
+        zone_line = "Подписки на зоны" if len(zone_names) > 1 else "Подписка на зону"
+        targets.append(f"{zone_line}: {zones}")
     return (
         f"{kind}\n\n"
-        f"{address_line}: {addresses}\n"
+        f"{'\n'.join(targets)}\n"
         f"Зона: {segment.raw_zone}\n"
         f"Дата: {format_date(segment.event_date)}\n"
         f"Время: {segment.starts_at:%H:%M}-{segment.ends_at:%H:%M}\n\n"
@@ -55,8 +63,10 @@ def format_date(value: date) -> str:
 
 
 def format_history_item(notification: Notification) -> str:
+    targets = [f"адреса: {', '.join(notification.address_titles)}"] if notification.address_titles else []
+    if notification.zone_names:
+        targets.append(f"зоны: {', '.join(notification.zone_names)}")
     return (
         f"{notification.sent_at:%d.%m.%Y %H:%M} - "
-        f"{notification.notification_type} - адреса: {', '.join(notification.address_titles)}"
+        f"{notification.notification_type} - {'; '.join(targets)}"
     )
-

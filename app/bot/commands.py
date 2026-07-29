@@ -12,6 +12,7 @@ USER_COMMANDS = [
     BotCommand(command="start", description="Начать работу"),
     BotCommand(command="addresses", description="Мои адреса"),
     BotCommand(command="add_address", description="Добавить адрес"),
+    BotCommand(command="zones", description="Подписки на зоны"),
     BotCommand(command="history", description="Последние уведомления"),
     BotCommand(command="help", description="Помощь"),
     BotCommand(command="delete_me", description="Удалить мои данные"),
