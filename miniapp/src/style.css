@@ -91,7 +91,7 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
   content: ''; width: 15px; height: 11px; border: 1px solid var(--accent); border-radius: 2px;
 }
 .legend-full::before { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.legend-partial::before { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--accent) 3px 4px); }
+.legend-partial::before { background: repeating-linear-gradient(135deg, transparent 0 2px, var(--accent) 2px 3.25px); }
 .map-message { position: absolute; top: 12px; left: 12px; right: 12px; margin: auto; width: fit-content; max-width: calc(100% - 24px); background: var(--surface); box-shadow: var(--shadow); border-radius: 12px; padding: 10px 13px; color: var(--muted); }
 .map-hud {
   position: absolute; bottom: 13px; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right));

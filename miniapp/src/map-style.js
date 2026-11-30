@@ -1,6 +1,7 @@
 import basemap from './geo/basemap.json' with {type: 'json'};
 import republic from './geo/chechnya.json' with {type: 'json'};
 import towns from './geo/towns.json' with {type: 'json'};
+import settlements from './geo/settlements.json' with {type: 'json'};
 import municipalities from './geo/municipal-districts.json' with {type: 'json'};
 
 const baseLayer = {source: 'grozny', 'source-layer': 'basemap'};
@@ -11,7 +12,9 @@ const land = themed('#eeeae0', '#222a2e');
 const ink = themed('#464641', '#d4d9d9');
 const waterInk = themed('#496f7b', '#99c7d6');
 const regionalName = ['coalesce', ['get', 'name:ru'], ['get', 'name']];
-const townNames = ['literal', towns.features.map(feature => feature.properties.name)];
+const settlementNames = ['literal', [...new Set(settlements.features.flatMap(({properties}) =>
+  [properties.name, properties.registeredName, ...(properties.aliases ?? [])].filter(Boolean)))].sort()];
+const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['within', republic.geometry]]];
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
 const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], 8]];
 const noticeColor = themed('#b8482f', '#ff967d');
@@ -34,8 +37,8 @@ function line(kind, color, width) {
 function label(kind, size, color, {minzoom = 0, maxzoom = 24, layout = {}} = {}) {
   return {
     ...baseLayer, id: kind + '-text', type: 'symbol', minzoom, maxzoom,
-    filter: ['place', 'other-place'].includes(kind)
-      ? ['all', isKind(kind), ['!', ['in', ['get', 'label'], townNames]]] : isKind(kind),
+    filter: ['place', 'other-place', 'district-place'].includes(kind)
+      ? ['all', isKind(kind), backgroundPlace(['get', 'label'])] : isKind(kind),
     layout: {
       'text-field': ['get', 'label'],
       'text-font': ['Arial', 'sans-serif'],
@@ -101,7 +104,7 @@ export function createMapStyle(theme, baseUrl) {
       {
         id: 'region-towns', type: 'symbol', source: 'region', 'source-layer': 'place',
         filter: ['all', ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
-          ['!', ['in', regionalName, townNames]]],
+          backgroundPlace(regionalName)],
         layout: {'symbol-sort-key': ['coalesce', ['get', 'rank'], 20],
           'text-field': regionalName, 'text-font': ['Arial', 'sans-serif'],
           'text-size': 12, 'text-padding': 4},
@@ -205,11 +208,11 @@ export function installBuildings(map) {
 // A power-of-two tile gives MapLibre a seamless, screen-sized pattern at every level of zoom.
 export function hatchImage(color) {
   const canvas = document.createElement('canvas');
-  const size = 32;
+  const size = 16;
   canvas.width = canvas.height = size;
   const context = canvas.getContext('2d');
   context.strokeStyle = color;
-  context.lineWidth = 1.75;
+  context.lineWidth = 2.5;
   context.beginPath();
   for (const x of [-size / 2, size / 2]) {
     context.moveTo(x, size);

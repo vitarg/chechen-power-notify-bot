@@ -205,6 +205,9 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
         }
       } else if (selectedPlaces.length && (noticeId !== current?.id || previousPlaces !== selectedPlaces)) {
         focusNotice();
+      } else if (!regionalOverview && noticeId !== current?.id &&
+          selectedAreas.some(area => municipalities.features.includes(area))) {
+        focusNotice('districts');
       } else if (focused) {
         const targets = focused.places && selectedPlaces.length ? selectedPlaces : selectedAreas;
         if (!targets.length) showOverview();

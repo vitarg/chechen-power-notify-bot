@@ -11,6 +11,7 @@ const query = new URLSearchParams(location.search);
 const demo = query.get('demo') === '1';
 const themePreview = demo && ['dark', 'light'].includes(query.get('theme')) ? query.get('theme') : null;
 const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+const narrowLayout = window.matchMedia('(width < 620px)');
 let today = todayInGrozny();
 let date = today;
 let lastDay = addDays(today, 30);
@@ -253,7 +254,9 @@ setInterval(refreshAfterResume, 60000);
 function measureMap() {
   if (el('map-screen').hidden) return;
   const container = el('map');
-  const covered = container.getBoundingClientRect().bottom - el('card').getBoundingClientRect().top + 10;
+  const covered = narrowLayout.matches
+    ? container.getBoundingClientRect().bottom - el('card').getBoundingClientRect().top + 10
+    : 0;
   container.style.setProperty('--map-covered-bottom', Math.max(0, covered) + 'px');
   map?.resize();
 }
@@ -267,7 +270,7 @@ async function startMap() {
   try {
     const {createOutageMap} = await import('./map.js');
     map = await createOutageMap(el('map'), {
-      theme, regionalOverview: !demo, onMove: updateCamera,
+      theme, regionalOverview: !demo && narrowLayout.matches, onMove: updateCamera,
       onSelect(id) {
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
         if (!notices[index] || !covers(notices[index])) {

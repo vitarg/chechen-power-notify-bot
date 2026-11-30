@@ -20,17 +20,17 @@ export function installSettlementMap(map) {
       'circle-stroke-color': paper, 'circle-stroke-width': stroke
     }});
   }
-  function names(id, source, minzoom, color, size) {
-    map.addLayer({id, source, type: 'symbol', minzoom, layout: {
+  function names(id, source, color, size, beforeId) {
+    map.addLayer({id, source, type: 'symbol', layout: {
       'text-field': ['get', 'name'], 'text-font': ['Arial', 'sans-serif'], 'text-size': size,
       'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.6,
       'text-padding': 2
-    }, paint: {'text-color': color, 'text-halo-color': paper, 'text-halo-width': 1.5}});
+    }, paint: {'text-color': color, 'text-halo-color': paper, 'text-halo-width': 1.5}}, beforeId);
   }
   points('settlement-dots', 'settlements', 0, ['interpolate', ['linear'], ['zoom'], 6, 1, 10, 2.5], ink, 0.75);
-  names('settlement-names', 'settlements', 8, ink, 12);
+  names('settlement-names', 'settlements', ink, 12, 'town-centres');
   points('selected-place-dots', 'selected-places', 0, 5, accent, 2);
-  names('selected-place-names', 'selected-places', 0, accent, 14);
+  names('selected-place-names', 'selected-places', accent, 14);
   let popup;
   map.on('click', ['selected-place-dots', 'settlement-dots', 'town-centres'], event => {
     const place = event.features.find(feature => feature.layer.id === 'selected-place-dots') ?? event.features[0];
@@ -46,6 +46,9 @@ export function installSettlementMap(map) {
       popup?.remove();
       title = next;
       places = noticePlaces(title, settlements.features);
+      const selectedIds = new Set(places.map(place => place.id));
+      map.getSource('settlements').setData(collection(base.filter(place => !selectedIds.has(place.id))));
+      map.getSource('towns').setData(collection(towns.features.filter(place => !selectedIds.has(place.id))));
       map.getSource('selected-places').setData(collection(places));
     }
     return places;
