@@ -73,7 +73,7 @@ function applyTheme() {
 
 function updateBackButton() {
   if (!telegram?.isVersionAtLeast('6.1')) return;
-  if (subscriptions.active || calendar.open || camera.focused) telegram.BackButton.show();
+  if (!subscriptions.active || subscriptions.canGoBack) telegram.BackButton.show();
   else telegram.BackButton.hide();
 }
 
@@ -253,6 +253,7 @@ connectTelegram(webApp => {
       if (subscriptions.active) subscriptions.back();
       else if (calendar.open) calendar.close();
       else if (camera.focused) map?.showOverview();
+      else openSubscriptions();
     });
   }
   if (telegram.isVersionAtLeast('7.7')) telegram.disableVerticalSwipes();
@@ -307,5 +308,7 @@ async function startMap() {
     document.querySelector('.zoom').hidden = true;
   }
 }
-if (query.get('view') === 'subscriptions') openSubscriptions();
-else startMap();
+if (query.get('view') === 'map') {
+  el('map-screen').hidden = false;
+  startMap();
+} else openSubscriptions();

@@ -26,7 +26,7 @@ function searchText(value) {
 export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate}) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-bar');
-  const backButton = button('Закрыть', '', back);
+  const backButton = button('Карта', '', back);
   bar.append(backButton, element('strong', '', 'Карта отключений'));
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
@@ -54,6 +54,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     search.value = '';
     note.textContent = '';
     render();
+    onNavigate();
     content.scrollTop = 0;
     if (value && !search.hidden) search.focus();
     else (lists.querySelector('.subscriptions-add') || title).focus();
@@ -78,7 +79,9 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     dialog.append(element('p', '', '«' + example.text + '»'),
       button('Закрыть', 'subscriptions-primary', () => dialog.close()));
     dialog.showModal();
+    onNavigate();
   }
+  dialog.addEventListener('close', onNavigate);
 
   async function refresh() {
     const current = ++generation;
@@ -86,7 +89,8 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     adding = false;
     search.value = '';
     search.hidden = lead.hidden = true;
-    backButton.textContent = 'Закрыть';
+    backButton.textContent = 'Карта';
+    onNavigate();
     title.textContent = 'Мои подписки';
     backButton.disabled = false;
     note.textContent = 'Загружаем подписки…';
@@ -120,6 +124,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
         const result = await subscribe(zone.key);
         data.subscriptions = [...data.subscriptions, result.subscription];
         adding = false;
+        onNavigate();
         search.value = '';
         if (result.backfillPending) note.textContent = 'Подписка включена. Прошлые объявления не удалось отправить в чат.';
       }
@@ -170,7 +175,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     const catalog = new Map(data.zones.map(zone => [zone.key, zone]));
     const home = data.subscriptions.length > 0 && !adding;
     title.textContent = home ? 'Мои зоны' : adding ? 'Добавить зону' : 'Поиск зон';
-    backButton.textContent = adding ? 'Назад' : 'Закрыть';
+    backButton.textContent = adding ? 'Назад' : 'Карта';
     search.hidden = lead.hidden = home;
     search.disabled = Boolean(savingKey);
     lists.classList.toggle('subscriptions-saved-list', home);
@@ -207,6 +212,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       return refresh();
     },
     back,
+    get canGoBack() { return adding || dialog.open; },
     get active() { return !root.hidden; }
   };
 }
