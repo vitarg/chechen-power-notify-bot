@@ -6,12 +6,12 @@ export function createZoneApi({demo, initData}) {
   };
   let demoSubscriptions = [];
 
-  async function request(key) {
+  async function request(key, method = 'POST') {
     const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
     const options = {headers, cache: 'no-store', redirect: 'error'};
     if (key !== undefined) {
       headers['Content-Type'] = 'application/json';
-      options.method = 'POST';
+      options.method = method;
       options.body = JSON.stringify({key});
     }
     const controller = new AbortController();
@@ -20,7 +20,9 @@ export function createZoneApi({demo, initData}) {
       const result = await fetch(new URL('api/zones', document.baseURI), {...options, signal: controller.signal});
       if (!result.ok) throw Object.assign(new Error('Zone request failed'), {status: result.status});
       const data = await result.json();
-      if (key !== undefined) {
+      if (method === 'DELETE') {
+        if (data?.removedKey !== key) throw new Error('Unconfirmed removal');
+      } else if (key !== undefined) {
         if (data?.subscription?.key !== key) throw new Error('Unconfirmed subscription');
       } else {
         const validZones = list => Array.isArray(list) && list.every(item =>
@@ -43,6 +45,11 @@ export function createZoneApi({demo, initData}) {
       const subscription = {key, name: example.name};
       demoSubscriptions = [subscription];
       return {subscription};
+    },
+    async unsubscribe(key) {
+      if (!demo) return request(key, 'DELETE');
+      demoSubscriptions = demoSubscriptions.filter(zone => zone.key !== key);
+      return {removedKey: key};
     }
   };
 }

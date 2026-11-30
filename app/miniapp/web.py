@@ -100,7 +100,7 @@ def create_app(
             return _json({"error": "unauthorized"}, status=401)
         telegram_user = launch.user
         key = None
-        if request.method == "POST":
+        if request.method in {"POST", "DELETE"}:
             try:
                 payload = await request.json()
             except ValueError:
@@ -110,6 +110,14 @@ def create_app(
                 return _json({"error": "invalid_zone"}, status=400)
         try:
             async with container.session_factory() as session:
+                if request.method == "DELETE":
+                    saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
+                    for subscription in saved:
+                        if zone_selection_key(subscription.normalized_name) == key:
+                            await session.delete(subscription)
+                            await session.commit()
+                            break
+                    return _json({"removedKey": key})
                 catalog = await repo.get_available_zone_catalog(session)
                 if key is None:
                     saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
@@ -171,6 +179,7 @@ def create_app(
     app.router.add_get("/miniapp/api/outages", outages)
     app.router.add_get("/miniapp/api/zones", zones, allow_head=False)
     app.router.add_post("/miniapp/api/zones", zones)
+    app.router.add_delete("/miniapp/api/zones", zones)
     app.router.add_get("/miniapp", index_redirect)
     app.router.add_get("/miniapp/{path:.*}", static)
     return app

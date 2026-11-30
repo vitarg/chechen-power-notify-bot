@@ -46,7 +46,7 @@ async def api(monkeypatch):
 async def test_unsigned_or_invalid_launch_cannot_read_or_write(api, auth):
     client, _, catalog = api
     credentials = headers(**auth) if auth else {}
-    for method in ("GET", "POST"):
+    for method in ("GET", "POST", "DELETE"):
         response = await client.request(method, URL, headers=credentials)
         assert response.status == 401
     catalog.assert_not_awaited()
@@ -65,6 +65,24 @@ async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatc
         "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
     }]
     saved.assert_awaited_once_with(session, 123)
+
+
+async def test_remove_uses_only_signed_users_saved_zones_and_is_idempotent(api, monkeypatch):
+    client, session, catalog = api
+    selected = Mock(normalized_name=ENTRY.normalized_name)
+    other = Mock(normalized_name="другая зона")
+    saved = AsyncMock(side_effect=[[other, selected], [other]])
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", saved)
+    assert (await client.delete(URL, headers=headers(), json={"key": "invalid"})).status == 400
+    saved.assert_not_awaited()
+    for _ in range(2):
+        response = await client.delete(URL, headers=headers(), json={"key": ENTRY.selection_key, "user_id": 456})
+        assert response.status == 200
+        assert await response.json() == {"removedKey": ENTRY.selection_key}
+    assert all(call.args == (session, 123) for call in saved.await_args_list)
+    session.delete.assert_awaited_once_with(selected)
+    session.commit.assert_awaited_once()
+    catalog.assert_not_awaited()
 
 
 async def test_create_subscription_validates_key_and_delivers_known_outages(api, monkeypatch):

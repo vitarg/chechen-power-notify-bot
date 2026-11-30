@@ -37,14 +37,16 @@
 }
 .subscriptions-content > * { flex: none; }
 .subscriptions-content h1 { font-size: 28px; letter-spacing: -.45px; outline: none; }
-.subscriptions-content h2, .subscriptions-saved h3 { font-size: 20px; }
-.subscriptions-lead, .subscriptions-notice { margin-top: 22px; color: var(--muted); }
-.subscriptions-content .subscriptions-section { font-size: 15px; font-weight: 600; margin: 38px 0 16px; }
-.subscriptions-lead + .subscriptions-section { margin-top: 44px; }
+.subscriptions-lead { margin-top: 16px; color: var(--muted); }
+.subscriptions-notice { color: var(--muted); margin-top: 16px; }
+.subscriptions-notice:empty { display: none; }
+.subscriptions-lists { margin-top: 40px; }
+.subscriptions-section { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+.subscriptions-card + .subscriptions-section { margin-top: 38px; }
 .subscriptions-card {
   width: 100%;
   border-radius: 16px;
-  padding: 20px;
+  padding: 16px 16px 13px;
   background: var(--surface);
   text-align: left;
 }
@@ -52,17 +54,13 @@
   box-shadow: inset 0 0 0 1px var(--line), var(--shadow);
 }
 .subscriptions-card + .subscriptions-card { margin-top: 10px; }
-.subscriptions-empty { margin-top: 36px; min-height: 210px; }
-.subscriptions-mark { display: block; width: 44px; height: 44px; border-radius: 11px; margin-bottom: 20px; }
-.subscriptions-empty p, .subscriptions-saved p { margin-top: 14px; color: var(--muted); }
-.subscriptions-saved { min-height: 108px; }
 .subscriptions-row {
   position: relative;
-  min-height: 88px;
-  padding: 14px 48px 16px 16px;
+  width: 100%;
   display: grid;
-  align-content: center;
-  gap: 12px;
+  gap: 6px;
+  padding-right: 34px;
+  text-align: left;
 }
 .subscriptions-row strong, .subscriptions-example strong { font-size: 19px; font-weight: 600; line-height: 1.23; }
 .subscriptions-muted { color: var(--muted); }
@@ -70,24 +68,23 @@
   --glyph: url('./assets/zone-next.svg');
   --icon-size: 20px;
   position: absolute;
-  right: 18px;
-  top: 50%;
-  transform: translateY(-50%);
+  right: 2px;
+  top: 2px;
   color: var(--muted);
 }
-.subscriptions-example { margin-top: 44px; min-height: 159px; }
-.subscriptions-example h2 { font-size: 15px; font-weight: 600; }
-.subscriptions-example strong { display: block; margin: 20px 0; }
-.subscriptions-actions { margin-top: auto; padding-top: 28px; padding-bottom: clamp(0px, 4dvh, 26px); }
-.subscriptions-primary {
-  width: 100%;
-  min-height: 54px;
+.subscriptions-primary, .subscriptions-secondary {
+  min-height: 44px;
   border-radius: 16px;
-  padding: 12px 18px;
-  background: var(--ink);
-  color: var(--surface);
+  padding: 8px 16px;
   font-weight: 600;
   font-size: 15px;
 }
+.subscriptions-row + button { margin-top: 14px; }
+.subscriptions-primary { min-width: 140px; background: var(--ink); color: var(--surface); }
+.subscriptions-secondary { min-width: 120px; border: 1px solid var(--ink); }
 .subscriptions-primary:focus-visible { outline-color: var(--surface); }
-.subscriptions-primary:disabled { opacity: .75; }
+.subscriptions button:disabled { opacity: .7; }
+dialog.subscriptions-example { width: min(350px, calc(100% - 40px)); padding: 18px 20px 20px; }
+.subscriptions-example h2 { font-size: 15px; font-weight: 600; }
+.subscriptions-example strong { display: block; margin: 20px 0; }
+.subscriptions-example .subscriptions-primary { width: 100%; min-height: 46px; margin-top: 32px; }
