@@ -29,9 +29,32 @@ _TIME_HINT = re.compile(r"(?<![\w.])\d{1,2}[:.]\d{2}(?![\d.])")
 _RESTRICTION = re.compile(r"\b(?:кроме|исключая|за исключением|частично|часть|только)\b")
 _DASHES = str.maketrans({dash: "-" for dash in "‐‑‒–—"})
 
+# Canonical names of the 15 municipal districts in the regional OSM layer.
+_MUNICIPALITIES = (
+    "ачхой-мартановский", "веденский", "грозненский", "гудермесский", "итум-калинский",
+    "курчалоевский", "надтеречный", "наурский", "ножай-юртовский", "серноводский",
+    "урус-мартановский", "шалинский", "шаройский", "шатойский", "шелковской",
+)
+_MUNICIPAL_IDS = {name[:-2]: name for name in _MUNICIPALITIES}
+_MUNICIPAL_STEMS = "|".join(stem.replace("-", "[ -]") for stem in _MUNICIPAL_IDS)
+_ADJECTIVE_END = r"(?:ий|ый|ой|ого|ому|ом|ым|им|ых|их|ые|ие)"
+_MUNICIPAL_NAME = re.compile(rf"\b(?P<stem>{_MUNICIPAL_STEMS}){_ADJECTIVE_END}\b")
+_GROUP_NAME = rf"(?:{_MUNICIPAL_STEMS}|{_DISTRICT_STEM}){_ADJECTIVE_END}"
+_LIST_SEPARATOR = r"(?:\s*,\s*(?:и\s+)?|\s+и\s+)"
+_DISTRICT_GROUP = re.compile(
+    rf"\b{_GROUP_NAME}(?:{_LIST_SEPARATOR}(?:(?:частично|часть)\s+)?{_GROUP_NAME})*"
+    r"\s+(?:муниципальн[а-я]+\s+)?(?:район|р-н)(?:а|е|у|ом|ы|ов|ах|ам|ами)?\b"
+)
+_EXCEPT = re.compile(r"\b(?:кроме|исключая|за исключением)\b")
+_WHOLE_GROUP = re.compile(
+    r"(?:(?:весь|все|оба|полностью|целиком|вся территория|на всей территории|по всему|во всем) #|"
+    r"#\s*\(?(?:полностью|целиком)\)?)"
+)
+
 
 def _fold(text: str) -> str:
-    return " ".join(text.casefold().translate(_DASHES).split()).strip(" ;.")
+    folded = " ".join(text.casefold().replace("ё", "е").translate(_DASHES).split())
+    return re.sub(r" ?- ?", "-", folded).strip(" ;.")
 
 
 def _source_url(value: str) -> str | None:
@@ -42,6 +65,36 @@ def _source_url(value: str) -> str | None:
     if url.scheme != "https" or url.host not in {"chechenenergo.ru", "www.chechenenergo.ru"}:
         return None
     return str(url) if not url.username and not url.password else None
+
+
+def municipal_districts(title: str, *, allow_full: bool) -> dict[str, list[str]]:
+    mentioned = []
+    whole = []
+    detached_text = False
+    for part in _fold(title).split(";"):
+        clause = part.strip(" .")
+        if not clause:
+            continue
+        included = _EXCEPT.split(clause, maxsplit=1)[0]
+        names = [
+            _MUNICIPAL_IDS[name["stem"].replace(" ", "-")]
+            for group in _DISTRICT_GROUP.finditer(included)
+            for name in _MUNICIPAL_NAME.finditer(group[0])
+        ]
+        mentioned.extend(names)
+        if not names:
+            # A following list of streets or an exception can qualify an earlier district heading.
+            detached_text = True
+        elif (
+            allow_full
+            and not _RESTRICTION.search(clause)
+            and _WHOLE_GROUP.fullmatch(_DISTRICT_GROUP.sub("#", clause))
+        ):
+            whole.extend(names)
+    return {
+        "districtIds": list(dict.fromkeys(mentioned)),
+        "fullDistrictIds": [] if detached_text else list(dict.fromkeys(whole)),
+    }
 
 
 def build_map_snapshot(events: list[ParsedEvent], start: date, end: date) -> dict:
@@ -110,7 +163,8 @@ def _event_rows(event: ParsedEvent) -> tuple[list[dict], bool]:
             continue
         folded_title = _fold(title)
         zone_id = None
-        if not _RESTRICTION.search(introduction) and _FULL_DISTRICT.fullmatch(folded_title):
+        allow_full = not _RESTRICTION.search(introduction)
+        if allow_full and _FULL_DISTRICT.fullmatch(folded_title):
             district = _DISTRICT_NAME.search(folded_title)
             zone_id = _DISTRICT_IDS[district.group().replace(" ", "-")]
         rows.append(
@@ -118,6 +172,7 @@ def _event_rows(event: ParsedEvent) -> tuple[list[dict], bool]:
                 "id": f"{event.external_id}-{segment.segment_hash}",
                 "title": title,
                 "zoneId": zone_id,
+                **municipal_districts(title, allow_full=allow_full),
                 "startsAt": segment.starts_at.isoformat(timespec="minutes"),
                 "endsAt": segment.ends_at.isoformat(timespec="minutes"),
                 "sourceUrl": _source_url(event.url),

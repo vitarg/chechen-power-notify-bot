@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db import repositories as repo
 from app.domain import SourceCheckStatus
 from app.jobs.scheduler import source_sync_trigger
+from app.miniapp.snapshot import municipal_districts
 from app.services.container import AppContainer
 from app.services.sync import SyncService
 from app.subscriptions.catalog import zone_selection_key
@@ -73,6 +74,13 @@ def create_app(
             or (not rows and not complete)
         ):
             return _json({"error": "source_unavailable"}, status=503)
+        # Earlier republic-wide snapshots retained titles, but omitted the announcement preamble.
+        # Recover district mentions without asserting full coverage until a fresh sync.
+        rows = [
+            row if "districtIds" in row and "fullDistrictIds" in row
+            else {**row, **municipal_districts(row["title"], allow_full=False)}
+            for row in rows
+        ]
         return _json(
             {
                 "date": selected,

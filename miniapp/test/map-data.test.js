@@ -4,6 +4,25 @@ import test from 'node:test';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
 import {createMapStyle} from '../src/map-style.js';
+import municipalities from '../src/geo/municipal-districts.json' with {type: 'json'};
+import {loadSchedule} from '../src/schedule.js';
+
+test('regional notices use municipal boundaries and only full districts can be filled', async () => {
+  const ids = new Set(municipalities.features.map(feature => feature.id));
+  assert.equal(ids.size, municipalities.features.length);
+  for (const id of ['грозненский', 'веденский', 'наурский', 'шелковской']) assert.ok(ids.has(id), id);
+  for (const feature of municipalities.features) {
+    assert.equal(feature.id, feature.properties.id);
+    const [west, south, east, north] = feature.bbox;
+    const [lon, lat] = feature.properties.labelPoint;
+    assert.ok(lon >= west && lon <= east && lat >= south && lat <= north, feature.id);
+  }
+  const {outages} = await loadSchedule('2026-11-30', {today: '2026-11-30', demo: true});
+  for (const row of outages) for (const id of row.districtIds) assert.ok(ids.has(id), id);
+  const layers = createMapStyle('dark', '/miniapp/').layers;
+  assert.equal(layers.find(layer => layer.id === 'municipal-boundaries').source, 'municipalities');
+  assert.deepEqual(layers.find(layer => layer.id === 'district-notice-fill').filter, ['==', ['get', 'full'], true]);
+});
 
 test('Chechen cities have named point labels throughout the regional and city views', () => {
   const style = createMapStyle('light', '/miniapp/');

@@ -6,7 +6,13 @@ export async function loadSchedule(date, {today, demo, signal}) {
       date,
       outages: date === today ? [{
         id: 'demo-district', title: 'Шейх-Мансуровский район', zoneId: DEMO_ZONE,
-        startsAt: '10:00', endsAt: '14:00', sourceUrl: null
+        startsAt: '10:00', endsAt: '14:00', sourceUrl: null, districtIds: [], fullDistrictIds: []
+      }, {
+        id: 'demo-naursky', title: 'Наурский район: станица Калиновская', zoneId: null,
+        startsAt: '09:00', endsAt: '12:00', sourceUrl: null, districtIds: ['наурский'], fullDistrictIds: []
+      }, {
+        id: 'demo-vedensky', title: 'Весь Веденский район', zoneId: null,
+        startsAt: '12:00', endsAt: '16:00', sourceUrl: null, districtIds: ['веденский'], fullDistrictIds: ['веденский']
       }] : []
     };
   }

@@ -123,7 +123,60 @@ def test_shelkovskoy_and_shared_plural_district_heading_confirm_other_areas():
         "Наурский район: ст. Наурская",
         urban,
     ]
+    assert [row["districtIds"] for row in snapshot["days"][str(DAY)]] == [
+        ["шелковской"], ["ножай-юртовский", "веденский"], ["наурский"], [],
+    ]
+    assert all(row["fullDistrictIds"] == [] for row in snapshot["days"][str(DAY)])
     assert snapshot["incompleteDays"] == []
+
+
+@pytest.mark.parametrize(
+    "district",
+    [
+        "Ачхой-Мартановский", "Веденский", "Грозненский", "Гудермесский", "Итум-Калинский",
+        "Курчалоевский", "Надтеречный", "Наурский", "Ножай-Юртовский", "Серноводский",
+        "Урус-Мартановский", "Шалинский", "Шаройский", "Шатойский", "Шелковской",
+    ],
+)
+def test_only_an_explicitly_full_municipal_district_is_marked_as_fully_affected(district):
+    release = event(
+        f"<p>с 08:00 до 11:00 Весь {district} район</p>"
+        f"<p>с 12:00 до 15:00 {district} район</p>"
+        f"<p>с 16:00 до 18:00 {district} район: ул. Мира</p>"
+    )
+    rows = build_map_snapshot([release], DAY, DAY)["days"][str(DAY)]
+    district_id = district.lower()
+    assert [row["districtIds"] for row in rows] == [[district_id], [district_id], [district_id]]
+    assert [row["fullDistrictIds"] for row in rows] == [[district_id], [], []]
+    assert all(row["zoneId"] is None for row in rows)
+
+
+@pytest.mark.parametrize(
+    "zone,mentioned,whole",
+    [
+        ("На всей территории Шёлковского района", ["шелковской"], ["шелковской"]),
+        ("В Шёлковском муниципальном районе: ст. Червлённая", ["шелковской"], []),
+        ("Полностью Наурский и Веденский районы", ["наурский", "веденский"], ["наурский", "веденский"]),
+        (
+            "Ножай — Юртовский, Итум Калинский, частично Шатойский районы",
+            ["ножай-юртовский", "итум-калинский", "шатойский"], [],
+        ),
+        ("Весь Веденский район; Шалинский район: с. Автуры", ["веденский", "шалинский"], ["веденский"]),
+        ("Весь Наурский район, кроме ст. Наурская", ["наурский"], []),
+        ("Весь Наурский район; кроме Шелковского района", ["наурский"], []),
+        ("Грозный: ул. Наурская и Гудермесская", [], []),
+        ("Часть г. Аргуна, район рынка", [], []),
+    ],
+)
+def test_district_ids_follow_named_areas_and_their_qualifications(zone, mentioned, whole):
+    row = build_map_snapshot([event(f"с 08:00 до 12:00 {zone}")], DAY, DAY)["days"][str(DAY)][0]
+    assert (row["title"], row["districtIds"], row["fullDistrictIds"]) == (zone, mentioned, whole)
+
+
+def test_restriction_before_the_interval_suppresses_a_district_wide_polygon():
+    release = event("<p>За исключением ул. Мира</p><p>с 08:00 до 12:00 Весь Наурский район</p>")
+    row = build_map_snapshot([release], DAY, DAY)["days"][str(DAY)][0]
+    assert row["districtIds"] == ["наурский"] and row["fullDistrictIds"] == []
 
 
 @pytest.mark.parametrize(
@@ -244,6 +297,19 @@ async def test_checked_weekend_snapshot_and_inclusive_moscow_horizon(client, ses
     snapshot["through"] = "2027-01-01"
     last = await client.get("/miniapp/api/outages?date=2026-12-30")
     assert (await last.json())["availableThrough"] == "2026-12-30"
+
+
+async def test_old_region_wide_snapshot_recovers_mentions_without_assuming_whole_coverage(client, session):
+    row = {
+        "id": "legacy", "title": "Весь Шёлковский район", "zoneId": None,
+        "startsAt": "09:00", "endsAt": "12:00", "sourceUrl": SOURCE,
+    }
+    snapshot = {"scope": "all-territories", "from": str(DAY), "through": str(DAY), "days": {str(DAY): [row]}}
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 200
+    assert (await response.json())["outages"] == [{**row, "districtIds": ["шелковской"], "fullDistrictIds": []}]
+    assert "districtIds" not in row
 
 
 async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_location(client, session):

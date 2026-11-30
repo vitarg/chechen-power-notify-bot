@@ -17,10 +17,13 @@ test('the date picker starts on Monday and supports leap years and year boundari
   assert.equal(calendarPage('2028-02').days, 29);
 });
 
-test('the explicit demo only shows the example district for today', async () => {
+test('the demo distinguishes a city district, individual localities and a whole municipal district', async () => {
   const options = {today: '2026-11-30', demo: true};
   const first = await loadSchedule('2026-11-30', options);
   assert.equal(first.outages[0].zoneId, 'sheikh-mansurovsky');
+  assert.deepEqual(first.outages[1].districtIds, ['наурский']);
+  assert.deepEqual(first.outages[1].fullDistrictIds, []);
+  assert.deepEqual(first.outages[2].districtIds, first.outages[2].fullDistrictIds);
   assert.deepEqual((await loadSchedule('2026-12-01', options)).outages, []);
 });
 

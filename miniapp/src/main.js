@@ -20,6 +20,7 @@ let loadedDate;
 let notices = [];
 let index = 0;
 let map;
+let selectedAreaCount = 0;
 let camera = {canZoomIn: false, canZoomOut: false, focused: false};
 let theme;
 let telegram;
@@ -41,7 +42,7 @@ function openSubscriptions() {
 }
 el('subscriptions-open').addEventListener('click', openSubscriptions);
 
-el('context').textContent = demo ? 'Грозный · демоданные' : 'Чечня · Чеченэнерго';
+el('context').textContent = demo ? 'Чечня · демоданные' : 'Чечня · Чеченэнерго';
 const calendar = installCalendar({
   range: () => ({first: today, last: lastDay}),
   selected: () => date,
@@ -71,16 +72,30 @@ function updateCamera(nextCamera) {
   camera = nextCamera;
   el('zoom-in').disabled = !camera.canZoomIn;
   el('zoom-out').disabled = !camera.canZoomOut;
-  el('focus-zone').textContent = camera.focused ? 'Весь город' : 'К району';
+  updateFocusButton();
   updateBackButton();
 }
 
-function syncMap() {
-  map?.setZones({
-    activeIds: [...new Set(notices.map(item => item.zoneId).filter(Boolean))],
-    selectedId: notices[index]?.zoneId ?? null
-  });
-  el('focus-zone').hidden = !map || !notices[index]?.zoneId;
+function updateFocusButton() {
+  const button = el('focus-zone');
+  button.hidden = !selectedAreaCount;
+  if (camera.focused) button.textContent = camera.regionalFocus ? 'Вся Чечня' : 'Весь город';
+  else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
+}
+
+function syncMap(focusDistricts = false) {
+  selectedAreaCount = map?.setNotices(notices, notices[index], date, focusDistricts) ?? 0;
+  updateFocusButton();
+}
+
+function districtScope(item) {
+  const count = item.districtIds?.length ?? 0;
+  if (!count) return '';
+  const full = item.fullDistrictIds?.length ?? 0;
+  if (full === count) return count === 1 ? 'Отключение объявлено во всём районе.' : 'Отключение объявлено во всех указанных районах.';
+  if (full) return 'Заливкой отмечены районы, где свет отключат целиком. Для остальных районов охват уточняйте в объявлении.';
+  const boundary = count === 1 ? 'Контур показывает границу района.' : 'Контуры показывают границы районов.';
+  return boundary + ' Охват отключения уточняйте в объявлении.';
 }
 
 function setCardMessage(title, detail = '', retry = false) {
@@ -95,12 +110,15 @@ function setCardMessage(title, detail = '', retry = false) {
   el('announcement').textContent = title;
 }
 
-function renderNotice() {
+function renderNotice(focusDistricts = false) {
   const item = notices[index];
   el('message').hidden = true;
   el('notice').hidden = false;
   el('notice-title').textContent = item.title;
   el('interval').textContent = item.startsAt + '–' + item.endsAt;
+  const scope = districtScope(item);
+  el('district-scope').textContent = scope;
+  el('district-scope').hidden = !scope;
   const source = el('source');
   source.hidden = !/^https?:\/\//i.test(item.sourceUrl || '');
   if (source.hidden) source.removeAttribute('href');
@@ -110,7 +128,7 @@ function renderNotice() {
   el('previous-notice').disabled = index === 0;
   el('next-notice').disabled = index === notices.length - 1;
   el('announcement').textContent = item.title + ', ' + el('interval').textContent;
-  syncMap();
+  syncMap(focusDistricts);
 }
 
 function setDateLabels() {
@@ -154,7 +172,7 @@ async function refreshSchedule() {
       syncMap();
       const checkTime = formatCheckTime(data.updatedAt);
       let detail = 'Выберите другой день или проверьте карту позже.';
-      if (demo) detail = 'В демо есть одно объявление на сегодня.';
+      if (demo) detail = 'Демонстрационные объявления доступны на сегодня.';
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
       setCardMessage('Объявлений пока нет', detail);
     }
@@ -194,13 +212,8 @@ function refreshAfterResume() {
 function stepNotice(delta) {
   const next = index + delta;
   if (next < 0 || next >= notices.length) return;
-  const refocus = camera.focused;
   index = next;
   renderNotice();
-  if (refocus && map) {
-    if (notices[index].zoneId) map.focusZone(notices[index].zoneId);
-    else map.showCity();
-  }
 }
 
 el('today').addEventListener('click', () => chooseDate(today));
@@ -211,8 +224,8 @@ el('next-notice').addEventListener('click', () => stepNotice(1));
 el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
 el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
 el('focus-zone').addEventListener('click', () => {
-  if (camera.focused) map?.showCity();
-  else if (notices[index]?.zoneId) map?.focusZone(notices[index].zoneId);
+  if (camera.focused) map?.showOverview();
+  else map?.focusNotice();
 });
 
 applyTheme();
@@ -225,7 +238,7 @@ connectTelegram(webApp => {
     telegram.BackButton.onClick(() => {
       if (subscriptions.active) subscriptions.back();
       else if (calendar.open) calendar.close();
-      else if (camera.focused) map?.showCity();
+      else if (camera.focused) map?.showOverview();
     });
   }
   if (telegram.isVersionAtLeast('7.7')) telegram.disableVerticalSwipes();
@@ -253,13 +266,15 @@ async function startMap() {
   try {
     const {createOutageMap} = await import('./map.js');
     map = await createOutageMap(el('map'), {
-      theme, onMove: updateCamera,
+      theme, regionalOverview: !demo, onMove: updateCamera,
       onSelect(id) {
-        const selected = notices.findIndex(item => item.zoneId === id);
-        if (selected < 0) return;
-        if (notices[index]?.zoneId !== id) index = selected;
-        renderNotice();
-        map.focusZone(id);
+        const covers = item => item.zoneId === id || item.districtIds?.includes(id);
+        if (!notices[index] || !covers(notices[index])) {
+          const next = notices.findIndex(covers);
+          if (next < 0) return;
+          index = next;
+          renderNotice(true);
+        } else map.focusNotice();
       }
     });
     map.setTheme(theme);

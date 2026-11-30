@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import {GeoJsonLayer} from '@deck.gl/layers';
 import {MapLibreOverlay} from '@deck.gl/maplibre';
 import districts from './geo/districts.json';
+import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import {createMapStyle, hatchImage} from './map-style.js';
@@ -39,7 +40,7 @@ function visiblePadding(container) {
 }
 
 /** All coordinates, workers, labels, and pattern images are served with the Mini App. */
-export async function createOutageMap(container, {theme = 'light', onSelect, onMove} = {}) {
+export async function createOutageMap(container, {theme = 'light', regionalOverview = true, onSelect, onMove} = {}) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
@@ -71,7 +72,12 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
 
   let active = [];
   let selected = null;
+  let municipalState = '';
+  let selectedAreas = [];
   let focused = null;
+  let overview = cityBounds;
+  let noticeDate;
+  let regionShown = false;
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
@@ -81,19 +87,23 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     onMove?.({
       canZoomIn: zoom < map.getMaxZoom() - 0.01,
       canZoomOut: zoom > map.getMinZoom(true) + 0.01,
-      focused: focused !== null
+      focused: focused !== null,
+      regionalFocus: focused !== null && overview === republicBounds
     });
   }
 
   function frame(duration) {
     autoFrame = true;
-    map.fitBounds(focused?.bbox ?? cityBounds, {
+    if (!container.clientWidth || !container.clientHeight) return;
+    const bounds = focused ? focused.reduce((box, feature) => box.extend(feature.bbox), new LngLatBounds()) : overview;
+    map.fitBounds(bounds, {
       padding: visiblePadding(container), absolutePadding: true, linear: true, duration
     });
     notifyMove();
   }
 
   function resize() {
+    if (!container.clientWidth || !container.clientHeight) return;
     const padding = visiblePadding(container);
     const size = [container.clientWidth, container.clientHeight, padding.bottom].join('/');
     if (lastSize === size) return;
@@ -119,6 +129,22 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     })]});
   }
 
+  function sameTargets(left, right) {
+    return left.length === right.length && left.every((feature, i) => feature === right[i]);
+  }
+
+  function focusNotice() {
+    if (!selectedAreas.length || (autoFrame && focused && sameTargets(focused, selectedAreas))) return;
+    focused = selectedAreas;
+    overview = selectedAreas.some(area => municipalities.features.includes(area)) ? republicBounds : cityBounds;
+    frame(360);
+  }
+
+  function showOverview() {
+    focused = null;
+    frame(320);
+  }
+
   map.on('movestart', event => {
     if (event.originalEvent) autoFrame = false;
   });
@@ -128,14 +154,14 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   });
   map.on('click', event => {
     const {x, y} = event.point;
-    const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {
-      layers: ['outage-outline', 'outage-hatch']
-    });
-    const district = active.find(feature => hits.some(hit => hit.properties.id === feature.id));
-    if (district) onSelect?.(district.id);
+    const layers = ['outage-outline', 'outage-hatch', 'district-notice-hit'];
+    const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
+    const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
+    if (hit) onSelect?.(hit.properties.id);
   });
-  map.on('mouseenter', 'outage-hatch', () => { map.getCanvas().style.cursor = 'pointer'; });
-  map.on('mouseleave', 'outage-hatch', () => { map.getCanvas().style.cursor = ''; });
+  const hitLayers = ['outage-hatch', 'district-notice-hit'];
+  map.on('mouseenter', hitLayers, () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', hitLayers, () => { map.getCanvas().style.cursor = ''; });
 
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -148,32 +174,61 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       map.setGlobalStateProperty('theme', theme);
       paintZones();
     },
-    setZones({activeIds, selectedId}) {
+    setNotices(notices, current, date, focusDistricts = false) {
+      if (noticeDate !== date) {
+        noticeDate = date;
+        regionShown = false;
+      }
+      const activeIds = notices.map(item => item.zoneId);
       const next = districts.features.filter(feature => activeIds.includes(feature.id));
-      const nextSelected = next.some(feature => feature.id === selectedId) ? selectedId : null;
+      const selectedCity = next.find(feature => feature.id === current?.zoneId);
+      const nextSelected = selectedCity?.id ?? null;
       const sameFeatures = active.length === next.length && active.every((feature, index) => feature === next[index]);
-      if (sameFeatures && selected === nextSelected) return;
-      active = next;
-      selected = nextSelected;
-      map.setGlobalStateProperty('selectedZone', selected ?? '');
-      if (!sameFeatures) map.getSource('outages').setData({type: 'FeatureCollection', features: active});
-      paintZones();
-      if (focused && !active.includes(focused)) {
-        focused = null;
-        frame(260);
+      if (!sameFeatures || selected !== nextSelected) {
+        active = next;
+        selected = nextSelected;
+        map.setGlobalStateProperty('selectedZone', selected ?? '');
+        if (!sameFeatures) map.getSource('outages').setData({type: 'FeatureCollection', features: active});
+        paintZones();
       }
-    },
-    focusZone(id) {
-      const district = active.find(feature => feature.id === id);
-      if (district) {
-        focused = district;
-        frame(360);
+
+      const mentioned = new Set(notices.flatMap(item => item.districtIds ?? []));
+      const entire = new Set(notices.flatMap(item => item.fullDistrictIds ?? []));
+      const marks = [];
+      selectedAreas = selectedCity ? [selectedCity] : [];
+      for (const area of municipalities.features) {
+        if (!mentioned.has(area.id)) continue;
+        const selected = current?.districtIds?.includes(area.id) ?? false;
+        const full = selected ? (current.fullDistrictIds?.includes(area.id) ?? false) : entire.has(area.id);
+        if (selected) selectedAreas.push(area);
+        marks.push({...area, properties: {...area.properties, id: area.id, selected, full}});
       }
+      const state = marks.map(({properties: p}) => [p.id, p.selected, p.full].join(':')).join('|');
+      if (state !== municipalState) {
+        municipalState = state;
+        map.getSource('district-notices').setData({type: 'FeatureCollection', features: marks});
+        const labels = marks.filter(area => area.properties.labelPoint).map(({id, properties}) => ({
+          type: 'Feature', id, properties, geometry: {type: 'Point', coordinates: properties.labelPoint}
+        }));
+        map.getSource('district-notice-labels').setData({type: 'FeatureCollection', features: labels});
+      }
+
+      if (focusDistricts) {
+        focusNotice();
+      } else if (regionalOverview && marks.length && !regionShown) {
+        regionShown = true;
+        if (focused || overview !== republicBounds || !autoFrame) {
+          overview = republicBounds;
+          showOverview();
+        }
+      } else if (focused && !sameTargets(focused, selectedAreas)) {
+        if (selectedAreas.length) focusNotice();
+        else showOverview();
+      }
+      return selectedAreas.length;
     },
-    showCity() {
-      focused = null;
-      frame(320);
-    },
+    focusNotice,
+    showOverview,
     zoomBy(delta) {
       const next = (zoomTarget ?? map.getZoom()) + delta;
       autoFrame = false;
@@ -181,7 +236,8 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       zoomTarget = Math.max(map.getMinZoom(true), Math.min(map.getMaxZoom(), next));
       if (delta < 0 && zoomTarget === map.getMinZoom(true)) {
         focused = null;
-        map.fitBounds(republicBounds, {padding: visiblePadding(container), absolutePadding: true, duration: 220});
+        overview = republicBounds;
+        frame(220);
       } else {
         map.zoomTo(zoomTarget, {duration: 220});
       }
