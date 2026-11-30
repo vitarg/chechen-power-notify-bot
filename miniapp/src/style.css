@@ -125,6 +125,25 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
 .month-grid button:disabled { color: var(--muted); opacity: .45; }
 .month-grid [aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (width < 620px) {
+  .app {
+    display: grid;
+    grid-template: "header header" auto "map map" minmax(0, 1fr) "credits zoom" auto / minmax(0, 1fr) auto;
+    background: var(--surface);
+  }
+  .header { grid-area: header; }
+  .map-area, .map-hud { display: contents; }
+  #map { grid-area: map; position: relative; min-height: 0; }
+  .map-message, .card { grid-area: map; position: relative; z-index: 1; pointer-events: auto; }
+  .map-message { inset: auto; align-self: start; margin: 12px auto; }
+  .card { align-self: end; justify-self: center; width: calc(100% - 28px); margin-bottom: 10px; }
+  .credits { grid-area: credits; align-self: center; padding-left: max(6px, env(safe-area-inset-left)); }
+  .zoom {
+    grid-area: zoom; display: flex; align-self: center; box-shadow: none;
+    margin-right: max(6px, env(safe-area-inset-right)); margin-bottom: env(safe-area-inset-bottom);
+  }
+  .zoom::after { left: 44px; top: 10px; bottom: 10px; right: auto; border: 0; border-left: 1px solid var(--line); }
+}
 @media (min-width: 620px) {
   .map-tools { width: min(50%, 440px); margin: 0; }
   .header { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 13px 22px; }
