@@ -137,13 +137,13 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'district-notice-glow', type: 'fill', source: 'district-notices',
-        filter: ['any', ['==', ['get', 'full'], true], ['==', ['get', 'partial'], true]],
+        filter: ['==', ['get', 'full'], true],
         paint: {'fill-pattern': 'outage-glow', 'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
       },
       {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
         paint: {
-          'fill-pattern': ['step', ['zoom'], 'outage-stripes', 11, 'outage-stripes-block', 14, 'outage-stripes-street'],
+          'fill-pattern': 'outage-stripes',
           'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]
         }
       },
@@ -211,20 +211,4 @@ export function installBuildings(map) {
   }
   map.on('zoom', showBuildings);
   showBuildings();
-}
-
-// A power-of-two tile gives MapLibre a seamless, screen-sized pattern at every level of zoom.
-export function hatchImage(color, size) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext('2d');
-  context.strokeStyle = color;
-  context.lineWidth = 2.5;
-  context.beginPath();
-  for (const x of [-size / 2, size / 2]) {
-    context.moveTo(x, size);
-    context.lineTo(x + size, 0);
-  }
-  context.stroke();
-  return context.getImageData(0, 0, size, size);
 }

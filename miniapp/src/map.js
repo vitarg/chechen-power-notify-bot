@@ -6,7 +6,8 @@ import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
-import {createMapStyle, hatchImage, installBuildings} from './map-style.js';
+import {createMapStyle, installBuildings} from './map-style.js';
+import {createHatchTrails} from './hatch-trails.js';
 import {installSettlementMap} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
@@ -76,20 +77,15 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   const glow = new ImageData(512, 1);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let glowTimer;
-  function setHatchImages() {
-    const color = theme === 'dark' ? '#ff967d' : '#b8482f';
-    for (const [name, size] of [['outage-stripes', 16], ['outage-stripes-block', 32], ['outage-stripes-street', 64]]) {
-      const image = hatchImage(color, size);
-      if (map.hasImage(name)) map.updateImage(name, image);
-      else map.addImage(name, image, {pixelRatio: 2});
-    }
-  }
+  let renderHatch = createHatchTrails(theme === 'dark');
+  let hatchStarted;
+  let fullVisible = false;
 
   try {
     await waitForLoad(map);
     installBuildings(map);
     map.addImage('outage-glow', glow);
-    setHatchImages();
+    map.addImage('outage-stripes', renderHatch(map.getZoom(), 0));
   } catch (error) {
     map.remove();
     throw error;
@@ -108,8 +104,16 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
 
   function syncGlow() {
     const bounds = map.getBounds();
-    const visible = !document.hidden && !reducedMotion.matches && container.clientWidth > 0 &&
-      glowAreas.some(area => bounds.intersects(area.bbox));
+    const canAnimate = !document.hidden && !reducedMotion.matches && container.clientWidth > 0;
+    const inView = canAnimate ? glowAreas.filter(area => bounds.intersects(area.bbox)) : [];
+    fullVisible = inView.some(area => area.properties.full);
+    const partialVisible = inView.some(area => area.properties.partial);
+    if (partialVisible) hatchStarted ??= performance.now();
+    else {
+      hatchStarted = undefined;
+      map.updateImage('outage-stripes', renderHatch(map.getZoom(), 0));
+    }
+    const visible = inView.length > 0;
     if (visible === (glowTimer !== undefined)) return;
     if (!visible) {
       clearInterval(glowTimer);
@@ -120,11 +124,17 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       return;
     }
     function draw() {
-      noticeGlow(glow, (performance.now() % 8000) / 8000);
-      map.updateImage('outage-glow', glow);
+      const now = performance.now();
+      if (fullVisible) {
+        noticeGlow(glow, (now % 8000) / 8000);
+        map.updateImage('outage-glow', glow);
+      }
+      if (hatchStarted !== undefined) {
+        map.updateImage('outage-stripes', renderHatch(map.getZoom(), now - hatchStarted));
+      }
       map.triggerRepaint();
     }
-    glowTimer = setInterval(draw, 65);
+    glowTimer = setInterval(draw, 50);
     draw();
   }
   document.addEventListener('visibilitychange', syncGlow);
@@ -215,7 +225,8 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       if (nextTheme === theme) return;
       theme = nextTheme;
       map.setGlobalStateProperty('theme', theme);
-      setHatchImages();
+      renderHatch = createHatchTrails(theme === 'dark');
+      syncGlow();
     },
     setNotices(notices, current) {
       const marks = [];
