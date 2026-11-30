@@ -77,7 +77,11 @@
 .subscriptions-row strong { font-size: 16px; font-weight: 600; line-height: 1.23; }
 .subscriptions-row .subscriptions-muted { font-size: 12px; }
 .subscriptions-muted { color: var(--muted); }
-button.subscriptions-row .subscriptions-muted { text-decoration: underline; text-underline-offset: 2px; }
+button.subscriptions-row .subscriptions-muted:not(.subscriptions-enabled) { text-decoration: underline; text-underline-offset: 2px; }
+button.subscriptions-row:has(.subscriptions-enabled) strong::after {
+  content: ''; display: inline-block; width: 12px; height: 12px; margin-inline-start: 4px;
+  background: var(--muted); mask: url('./assets/zone-next.svg') center / contain no-repeat;
+}
 .subscriptions-primary, .subscriptions-secondary {
   min-height: 44px;
   border-radius: 16px;

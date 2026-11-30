@@ -154,8 +154,8 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
     }
-    header.append(element('span', 'subscriptions-muted', hasExample ? 'Пример объявления' :
-      active ? 'Уведомления включены' : 'Пример пока недоступен'));
+    header.append(element('span', active ? 'subscriptions-muted subscriptions-enabled' : 'subscriptions-muted',
+      active ? '✓ Уведомления включены' : hasExample ? 'Пример объявления' : 'Пример пока недоступен'));
     const caption = active ? 'Отключить' : 'Подписаться';
     const action = button(savingKey === zone.key ? 'Сохраняем…' : caption,
       active ? 'subscriptions-secondary' : 'subscriptions-primary', () => change(zone, active));
