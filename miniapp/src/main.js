@@ -80,6 +80,7 @@ function updateFocusButton() {
   const button = el('focus-zone');
   button.hidden = !selectedAreaCount;
   if (camera.focused) button.textContent = camera.regionalFocus ? 'Вся Чечня' : 'Весь город';
+  else if (map?.selectedPlaceCount) button.textContent = 'К местам';
   else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
 }
 
@@ -274,7 +275,7 @@ async function startMap() {
           if (next < 0) return;
           index = next;
           renderNotice(true);
-        } else map.focusNotice();
+        } else map.focusNotice('districts');
       }
     });
     map.setTheme(theme);

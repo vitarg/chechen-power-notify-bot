@@ -1,0 +1,5 @@
+.settlement-popup .maplibregl-popup-content {
+  color: #202328;
+  font: 600 14px/1.35 'Inter Variable', sans-serif;
+  padding: 8px 12px;
+}

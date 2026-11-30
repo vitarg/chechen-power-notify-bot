@@ -8,6 +8,7 @@ import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import {createMapStyle, hatchImage} from './map-style.js';
+import {installSettlementMap} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
 
@@ -74,6 +75,9 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   let selected = null;
   let municipalState = '';
   let selectedAreas = [];
+  const updatePlaces = installSettlementMap(map);
+  let selectedPlaces = [];
+  let noticeId;
   let focused = null;
   let overview = cityBounds;
   let noticeDate;
@@ -95,9 +99,11 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   function frame(duration) {
     autoFrame = true;
     if (!container.clientWidth || !container.clientHeight) return;
-    const bounds = focused ? focused.reduce((box, feature) => box.extend(feature.bbox), new LngLatBounds()) : overview;
+    const bounds = focused ? focused.features.reduce((box, feature) =>
+      box.extend(feature.geometry.type === 'Point' ? feature.geometry.coordinates : feature.bbox), new LngLatBounds()) : overview;
     map.fitBounds(bounds, {
-      padding: visiblePadding(container), absolutePadding: true, linear: true, duration
+      padding: visiblePadding(container), absolutePadding: true, linear: true, duration,
+      maxZoom: focused?.places ? 12 : map.getMaxZoom()
     });
     notifyMove();
   }
@@ -133,10 +139,12 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     return left.length === right.length && left.every((feature, i) => feature === right[i]);
   }
 
-  function focusNotice() {
-    if (!selectedAreas.length || (autoFrame && focused && sameTargets(focused, selectedAreas))) return;
-    focused = selectedAreas;
-    overview = selectedAreas.some(area => municipalities.features.includes(area)) ? republicBounds : cityBounds;
+  function focusNotice(target) {
+    const places = target !== 'districts' && selectedPlaces.length > 0;
+    const features = places ? selectedPlaces : selectedAreas;
+    if (!features.length || (autoFrame && focused?.places === places && sameTargets(focused.features, features))) return;
+    focused = {features, places};
+    overview = places || selectedAreas.some(area => municipalities.features.includes(area)) ? republicBounds : cityBounds;
     frame(360);
   }
 
@@ -153,6 +161,7 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     notifyMove();
   });
   map.on('click', event => {
+    if (map.queryRenderedFeatures(event.point, {layers: ['selected-place-dots', 'settlement-dots', 'town-centres']}).length) return;
     const {x, y} = event.point;
     const layers = ['outage-outline', 'outage-hatch', 'district-notice-hit'];
     const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
@@ -213,20 +222,27 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
         map.getSource('district-notice-labels').setData({type: 'FeatureCollection', features: labels});
       }
 
+      const previousPlaces = selectedPlaces;
+      selectedPlaces = updatePlaces(current);
       if (focusDistricts) {
-        focusNotice();
+        focusNotice('districts');
       } else if (regionalOverview && marks.length && !regionShown) {
         regionShown = true;
         if (focused || overview !== republicBounds || !autoFrame) {
           overview = republicBounds;
           showOverview();
         }
-      } else if (focused && !sameTargets(focused, selectedAreas)) {
-        if (selectedAreas.length) focusNotice();
-        else showOverview();
+      } else if (selectedPlaces.length && (noticeId !== current?.id || previousPlaces !== selectedPlaces)) {
+        focusNotice();
+      } else if (focused) {
+        const targets = focused.places && selectedPlaces.length ? selectedPlaces : selectedAreas;
+        if (!targets.length) showOverview();
+        else if (!sameTargets(focused.features, targets)) focusNotice(focused.places ? 'places' : 'districts');
       }
-      return selectedAreas.length;
+      noticeId = current?.id;
+      return selectedAreas.length || selectedPlaces.length;
     },
+    get selectedPlaceCount() { return selectedPlaces.length; },
     focusNotice,
     showOverview,
     zoomBy(delta) {
