@@ -31,12 +31,28 @@ export function installSettlementMap(map) {
   names('settlement-names', 'settlements', ink, 12, 'town-centres');
   points('selected-place-dots', 'selected-places', 0, 5, accent, 2);
   names('selected-place-names', 'selected-places', accent, 14);
+  const picker = document.getElementById('place-picker');
+  const catalog = new Map([...towns.features, ...settlements.features].map(place => [String(place.id), place]));
+  const label = ({properties: {name, district}}) => district ? name + ', ' + district : name;
+  const sorted = [...catalog.values()].sort((a, b) => label(a).localeCompare(label(b), 'ru'));
+  picker.append(...sorted.map(place => new Option(label(place), String(place.id))));
+  picker.hidden = false;
   let popup;
-  map.on('click', ['selected-place-dots', 'settlement-dots', 'town-centres'], event => {
-    const place = event.features.find(feature => feature.layer.id === 'selected-place-dots') ?? event.features[0];
+  function showPlace(place) {
     popup?.remove();
     popup = new Popup({closeButton: false, offset: 7, className: 'settlement-popup'})
       .setLngLat(place.geometry.coordinates).setText(place.properties.name).addTo(map);
+    picker.value = String(place.id);
+    popup.on('close', () => { picker.value = ''; });
+  }
+  picker.addEventListener('change', event => {
+    const place = catalog.get(picker.value);
+    if (!place) return;
+    map.jumpTo({center: place.geometry.coordinates, zoom: Math.max(10, map.getZoom())}, {originalEvent: event});
+    showPlace(place);
+  });
+  map.on('click', ['selected-place-dots', 'settlement-dots', 'town-centres'], event => {
+    showPlace(event.features.find(feature => feature.layer.id === 'selected-place-dots') ?? event.features[0]);
   });
   let title = '';
   let places = [];

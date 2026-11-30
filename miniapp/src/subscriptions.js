@@ -73,7 +73,10 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     } catch (error) {
       if (generation !== current) return;
       note.textContent = failure(error, 'Не удалось загрузить список подписок и зон.');
-      lists.append(button('Загрузить снова', 'subscriptions-primary', refresh));
+      lists.append(button('Загрузить снова', 'subscriptions-primary', () => {
+        title.focus();
+        refresh();
+      }));
     }
   }
 

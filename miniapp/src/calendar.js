@@ -31,6 +31,10 @@ export function installCalendar({range, selected, select, onToggle}) {
       cells.append(button);
     }
     grid.replaceChildren(cells);
+    if ((offset > 0 && next.hidden) || (offset < 0 && previous.hidden)) {
+      const day = grid.querySelector('[aria-pressed="true"]:enabled') || grid.querySelector('button:enabled');
+      day?.focus();
+    }
   }
 
   opener.addEventListener('click', () => {

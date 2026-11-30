@@ -22,6 +22,7 @@ let loadedDate;
 let notices = [];
 let index = 0;
 let map;
+let mapStarted = false;
 let selectedAreaCount = 0;
 let camera = {canZoomIn: false, canZoomOut: false, focused: false};
 let theme;
@@ -39,6 +40,7 @@ const subscriptions = installSubscriptions({
     noticeSubscriptions.show(notices[index], true);
     el('subscriptions-open').focus();
     measureMap();
+    startMap();
     updateBackButton();
   },
   onNavigate: updateBackButton
@@ -204,7 +206,7 @@ function chooseDate(value) {
 }
 
 function refreshAfterResume() {
-  if (document.hidden) return;
+  if (document.hidden || !mapStarted) return;
   const newToday = todayInGrozny();
   if (newToday !== today) {
     if (date === addDays(today, 1)) date = addDays(newToday, 1);
@@ -273,9 +275,13 @@ const observer = new ResizeObserver(measureMap);
 observer.observe(el('card'));
 observer.observe(el('map'));
 measureMap();
-refreshSchedule();
 
 async function startMap() {
+  if (mapStarted) return;
+  mapStarted = true;
+  today = date = todayInGrozny();
+  lastDay = addDays(today, 30);
+  refreshSchedule();
   try {
     const {createOutageMap} = await import('./map.js');
     map = await createOutageMap(el('map'), {
@@ -299,5 +305,5 @@ async function startMap() {
     document.querySelector('.zoom').hidden = true;
   }
 }
-startMap();
 if (query.get('view') === 'subscriptions') openSubscriptions();
+else startMap();
