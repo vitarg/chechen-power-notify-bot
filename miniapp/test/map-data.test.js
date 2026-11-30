@@ -4,16 +4,23 @@ import test from 'node:test';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
 
-test('the offline map includes every tile inside its declared bounds', async () => {
-  const count = 2 ** basemap.tileZoom;
+async function checkTileCoverage(zoom, bounds) {
+  const count = 2 ** zoom;
   const column = lon => Math.floor((lon + 180) / 360 * count);
   const row = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * count);
-  const [west, south, east, north] = basemap.bounds;
+  const [west, south, east, north] = bounds;
   for (let x = column(west); x <= column(east); x++) {
     for (let y = row(north); y <= row(south); y++) {
-      const path = basemap.tilePath.replace('{z}', basemap.tileZoom).replace('{x}', x).replace('{y}', y);
+      const path = basemap.tilePath.replace('{z}', zoom).replace('{x}', x).replace('{y}', y);
       assert.ok((await stat(new URL('../public/' + path, import.meta.url))).size > 0, path);
     }
+  }
+}
+
+test('the offline map contains the city and both regional zoom levels', async () => {
+  await checkTileCoverage(basemap.tileZoom, basemap.bounds);
+  for (let zoom = basemap.regionMinZoom; zoom <= basemap.regionTileZoom; zoom++) {
+    await checkTileCoverage(zoom, basemap.regionTileBounds);
   }
 });
 

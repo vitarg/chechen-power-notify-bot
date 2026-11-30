@@ -1,4 +1,5 @@
 import basemap from './geo/basemap.json' with {type: 'json'};
+import republic from './geo/chechnya.json' with {type: 'json'};
 
 const baseLayer = {source: 'grozny', 'source-layer': 'basemap'};
 const themed = (light, dark) => ['case', ['==', ['global-state', 'theme'], 'dark'], dark, light];
@@ -39,11 +40,20 @@ function label(kind, size, color, {minzoom = 0, maxzoom = 24, layout = {}} = {})
 }
 
 export function createMapStyle(theme, baseUrl) {
+  const [west, south, east, north] = basemap.bounds;
   return {
     version: 8,
     state: {theme: {default: theme}, selectedZone: {default: ''}},
     transition: {duration: 0, delay: 0},
     sources: {
+      region: {
+        type: 'vector', tiles: [baseUrl + basemap.tilePath], bounds: basemap.regionTileBounds,
+        minzoom: basemap.regionMinZoom, maxzoom: basemap.regionTileZoom, attribution: basemap.attribution
+      },
+      republic: {type: 'geojson', data: republic},
+      'city-coverage': {type: 'geojson', data: {
+        type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
+      }},
       grozny: {
         type: 'vector', tiles: [baseUrl + basemap.tilePath], bounds: basemap.bounds,
         minzoom: basemap.tileZoom, maxzoom: basemap.tileZoom, attribution: basemap.attribution
@@ -52,6 +62,46 @@ export function createMapStyle(theme, baseUrl) {
     },
     layers: [
       {id: 'land', type: 'background', paint: {'background-color': land}},
+      {
+        id: 'region-ice', type: 'fill', source: 'region', 'source-layer': 'landcover',
+        filter: ['==', ['get', 'class'], 'ice'],
+        paint: {'fill-color': themed('#f4f3ed', '#444e52')}
+      },
+      {id: 'republic-land', type: 'fill', source: 'republic', maxzoom: 9,
+        paint: {'fill-color': themed('#dbe1c9', '#334038'), 'fill-opacity': 0.6}},
+      {
+        id: 'region-water', type: 'fill', source: 'region', 'source-layer': 'water',
+        paint: {'fill-color': themed('#b4d0d7', '#415e69')}
+      },
+      {
+        id: 'region-rivers', type: 'line', source: 'region', 'source-layer': 'waterway',
+        paint: {'line-color': themed('#98bdcb', '#4a7389'), 'line-width': 1}
+      },
+      {
+        id: 'region-roads', type: 'line', source: 'region', 'source-layer': 'transportation',
+        filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary'], true, false],
+        paint: {'line-color': themed('#bcad94', '#677278'), 'line-width': 1.1}
+      },
+      {
+        id: 'republic-outline', type: 'line', source: 'republic', maxzoom: 9,
+        paint: {'line-color': themed('#79745e', '#b2bbad'), 'line-width': 1.6}
+      },
+      {
+        id: 'region-towns', type: 'symbol', source: 'region', 'source-layer': 'place',
+        filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+        layout: {'symbol-sort-key': ['coalesce', ['get', 'rank'], 20],
+          'text-field': ['coalesce', ['get', 'name:ru'], ['get', 'name']], 'text-font': ['Arial', 'sans-serif'],
+          'text-size': 12, 'text-padding': 4},
+        paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.5}
+      },
+      {
+        id: 'republic-name', type: 'symbol', source: 'region', 'source-layer': 'place', maxzoom: 8,
+        filter: ['all', ['==', ['get', 'class'], 'state'], ['==', ['get', 'name:ru'], 'Чечня']],
+        layout: {'text-field': ['get', 'name:ru'], 'text-font': ['Arial Bold', 'Arial', 'sans-serif'],
+          'text-size': 15, 'text-offset': [0, -1.3]},
+        paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.5}
+      },
+      {id: 'city-background', type: 'fill', source: 'city-coverage', minzoom: basemap.tileZoom, paint: {'fill-color': land}},
       area('residential', themed('#e8e3d7', '#2b3539')),
       area('green', themed('#d6dfc7', '#2e4239')),
       area('water', themed('#b4d0d7', '#415e69')),

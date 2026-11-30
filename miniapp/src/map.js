@@ -5,12 +5,14 @@ import {GeoJsonLayer} from '@deck.gl/layers';
 import {MapLibreOverlay} from '@deck.gl/maplibre';
 import districts from './geo/districts.json';
 import basemap from './geo/basemap.json';
+import republic from './geo/chechnya.json';
 import {createMapStyle, hatchImage} from './map-style.js';
 
 setWorkerUrl(workerUrl);
 
 const cityBounds = new LngLatBounds([45.525, 43.157, 45.796, 43.431]);
 for (const district of districts.features) cityBounds.extend(district.bbox);
+const republicBounds = republic.bbox;
 
 function waitForLoad(map) {
   return new Promise((resolve, reject) => {
@@ -43,9 +45,9 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
     center: [45.66, 43.293],
     zoom: 10,
-    minZoom: basemap.tileZoom,
+    minZoom: basemap.regionMinZoom,
     maxZoom: 14,
-    maxBounds: basemap.bounds,
+    maxBounds: basemap.regionTileBounds,
     maxPitch: 0,
     touchPitch: false,
     dragRotate: false,
@@ -97,9 +99,9 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     if (lastSize === size) return;
     lastSize = size;
     map.resize();
-    map.setMinZoom(basemap.tileZoom);
-    const overview = map.cameraForBounds(cityBounds, {padding, absolutePadding: true});
-    if (overview) map.setMinZoom(Math.max(basemap.tileZoom, overview.zoom));
+    map.setMinZoom(basemap.regionMinZoom);
+    const overview = map.cameraForBounds(republicBounds, {padding, absolutePadding: true});
+    if (overview) map.setMinZoom(Math.max(basemap.regionMinZoom, overview.zoom));
     if (autoFrame) frame(0);
     else map.setPadding(padding);
   }
@@ -177,7 +179,12 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       autoFrame = false;
       map.stop();
       zoomTarget = Math.max(map.getMinZoom(true), Math.min(map.getMaxZoom(), next));
-      map.zoomTo(zoomTarget, {duration: 220});
+      if (delta < 0 && zoomTarget === map.getMinZoom(true)) {
+        focused = null;
+        map.fitBounds(republicBounds, {padding: visiblePadding(container), absolutePadding: true, duration: 220});
+      } else {
+        map.zoomTo(zoomTarget, {duration: 220});
+      }
     },
     resize,
     destroy() {
