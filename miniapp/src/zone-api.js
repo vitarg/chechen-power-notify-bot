@@ -1,0 +1,40 @@
+export function createZoneApi({demo, initData}) {
+  // Match the Figma example in the map's explicitly enabled demo mode.
+  const example = {
+    key: 'demo-alkhan-churt', name: 'Алхан-Чурт', lastMentionedOn: '2026-07-29',
+    example: {date: '2026-07-29', start: '10:00', end: '15:30', text: 'Часть г. Грозного: п.Алхан-Чурт'}
+  };
+  let demoSubscriptions = [];
+
+  async function request(key) {
+    const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
+    const options = {headers, cache: 'no-store', redirect: 'error'};
+    if (key !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      options.method = 'POST';
+      options.body = JSON.stringify({key});
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const result = await fetch(new URL('api/zones', document.baseURI), {...options, signal: controller.signal});
+      if (!result.ok) throw Object.assign(new Error('Zone request failed'), {status: result.status});
+      return await result.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    async load() {
+      return demo ? {zones: [example], subscriptions: demoSubscriptions} : request();
+    },
+    async subscribe(key) {
+      if (!demo) return request(key);
+      if (key !== example.key) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
+      const subscription = {key, name: example.name};
+      demoSubscriptions = [subscription];
+      return {subscription};
+    }
+  };
+}

@@ -111,7 +111,7 @@ class SyncService:
                 zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
                 zones = zone_matches.get(user, [])
                 if zones:
-                    sent += await self._deliver_to_user(
+                    delivered = await self._deliver_to_user(
                         session,
                         user,
                         segment,
@@ -119,7 +119,9 @@ class SyncService:
                         zones,
                         NotificationType.BACKFILL,
                     )
-            await session.commit()
+                    if delivered:
+                        await session.commit()
+                        sent += delivered
         return sent
 
     async def _send_segment_notifications(

@@ -36,7 +36,7 @@ async def main() -> None:
         if settings.miniapp_url:
             if not (DIST / "index.html").is_file():
                 raise RuntimeError("Missing miniapp/dist/index.html. Build miniapp before enabling MINIAPP_URL.")
-            runner = web.AppRunner(create_app(session_factory, source_timezone=settings.timezone))
+            runner = web.AppRunner(create_app(session_factory, source_timezone=settings.timezone, container=container))
             await runner.setup()
             await web.TCPSite(runner, host=settings.miniapp_host, port=settings.miniapp_port).start()
         scheduler.start()

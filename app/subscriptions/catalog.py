@@ -44,7 +44,7 @@ class ZoneCatalogEntry:
 
     @property
     def selection_key(self) -> str:
-        return sha256(self.normalized_name.encode("utf-8")).hexdigest()[:32]
+        return zone_selection_key(self.normalized_name)
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -132,6 +132,10 @@ class ZoneCatalog:
             (entry for entry in self._entries if entry.selection_key == selection_key),
             None,
         )
+
+
+def zone_selection_key(normalized_name: str) -> str:
+    return sha256(normalized_name.encode("utf-8")).hexdigest()[:32]
 
 
 def _example_order(example: ZonePublicationExample) -> tuple[date, time, time, str]:

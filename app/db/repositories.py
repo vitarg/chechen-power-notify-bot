@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -32,16 +33,12 @@ async def upsert_user(
     first_name: str | None,
     username: str | None,
 ) -> User:
-    user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
-    if user is None:
-        user = User(telegram_id=telegram_id, first_name=first_name, username=username)
-        session.add(user)
-        await session.flush()
-        return user
-    user.first_name = first_name
-    user.username = username
-    user.is_active = True
-    return user
+    profile = {"first_name": first_name, "username": username, "is_active": True}
+    statement = insert(User).values(telegram_id=telegram_id, **profile)
+    statement = statement.on_conflict_do_update(
+        index_elements=[User.telegram_id], set_={**profile, "updated_at": func.now()}
+    ).returning(User)
+    return (await session.scalars(statement, execution_options={"populate_existing": True})).one()
 
 
 async def get_user_by_telegram_id(session: AsyncSession, telegram_id: int) -> User | None:
@@ -286,17 +283,7 @@ async def create_notification(
     address_titles: list[str],
     zone_names: list[str],
 ) -> Notification | None:
-    existing = await session.scalar(
-        select(Notification).where(
-            Notification.user_id == user_id,
-            Notification.outage_segment_id == segment_id,
-            Notification.notification_type == notification_type.value,
-            Notification.segment_version == segment_version,
-        )
-    )
-    if existing:
-        return None
-    notification = Notification(
+    statement = insert(Notification).values(
         user_id=user_id,
         outage_segment_id=segment_id,
         notification_type=notification_type.value,
@@ -304,9 +291,7 @@ async def create_notification(
         address_titles=address_titles,
         zone_names=zone_names,
     )
-    session.add(notification)
-    await session.flush()
-    return notification
+    return await session.scalar(statement.on_conflict_do_nothing().returning(Notification))
 
 
 async def active_segments_for_date(session: AsyncSession, target_date: date) -> list[OutageSegment]:

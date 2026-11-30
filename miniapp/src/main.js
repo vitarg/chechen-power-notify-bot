@@ -3,6 +3,8 @@ import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
 import {connectTelegram} from './telegram.js';
+import {installSubscriptions} from './subscriptions.js';
+import {createZoneApi} from './zone-api.js';
 
 const el = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -21,6 +23,23 @@ let map;
 let camera = {canZoomIn: false, canZoomOut: false, focused: false};
 let theme;
 let telegram;
+const launchData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || '';
+const subscriptions = installSubscriptions({
+  root: el('subscriptions'),
+  ...createZoneApi({demo, initData: () => telegram?.initData || launchData}),
+  onClose() {
+    el('map-screen').hidden = false;
+    el('subscriptions-open').focus();
+    measureMap();
+    updateBackButton();
+  },
+  onNavigate: updateBackButton
+});
+function openSubscriptions() {
+  el('map-screen').hidden = true;
+  subscriptions.open();
+}
+el('subscriptions-open').addEventListener('click', openSubscriptions);
 
 el('context').textContent = demo ? 'Грозный · демоданные' : 'Грозный · Чеченэнерго';
 const calendar = installCalendar({
@@ -44,7 +63,7 @@ function applyTheme() {
 
 function updateBackButton() {
   if (!telegram?.isVersionAtLeast('6.1')) return;
-  if (calendar.open || camera.focused) telegram.BackButton.show();
+  if (subscriptions.active || calendar.open || camera.focused) telegram.BackButton.show();
   else telegram.BackButton.hide();
 }
 
@@ -204,7 +223,8 @@ connectTelegram(webApp => {
   telegram.onEvent('themeChanged', applyTheme);
   if (telegram.isVersionAtLeast('6.1')) {
     telegram.BackButton.onClick(() => {
-      if (calendar.open) calendar.close();
+      if (subscriptions.active) subscriptions.back();
+      else if (calendar.open) calendar.close();
       else if (camera.focused) map?.showCity();
     });
   }
@@ -217,6 +237,7 @@ document.addEventListener('visibilitychange', refreshAfterResume);
 setInterval(refreshAfterResume, 60000);
 
 function measureMap() {
+  if (el('map-screen').hidden) return;
   const container = el('map');
   const covered = container.getBoundingClientRect().bottom - el('card').getBoundingClientRect().top + 10;
   container.style.setProperty('--map-covered-bottom', Math.max(0, covered) + 'px');
@@ -251,3 +272,4 @@ async function startMap() {
   }
 }
 startMap();
+if (query.get('view') === 'subscriptions') openSubscriptions();

@@ -324,8 +324,11 @@ async def test_start_preserves_address_flow_and_private_button(monkeypatch, sess
     markup = message.answer.await_args.kwargs.get("reply_markup")
     if has_button:
         assert greeting.startswith("На карте можно посмотреть")
-        assert "Чтобы получать уведомления, напишите, как назвать первый адрес." in greeting
+        assert "откройте «Мои подписки» и выберите зону" in greeting
         assert markup.inline_keyboard[0][0].web_app.url == URL
+        subscriptions = markup.inline_keyboard[1][0]
+        assert subscriptions.text == "Мои подписки"
+        assert subscriptions.web_app.url == URL + "?view=subscriptions"
     else:
         assert greeting.startswith("Привет. Я буду присылать уведомления")
         assert "Как назвать первый адрес?" in greeting

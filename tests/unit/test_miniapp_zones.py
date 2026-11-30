@@ -1,0 +1,102 @@
+import hmac
+import json
+import time
+from datetime import date
+from datetime import time as local_time
+from unittest.mock import AsyncMock, Mock
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from app.miniapp import web
+from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, ZonePublicationExample
+
+TOKEN = "123456:test-token"
+URL = "/miniapp/api/zones"
+ENTRY = ZoneCatalogEntry(
+    "Алхан-Чурт", "алхан-чурт", date(2026, 7, 29),
+    ZonePublicationExample(date(2026, 7, 29), local_time(10), local_time(15, 30), "Часть г. Грозного: п.Алхан-Чурт"),
+)
+
+
+def headers(*, age=0, token=TOKEN):
+    fields = {"auth_date": str(int(time.time()) - age), "user": json.dumps({"id": 123, "first_name": "Али"})}
+    secret = hmac.digest(b"WebAppData", token.encode(), "sha256")
+    message = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    fields["hash"] = hmac.digest(secret, message.encode(), "sha256").hex()
+    return {"Authorization": "tma " + urlencode(fields)}
+
+
+@pytest.fixture
+async def api(monkeypatch):
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    container = Mock()
+    container.session_factory.return_value = session
+    container.settings.bot_token = TOKEN
+    catalog = AsyncMock(return_value=ZoneCatalog([ENTRY]))
+    monkeypatch.setattr(web.repo, "get_available_zone_catalog", catalog)
+    async with TestClient(TestServer(web.create_app(container=container))) as client:
+        yield client, session, catalog
+
+
+@pytest.mark.parametrize("auth", [{}, {"token": "wrong"}, {"age": 86410}, {"age": -300}])
+async def test_unsigned_or_invalid_launch_cannot_read_or_write(api, auth):
+    client, _, catalog = api
+    credentials = headers(**auth) if auth else {}
+    for method in ("GET", "POST"):
+        response = await client.request(method, URL, headers=credentials)
+        assert response.status == 401
+    catalog.assert_not_awaited()
+
+
+async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatch):
+    client, session, _ = api
+    saved = AsyncMock(return_value=[Mock(display_name="Алхан-Чурт", normalized_name="алхан-чурт")])
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", saved)
+    response = await client.get(URL + "?user_id=456", headers=headers())
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    body = await response.json()
+    assert body["subscriptions"] == [{"name": ENTRY.display_name, "key": ENTRY.selection_key}]
+    assert body["zones"] == [{
+        "name": ENTRY.display_name, "key": ENTRY.selection_key, "lastMentionedOn": "2026-07-29",
+        "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
+    }]
+    saved.assert_awaited_once_with(session, 123)
+
+
+async def test_create_subscription_validates_key_and_delivers_known_outages(api, monkeypatch):
+    client, session, _ = api
+    user = Mock()
+    upsert = AsyncMock(return_value=user)
+    add = AsyncMock(return_value=(Mock(display_name=ENTRY.display_name), True))
+    deliver = AsyncMock()
+    monkeypatch.setattr(web.repo, "upsert_user", upsert)
+    monkeypatch.setattr(web.repo, "add_user_zone_subscription", add)
+    monkeypatch.setattr(web.SyncService, "notify_known_segments_for_user", deliver)
+    for key, status in [(None, 400), ("", 400), ("0" * 32, 409)]:
+        assert (await client.post(URL, headers=headers(), json={"key": key})).status == status
+    upsert.assert_not_awaited()
+    response = await client.post(URL, headers=headers(), json={"key": ENTRY.selection_key, "user_id": 456})
+    assert response.status == 200
+    assert await response.json() == {"subscription": {"name": ENTRY.display_name, "key": ENTRY.selection_key}}
+    upsert.assert_awaited_once_with(session, telegram_id=123, first_name="Али", username=None)
+    add.assert_awaited_once_with(session, user=user, display_name=ENTRY.display_name)
+    session.commit.assert_awaited_once()
+    deliver.assert_awaited_once_with(123)
+
+
+async def test_backfill_keeps_successful_delivery_when_next_message_fails(monkeypatch):
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    service = web.SyncService(settings=Mock(tz=ZoneInfo("Europe/Moscow")), session_factory=lambda: session, bot=Mock())
+    user = Mock()
+    monkeypatch.setattr(web.repo, "get_user_by_telegram_id", AsyncMock(return_value=user))
+    monkeypatch.setattr(web.repo, "future_segments", AsyncMock(return_value=[Mock(), Mock()]))
+    monkeypatch.setattr(web.repo, "find_matching_zone_subscriptions", AsyncMock(return_value={user: [Mock()]}))
+    monkeypatch.setattr(service, "_deliver_to_user", AsyncMock(side_effect=[1, OSError("Bot unavailable")]))
+    with pytest.raises(OSError):
+        await service.notify_known_segments_for_user(123)
+    session.commit.assert_awaited_once()

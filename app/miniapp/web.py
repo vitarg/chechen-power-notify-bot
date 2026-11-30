@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from aiogram.exceptions import TelegramAPIError
+from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
 from asyncpg import PostgresError
 from sqlalchemy.exc import SQLAlchemyError
@@ -14,6 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db import repositories as repo
 from app.domain import SourceCheckStatus
 from app.jobs.scheduler import source_sync_trigger
+from app.services.container import AppContainer
+from app.services.sync import SyncService
+from app.subscriptions.catalog import zone_selection_key
 
 logger = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[2] / "miniapp" / "dist"
@@ -26,6 +32,7 @@ def create_app(
     *,
     dist: Path = DIST,
     source_timezone: str = "Europe/Moscow",
+    container: AppContainer | None = None,
 ) -> web.Application:
     root = dist.resolve()
     schedule = source_sync_trigger(source_timezone)
@@ -74,6 +81,73 @@ def create_app(
             }
         )
 
+    async def zones(request: web.Request) -> web.Response:
+        scheme, _, raw = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "tma" or not raw:
+            return _json({"error": "unauthorized"}, status=401)
+        if container is None:
+            return _json({"error": "source_unavailable"}, status=503)
+        try:
+            launch = safe_parse_webapp_init_data(container.settings.bot_token, raw)
+        except (TypeError, ValueError):
+            return _json({"error": "unauthorized"}, status=401)
+        age = datetime.now(MOSCOW).timestamp() - launch.auth_date.timestamp()
+        if launch.user is None or not -60 <= age <= timedelta(days=1).total_seconds():
+            return _json({"error": "unauthorized"}, status=401)
+        telegram_user = launch.user
+        key = None
+        if request.method == "POST":
+            try:
+                payload = await request.json()
+            except ValueError:
+                return _json({"error": "invalid_zone"}, status=400)
+            key = payload.get("key") if isinstance(payload, dict) else None
+            if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key):
+                return _json({"error": "invalid_zone"}, status=400)
+        try:
+            async with container.session_factory() as session:
+                catalog = await repo.get_available_zone_catalog(session)
+                if key is None:
+                    saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
+                    return _json({
+                        "subscriptions": [
+                            {"name": item.display_name, "key": zone_selection_key(item.normalized_name)}
+                            for item in saved
+                        ],
+                        "zones": [{
+                            "name": entry.display_name, "key": entry.selection_key,
+                            "lastMentionedOn": entry.last_mentioned_on.isoformat(),
+                            "example": {
+                                "date": entry.example.event_date.isoformat(),
+                                "start": entry.example.starts_at.strftime("%H:%M"),
+                                "end": entry.example.ends_at.strftime("%H:%M"),
+                                "text": entry.example.raw_zone,
+                            },
+                        } for entry in catalog.entries],
+                    })
+                entry = catalog.get_by_selection_key(key)
+                if entry is None:
+                    return _json({"error": "zone_unavailable"}, status=409)
+                user = await repo.upsert_user(
+                    session, telegram_id=telegram_user.id, first_name=telegram_user.first_name,
+                    username=telegram_user.username,
+                )
+                saved_zone, _ = await repo.add_user_zone_subscription(
+                    session, user=user, display_name=entry.display_name
+                )
+                subscription = {"name": saved_zone.display_name, "key": key}
+                await session.commit()
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Cannot complete mini app subscription request", exc_info=True)
+            return _json({"error": "source_unavailable"}, status=503)
+        sync = SyncService(settings=container.settings, session_factory=container.session_factory, bot=container.bot)
+        try:
+            await sync.notify_known_segments_for_user(telegram_user.id)
+        except (OSError, PostgresError, SQLAlchemyError, TelegramAPIError):
+            logger.warning("Subscription saved but known outages could not be delivered", exc_info=True)
+            return _json({"subscription": subscription, "backfillPending": True})
+        return _json({"subscription": subscription})
+
     async def index_redirect(request: web.Request) -> web.Response:
         raise web.HTTPPermanentRedirect(location=request.rel_url.with_path("/miniapp/").with_query(request.query))
 
@@ -91,6 +165,8 @@ def create_app(
         return web.FileResponse(path, headers={"Cache-Control": "no-cache"} if relative == "index.html" else {})
 
     app.router.add_get("/miniapp/api/outages", outages)
+    app.router.add_get("/miniapp/api/zones", zones, allow_head=False)
+    app.router.add_post("/miniapp/api/zones", zones)
     app.router.add_get("/miniapp", index_redirect)
     app.router.add_get("/miniapp/{path:.*}", static)
     return app

@@ -8,7 +8,7 @@
     <title>Карта отключений · Грозный</title>
   </head>
   <body>
-    <div class="app">
+    <div class="app" id="map-screen">
       <header class="header">
         <div class="heading">
           <div>
@@ -19,10 +19,13 @@
             <span id="short-date">Дата</span><span class="icon calendar-icon" aria-hidden="true"></span>
           </button>
         </div>
-        <nav class="day-switch" aria-label="День отключения">
-          <button id="today" type="button" aria-pressed="true">Сегодня</button>
-          <button id="tomorrow" type="button" aria-pressed="false">Завтра</button>
-        </nav>
+        <div class="map-tools">
+          <nav class="day-switch" aria-label="День отключения">
+            <button id="today" type="button" aria-pressed="true">Сегодня</button>
+            <button id="tomorrow" type="button" aria-pressed="false">Завтра</button>
+          </nav>
+          <button id="subscriptions-open" class="subscriptions-link" type="button" aria-controls="subscriptions">Подписки</button>
+        </div>
       </header>
 
       <main class="map-area" aria-label="Отключения в Грозном">
@@ -71,6 +74,7 @@
       </footer>
     </div>
 
+    <section id="subscriptions" aria-label="Подписки на зоны" hidden></section>
     <dialog id="calendar" aria-labelledby="calendar-title">
       <div class="dialog-heading">
         <h2 id="calendar-title">Выбрать дату</h2>

@@ -63,6 +63,9 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .date-button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 88px; padding: 0 9px; font-size: 14px; font-weight: 400; }
 .day-switch { margin-top: 12px; display: flex; gap: 6px; }
 .day-switch button { flex: 1; }
+.map-tools { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.map-tools .day-switch { flex: 1; width: auto; margin: 0; }
+.subscriptions-link { min-height: 44px; padding-inline: 6px; font-size: 15px; font-weight: 600; }
 .day-switch [aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 .icon {
   display: inline-block; width: var(--icon-size, 18px); height: var(--icon-size, 18px);
@@ -122,6 +125,7 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
 .month-grid [aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 620px) {
+  .map-tools { width: min(50%, 440px); margin: 0; }
   .header { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 13px 22px; }
   .heading { gap: 20px; }
   .day-switch { width: min(42%, 340px); margin: 0; }
@@ -130,6 +134,7 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
   .card { width: min(100%, 410px); }
 }
 @media (max-height: 470px) {
+  .map-tools { margin: 0; }
   .header { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding-block: 6px; }
   .heading { flex: 1; gap: 8px; }
   .day-switch { margin: 0; }
