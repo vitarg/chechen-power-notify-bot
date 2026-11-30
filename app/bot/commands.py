@@ -15,7 +15,7 @@ from aiogram.types import (
 
 logger = logging.getLogger(__name__)
 
-MAP_MENU_TEXT = "Карта отключений"
+MINIAPP_BUTTON_TEXT = "Открыть приложение"
 
 USER_COMMANDS = [
     BotCommand(command="start", description="Начать работу"),
@@ -50,11 +50,11 @@ async def setup_bot_commands(bot: Bot, admin_ids: list[int], miniapp_url: str | 
     try:
         if miniapp_url:
             await bot.set_chat_menu_button(
-                menu_button=MenuButtonWebApp(text=MAP_MENU_TEXT, web_app=WebAppInfo(url=miniapp_url))
+                menu_button=MenuButtonWebApp(text=MINIAPP_BUTTON_TEXT, web_app=WebAppInfo(url=miniapp_url))
             )
         else:
             current = await bot.get_chat_menu_button()
-            if isinstance(current, MenuButtonWebApp) and current.text == MAP_MENU_TEXT:
+            if isinstance(current, MenuButtonWebApp) and current.text in {MINIAPP_BUTTON_TEXT, "Карта отключений"}:
                 await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
     except TelegramAPIError:
         logger.warning("Failed to configure the map menu button", exc_info=True)

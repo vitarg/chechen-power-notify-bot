@@ -7,7 +7,7 @@ from aiogram.types import MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 from aiohttp.test_utils import TestClient, TestServer
 from pydantic import ValidationError
 
-from app.bot.commands import ADMIN_COMMANDS, MAP_MENU_TEXT, USER_COMMANDS, setup_bot_commands
+from app.bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_bot_commands
 from app.bot.handlers import start
 from app.bot.states import AddAddress
 from app.config import Settings
@@ -297,7 +297,7 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
     assert default.args[0] == USER_COMMANDS and default.kwargs["scope"].type == "default"
     assert admin.args[0] == USER_COMMANDS + ADMIN_COMMANDS and admin.kwargs["scope"].chat_id == 123
     installed = bot.set_chat_menu_button.await_args.kwargs["menu_button"]
-    assert installed.text == MAP_MENU_TEXT and installed.web_app.url == URL
+    assert installed.text == "Открыть приложение" and installed.web_app.url == URL
     bot.get_chat_menu_button.return_value = installed
     await setup_bot_commands(bot, [], None)
     assert isinstance(bot.set_chat_menu_button.await_args.kwargs["menu_button"], MenuButtonCommands)
@@ -323,8 +323,8 @@ async def test_start_preserves_address_flow_and_private_button(monkeypatch, sess
     greeting = message.answer.await_args.args[0]
     markup = message.answer.await_args.kwargs.get("reply_markup")
     if has_button:
-        assert greeting.startswith("На карте можно посмотреть")
-        assert "откройте «Мои подписки» и выберите зону" in greeting
+        assert "подпишитесь на свои районы" in greeting
+        assert markup.inline_keyboard[0][0].text == "Открыть приложение"
         assert markup.inline_keyboard[0][0].web_app.url == URL
         subscriptions = markup.inline_keyboard[1][0]
         assert subscriptions.text == "Мои подписки"

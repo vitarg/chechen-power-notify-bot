@@ -51,8 +51,7 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
     map_url = container.settings.miniapp_url
     if map_url and message.chat.type == ChatType.PRIVATE:
         await message.answer(
-            "На карте можно посмотреть, где и когда планируют отключить свет в Грозном.\n\n"
-            "Чтобы получать уведомления, откройте «Мои подписки» и выберите зону.\n\n"
+            "Посмотрите, где планируют отключить свет в Грозном, и подпишитесь на свои районы.\n\n"
             "Если хотите сохранить адрес, напишите, как его назвать. Например, Дом или Работа.",
             reply_markup=miniapp_keyboard(map_url),
         )
