@@ -137,8 +137,8 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'district-notice-glow', type: 'fill', source: 'district-notices',
-        filter: ['all', ['==', ['get', 'selected'], true], ['any', ['==', ['get', 'full'], true], ['==', ['get', 'partial'], true]]],
-        paint: {'fill-pattern': 'outage-glow', 'fill-opacity': themed(0.14, 0.11)}
+        filter: ['any', ['==', ['get', 'full'], true], ['==', ['get', 'partial'], true]],
+        paint: {'fill-pattern': 'outage-glow', 'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
       },
       {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],

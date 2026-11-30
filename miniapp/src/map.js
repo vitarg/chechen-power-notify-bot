@@ -41,15 +41,14 @@ function visiblePadding(container) {
   };
 }
 
-// One soft pass across the selected area. The transparent endpoints also serve as the resting frame.
+// A periodic wave keeps both the texture edges and the animation loop seamless.
 function noticeGlow(image, progress) {
-  const strength = Math.sin(Math.PI * progress) ** 2;
   for (let x = 0; x < image.width; x++) {
     const wave = (1 + Math.cos(2 * Math.PI * (x / image.width - progress))) / 2;
     image.data[x * 4] = 255;
     image.data[x * 4 + 1] = 118;
     image.data[x * 4 + 2] = 83;
-    image.data[x * 4 + 3] = Math.round(255 * strength * wave ** 2);
+    image.data[x * 4 + 3] = Math.round(255 * wave ** 2);
   }
 }
 
@@ -100,27 +99,37 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   let selectedAreas = [];
   const updatePlaces = installSettlementMap(map);
   let selectedPlaces = [];
-  let noticeId;
+  let glowAreas = [];
   let focused = null;
   let overview = cityBounds;
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
 
-  function animateSelection(visible) {
-    clearInterval(glowTimer);
-    const started = performance.now();
-    function draw() {
-      const moving = visible && !reducedMotion.matches && !document.hidden && container.clientWidth > 0;
-      const progress = moving ? Math.min(1, (performance.now() - started) / 4800) : 1;
-      noticeGlow(glow, progress);
+  function syncGlow() {
+    const bounds = map.getBounds();
+    const visible = !document.hidden && !reducedMotion.matches && container.clientWidth > 0 &&
+      glowAreas.some(area => bounds.intersects(area.bbox));
+    if (visible === (glowTimer !== undefined)) return;
+    if (!visible) {
+      clearInterval(glowTimer);
+      glowTimer = undefined;
+      glow.data.fill(0);
       map.updateImage('outage-glow', glow);
       map.triggerRepaint();
-      if (progress === 1) clearInterval(glowTimer);
+      return;
+    }
+    function draw() {
+      noticeGlow(glow, (performance.now() % 8000) / 8000);
+      map.updateImage('outage-glow', glow);
+      map.triggerRepaint();
     }
     glowTimer = setInterval(draw, 65);
     draw();
   }
+  document.addEventListener('visibilitychange', syncGlow);
+  reducedMotion.addEventListener('change', syncGlow);
+  map.on('moveend', syncGlow);
 
   function notifyMove() {
     const zoom = map.getZoom();
@@ -146,6 +155,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   }
 
   function resize() {
+    syncGlow();
     if (!container.clientWidth || !container.clientHeight) return;
     const padding = visiblePadding(container);
     const size = [container.clientWidth, container.clientHeight, padding.bottom].join('/');
@@ -231,16 +241,14 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
         map.getSource('district-notice-labels').setData({type: 'FeatureCollection', features: labels});
       }
 
-      if (noticeId !== current?.id || districtsChanged) {
-        animateSelection(marks.some(({properties: p}) => p.selected && (p.full || p.partial)));
-      }
+      glowAreas = marks.filter(({properties: p}) => p.full || p.partial);
+      syncGlow();
       selectedPlaces = updatePlaces(current);
       if (focused && !sameTargets(focused.features, focused.places ? selectedPlaces : selectedAreas)) {
         focused = null;
         autoFrame = false;
         notifyMove();
       }
-      noticeId = current?.id;
       return selectedAreas.length || selectedPlaces.length;
     },
     get selectedPlaceCount() { return selectedPlaces.length; },
@@ -261,6 +269,9 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     },
     resize,
     destroy() {
+      document.removeEventListener('visibilitychange', syncGlow);
+      reducedMotion.removeEventListener('change', syncGlow);
+      map.off('moveend', syncGlow);
       clearInterval(glowTimer);
       observer.disconnect();
       map.remove();
