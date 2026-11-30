@@ -39,6 +39,18 @@ function visiblePadding(container) {
   };
 }
 
+// One soft pass across the selected area. The transparent endpoints also serve as the resting frame.
+function noticeGlow(image, progress) {
+  const strength = Math.sin(Math.PI * progress) ** 2;
+  for (let x = 0; x < image.width; x++) {
+    const wave = (1 + Math.cos(2 * Math.PI * (x / image.width - progress))) / 2;
+    image.data[x * 4] = 255;
+    image.data[x * 4 + 1] = 118;
+    image.data[x * 4 + 2] = 83;
+    image.data[x * 4 + 3] = Math.round(255 * strength * wave ** 2);
+  }
+}
+
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
 export async function createOutageMap(container, {theme = 'light', regionalOverview = true, onSelect, onMove} = {}) {
   const map = new LibreMap({
@@ -60,9 +72,13 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
 
+  const glow = new ImageData(512, 1);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let glowTimer;
   try {
     await waitForLoad(map);
     installBuildings(map);
+    map.addImage('outage-glow', glow);
     map.addImage('outage-stripes', hatchImage(theme === 'dark' ? '#ff967d' : '#b8482f'), {pixelRatio: 2});
   } catch (error) {
     map.remove();
@@ -81,6 +97,21 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
+
+  function animateSelection(visible) {
+    clearInterval(glowTimer);
+    const started = performance.now();
+    function draw() {
+      const moving = visible && !reducedMotion.matches && !document.hidden && container.clientWidth > 0;
+      const progress = moving ? Math.min(1, (performance.now() - started) / 4800) : 1;
+      noticeGlow(glow, progress);
+      map.updateImage('outage-glow', glow);
+      map.triggerRepaint();
+      if (progress === 1) clearInterval(glowTimer);
+    }
+    glowTimer = setInterval(draw, 65);
+    draw();
+  }
 
   function notifyMove() {
     const zoom = map.getZoom();
@@ -184,7 +215,8 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
         marks.push({...area, properties: {...area.properties, id: area.id, selected, full, partial}});
       }
       const state = marks.map(({properties: p}) => [p.id, p.selected, p.full, p.partial].join(':')).join('|');
-      if (state !== districtState) {
+      const districtsChanged = state !== districtState;
+      if (districtsChanged) {
         districtState = state;
         map.getSource('district-notices').setData({type: 'FeatureCollection', features: marks});
         const labels = marks.filter(area => area.properties.labelPoint).map(({id, properties}) => ({
@@ -193,6 +225,9 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
         map.getSource('district-notice-labels').setData({type: 'FeatureCollection', features: labels});
       }
 
+      if (noticeId !== current?.id || districtsChanged) {
+        animateSelection(marks.some(({properties: p}) => p.selected && (p.full || p.partial)));
+      }
       const previousPlaces = selectedPlaces;
       selectedPlaces = updatePlaces(current);
       if (focusDistricts) {
@@ -234,6 +269,7 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     },
     resize,
     destroy() {
+      clearInterval(glowTimer);
       observer.disconnect();
       map.remove();
     }

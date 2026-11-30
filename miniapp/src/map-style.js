@@ -136,6 +136,11 @@ export function createMapStyle(theme, baseUrl) {
         paint: {'fill-color': noticeColor, 'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
       },
       {
+        id: 'district-notice-glow', type: 'fill', source: 'district-notices',
+        filter: ['all', ['==', ['get', 'selected'], true], ['any', ['==', ['get', 'full'], true], ['==', ['get', 'partial'], true]]],
+        paint: {'fill-pattern': 'outage-glow', 'fill-opacity': themed(0.14, 0.11)}
+      },
+      {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
         paint: {'fill-pattern': 'outage-stripes', 'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]}
       },
