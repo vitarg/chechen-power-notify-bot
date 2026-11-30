@@ -25,12 +25,12 @@ function searchText(value) {
 
 export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate}) {
   root.classList.add('subscriptions');
-  const bar = element('header', 'subscriptions-bar');
-  const backButton = button('Карта', '', back);
-  bar.append(backButton, element('strong', '', 'Карта отключений'));
+  const bar = element('header', 'subscriptions-heading');
+  const backButton = button('Открыть карту', '', back);
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
+  bar.append(title, backButton);
   const search = element('input', 'subscriptions-search');
   search.type = 'search';
   search.placeholder = 'Найти зону по названию';
@@ -40,10 +40,10 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   const note = element('p', 'subscriptions-notice');
   note.setAttribute('role', 'status');
   const lists = element('div', 'subscriptions-lists');
-  content.append(title, search, lead, note, lists);
+  content.append(bar, search, lead, note, lists);
   const dialog = element('dialog', 'subscriptions-card subscriptions-example');
   dialog.setAttribute('aria-labelledby', 'zone-example-heading');
-  root.replaceChildren(bar, content, dialog);
+  root.replaceChildren(content, dialog);
   let data;
   let savingKey;
   let generation = 0;
@@ -89,7 +89,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     adding = false;
     search.value = '';
     search.hidden = lead.hidden = true;
-    backButton.textContent = 'Карта';
+    backButton.textContent = 'Открыть карту';
     onNavigate();
     title.textContent = 'Мои подписки';
     backButton.disabled = false;
@@ -172,7 +172,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     const catalog = new Map(data.zones.map(zone => [zone.key, zone]));
     const home = data.subscriptions.length > 0 && !adding;
     title.textContent = home ? 'Мои зоны' : adding ? 'Добавить зону' : 'Поиск зон';
-    backButton.textContent = adding ? 'Назад' : 'Карта';
+    backButton.textContent = adding ? 'Назад' : 'Открыть карту';
     search.hidden = lead.hidden = home;
     search.disabled = Boolean(savingKey);
     lists.classList.toggle('subscriptions-saved-list', home);
