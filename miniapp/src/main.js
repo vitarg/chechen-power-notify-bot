@@ -93,8 +93,8 @@ function updateFocusButton() {
   else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
 }
 
-function syncMap(focusDistricts = false) {
-  selectedAreaCount = map?.setNotices(notices, notices[index], date, focusDistricts) ?? 0;
+function syncMap() {
+  selectedAreaCount = map?.setNotices(notices, notices[index]) ?? 0;
   updateFocusButton();
 }
 
@@ -120,7 +120,7 @@ function setCardMessage(title, detail = '', retry = false) {
   el('announcement').textContent = [title, detail].filter(Boolean).join('. ');
 }
 
-function renderNotice(focusDistricts = false, refreshSubscriptions = false) {
+function renderNotice(refreshSubscriptions = false) {
   const item = notices[index];
   el('message').hidden = true;
   el('notice').hidden = false;
@@ -139,7 +139,7 @@ function renderNotice(focusDistricts = false, refreshSubscriptions = false) {
   el('previous-notice').disabled = index === 0;
   el('next-notice').disabled = index === notices.length - 1;
   el('announcement').textContent = item.title + ', ' + el('interval').textContent;
-  syncMap(focusDistricts);
+  syncMap();
 }
 
 function setDateLabels() {
@@ -225,6 +225,7 @@ function stepNotice(delta) {
   if (next < 0 || next >= notices.length) return;
   index = next;
   renderNotice();
+  map?.focusNotice();
   el('card').scrollTop = 0;
 }
 
@@ -285,15 +286,16 @@ async function startMap() {
   try {
     const {createOutageMap} = await import('./map.js');
     map = await createOutageMap(el('map'), {
-      theme, regionalOverview: !demo && narrowLayout.matches, onMove: updateCamera,
+      theme, onMove: updateCamera,
       onSelect(id) {
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
         if (!notices[index] || !covers(notices[index])) {
           const next = notices.findIndex(covers);
           if (next < 0) return;
           index = next;
-          renderNotice(true);
-        } else map.focusNotice('districts');
+          renderNotice();
+        }
+        map.focusNotice('districts');
       }
     });
     map.setTheme(theme);

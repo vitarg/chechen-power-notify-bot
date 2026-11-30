@@ -5,12 +5,14 @@ import districts from './geo/districts.json';
 import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
+import towns from './geo/towns.json';
 import {createMapStyle, hatchImage, installBuildings} from './map-style.js';
 import {installSettlementMap} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
 
 const cityBounds = new LngLatBounds([45.525, 43.157, 45.796, 43.431]);
+const groznyCenter = towns.features.find(town => town.properties.name === 'Грозный').geometry.coordinates;
 for (const district of districts.features) cityBounds.extend(district.bbox);
 const republicBounds = republic.bbox;
 const allDistricts = [...municipalities.features, ...districts.features];
@@ -52,11 +54,11 @@ function noticeGlow(image, progress) {
 }
 
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
-export async function createOutageMap(container, {theme = 'light', regionalOverview = true, onSelect, onMove} = {}) {
+export async function createOutageMap(container, {theme = 'light', onSelect, onMove} = {}) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
-    center: [45.66, 43.293],
+    center: groznyCenter,
     zoom: 10,
     minZoom: basemap.regionMinZoom,
     maxZoom: 18,
@@ -75,11 +77,20 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   const glow = new ImageData(512, 1);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let glowTimer;
+  function setHatchImages() {
+    const color = theme === 'dark' ? '#ff967d' : '#b8482f';
+    for (const [name, size] of [['outage-stripes', 16], ['outage-stripes-block', 32], ['outage-stripes-street', 64]]) {
+      const image = hatchImage(color, size);
+      if (map.hasImage(name)) map.updateImage(name, image);
+      else map.addImage(name, image, {pixelRatio: 2});
+    }
+  }
+
   try {
     await waitForLoad(map);
     installBuildings(map);
     map.addImage('outage-glow', glow);
-    map.addImage('outage-stripes', hatchImage(theme === 'dark' ? '#ff967d' : '#b8482f'), {pixelRatio: 2});
+    setHatchImages();
   } catch (error) {
     map.remove();
     throw error;
@@ -92,8 +103,6 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   let noticeId;
   let focused = null;
   let overview = cityBounds;
-  let noticeDate;
-  let regionShown = false;
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
@@ -128,10 +137,11 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     if (!container.clientWidth || !container.clientHeight) return;
     const bounds = focused ? focused.features.reduce((box, feature) =>
       box.extend(feature.geometry.type === 'Point' ? feature.geometry.coordinates : feature.bbox), new LngLatBounds()) : overview;
-    map.fitBounds(bounds, {
-      padding: visiblePadding(container), absolutePadding: true, linear: true, duration,
+    const camera = map.cameraForBounds(bounds, {
+      padding: visiblePadding(container), absolutePadding: true,
       maxZoom: focused?.places ? 12 : map.getMaxZoom()
     });
+    if (camera) map.easeTo({...camera, center: bounds === cityBounds ? groznyCenter : camera.center, duration});
     notifyMove();
   }
 
@@ -195,13 +205,9 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
       if (nextTheme === theme) return;
       theme = nextTheme;
       map.setGlobalStateProperty('theme', theme);
-      map.updateImage('outage-stripes', hatchImage(theme === 'dark' ? '#ff967d' : '#b8482f'));
+      setHatchImages();
     },
-    setNotices(notices, current, date, focusDistricts = false) {
-      if (noticeDate !== date) {
-        noticeDate = date;
-        regionShown = false;
-      }
+    setNotices(notices, current) {
       const marks = [];
       selectedAreas = [];
       for (const area of allDistricts) {
@@ -228,25 +234,11 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
       if (noticeId !== current?.id || districtsChanged) {
         animateSelection(marks.some(({properties: p}) => p.selected && (p.full || p.partial)));
       }
-      const previousPlaces = selectedPlaces;
       selectedPlaces = updatePlaces(current);
-      if (focusDistricts) {
-        focusNotice('districts');
-      } else if (regionalOverview && marks.some(mark => municipalities.features.some(area => area.id === mark.id)) && !regionShown) {
-        regionShown = true;
-        if (focused || overview !== republicBounds || !autoFrame) {
-          overview = republicBounds;
-          showOverview();
-        }
-      } else if (selectedPlaces.length && (noticeId !== current?.id || previousPlaces !== selectedPlaces)) {
-        focusNotice();
-      } else if (!regionalOverview && noticeId !== current?.id &&
-          selectedAreas.some(area => municipalities.features.includes(area))) {
-        focusNotice('districts');
-      } else if (focused) {
-        const targets = focused.places && selectedPlaces.length ? selectedPlaces : selectedAreas;
-        if (!targets.length) showOverview();
-        else if (!sameTargets(focused.features, targets)) focusNotice(focused.places ? 'places' : 'districts');
+      if (focused && !sameTargets(focused.features, focused.places ? selectedPlaces : selectedAreas)) {
+        focused = null;
+        autoFrame = false;
+        notifyMove();
       }
       noticeId = current?.id;
       return selectedAreas.length || selectedPlaces.length;

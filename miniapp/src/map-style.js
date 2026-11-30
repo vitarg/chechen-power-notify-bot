@@ -142,7 +142,10 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
-        paint: {'fill-pattern': 'outage-stripes', 'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]}
+        paint: {
+          'fill-pattern': ['step', ['zoom'], 'outage-stripes', 11, 'outage-stripes-block', 14, 'outage-stripes-street'],
+          'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]
+        }
       },
       {
         id: 'district-notice-outline', type: 'line', source: 'district-notices',
@@ -211,9 +214,8 @@ export function installBuildings(map) {
 }
 
 // A power-of-two tile gives MapLibre a seamless, screen-sized pattern at every level of zoom.
-export function hatchImage(color) {
+export function hatchImage(color, size) {
   const canvas = document.createElement('canvas');
-  const size = 16;
   canvas.width = canvas.height = size;
   const context = canvas.getContext('2d');
   context.strokeStyle = color;
