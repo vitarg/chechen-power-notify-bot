@@ -21,7 +21,7 @@ function fullDate(value) {
 }
 
 function failure(error, fallback) {
-  return error.status === 401 ? 'Откройте Mini App заново из чата с ботом.' : fallback;
+  return error.status === 401 ? 'Чтобы управлять подписками, откройте карту из чата с ботом в Telegram.' : fallback;
 }
 
 export function installSubscriptions({root, load, subscribe, onClose, onNavigate}) {
@@ -70,7 +70,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
       message = notice;
     } catch (error) {
       if (generation !== current) return;
-      message = failure(error, 'Не удалось загрузить подписки. Попробуйте ещё раз.');
+      message = failure(error, 'Не удалось загрузить список подписок и зон.');
     }
     render();
   }
@@ -96,7 +96,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
     }
     saving = false;
     navigate('home');
-    await refresh(result.backfillPending ? 'Зона сохранена. Не удалось отправить в чат ранее опубликованные отключения.' : '');
+    await refresh(result.backfillPending ? 'Вы подписались на зону. Прошлые объявления не удалось отправить в чат.' : '');
   }
 
   function primary(label, handler) {
@@ -120,20 +120,25 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
       const logo = element('img', 'subscriptions-mark');
       logo.src = brandMark;
       logo.alt = '';
-      card.append(logo, element('h2', '', 'Как получать уведомления'),
-        element('p', '', 'Выберите зону из объявлений Чеченэнерго. Бот напишет в чат, когда в объявлении укажут эту зону.'));
+      card.append(logo, element('h2', '', 'Подписок пока нет'),
+        element('p', '', 'Выберите зону. Бот напишет в чат, когда Чеченэнерго упомянет её в объявлении об отключении.'));
       content.append(card);
     }
     primary('Выбрать зону', () => navigate('catalog'));
   }
 
   function catalog() {
-    content.append(element('p', 'subscriptions-lead', 'Бот напишет, когда выбранное название появится в объявлении Чеченэнерго.'));
+    const subscribed = new Set(data.subscriptions.map(item => item.key));
+    if (data.zones.length) {
+      const canSubscribe = data.zones.some(zone => !subscribed.has(zone.key));
+      content.append(element('p', 'subscriptions-lead', canSubscribe
+        ? 'Выберите зону, чтобы посмотреть пример объявления и подписаться.'
+        : 'Вы подписаны на все зоны из списка.'));
+    }
     content.append(element('h2', 'subscriptions-section', 'Зоны из объявлений'));
     if (!data.zones.length) {
-      content.append(element('p', 'subscriptions-card', 'Пока нет зон для выбора. Загляните после следующего обновления объявлений.'));
+      content.append(element('p', 'subscriptions-card', 'Пока нет зон для выбора. Проверьте список позже.'));
     }
-    const subscribed = new Set(data.subscriptions.map(item => item.key));
     for (const zone of data.zones) {
       const row = button('', 'subscriptions-card subscriptions-row', () => {
         selected = zone;
@@ -153,7 +158,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
   }
 
   function detail() {
-    content.append(element('p', 'subscriptions-lead', 'Бот напишет в чат, когда в объявлении об отключении укажут ' + selected.name + '.'));
+    content.append(element('p', 'subscriptions-lead', 'Бот напишет в чат, когда Чеченэнерго упомянет эту зону в объявлении об отключении.'));
     const example = selected.example;
     const card = element('section', 'subscriptions-card subscriptions-example');
     card.append(element('h2', 'subscriptions-muted', 'Пример из объявления'),
@@ -175,7 +180,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
       content.append(note);
     }
     if (!data) {
-      if (message) primary('Повторить', () => refresh());
+      if (message) primary('Загрузить снова', () => refresh());
       else {
         const status = element('p', 'subscriptions-lead', 'Загружаем подписки…');
         status.setAttribute('role', 'status');

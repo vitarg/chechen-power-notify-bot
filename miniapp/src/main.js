@@ -94,9 +94,9 @@ function districtScope(item) {
   if (!count) return '';
   const full = item.fullDistrictIds?.length ?? 0;
   if (full === count) return count === 1 ? 'Отключение объявлено во всём районе.' : 'Отключение объявлено во всех указанных районах.';
-  if (full) return 'Заливкой отмечены районы, где свет отключат целиком. Для остальных районов охват уточняйте в объявлении.';
+  if (full) return 'Заливка означает отключение во всём районе. Если виден только контур, проверьте адрес в объявлении.';
   const boundary = count === 1 ? 'Контур показывает границу района.' : 'Контуры показывают границы районов.';
-  return boundary + ' Охват отключения уточняйте в объявлении.';
+  return boundary + ' Проверьте в объявлении, входит ли ваш адрес в зону отключения.';
 }
 
 function setCardMessage(title, detail = '', retry = false) {
@@ -108,7 +108,7 @@ function setCardMessage(title, detail = '', retry = false) {
   el('message-detail').hidden = !detail;
   el('retry').hidden = !retry;
   el('calendar-source').hidden = !retry;
-  el('announcement').textContent = title;
+  el('announcement').textContent = [title, detail].filter(Boolean).join('. ');
 }
 
 function renderNotice(focusDistricts = false) {
@@ -173,16 +173,16 @@ async function refreshSchedule() {
       syncMap();
       const checkTime = formatCheckTime(data.updatedAt);
       let detail = 'Выберите другой день или проверьте карту позже.';
-      if (demo) detail = 'Демонстрационные объявления доступны на сегодня.';
+      if (demo) detail = 'Выберите «Сегодня», чтобы посмотреть примеры отключений.';
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
-      setCardMessage('Объявлений пока нет', detail);
+      setCardMessage('На ' + formatDate(date, true) + ' объявлений пока нет', detail);
     }
   } catch {
     if (request !== current) return;
     loadedDate = undefined;
     notices = [];
     syncMap();
-    setCardMessage('Не удалось получить расписание', 'Сейчас данные за выбранный день недоступны.', true);
+    setCardMessage('Не удалось загрузить расписание', 'Попробуйте ещё раз или откройте календарь Чеченэнерго.', true);
   } finally {
     clearTimeout(timeout);
     if (request === current) el('card').setAttribute('aria-busy', 'false');
@@ -283,7 +283,7 @@ async function startMap() {
   } catch (error) {
     console.warn('Карта недоступна', error);
     el('map-message').hidden = false;
-    el('map-message').textContent = 'Карта недоступна в этом браузере. Расписание можно посмотреть ниже.';
+    el('map-message').textContent = 'Не удалось открыть карту. Расписание можно посмотреть ниже.';
     document.querySelector('.zoom').hidden = true;
   }
 }
