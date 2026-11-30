@@ -19,7 +19,15 @@ export function createZoneApi({demo, initData}) {
     try {
       const result = await fetch(new URL('api/zones', document.baseURI), {...options, signal: controller.signal});
       if (!result.ok) throw Object.assign(new Error('Zone request failed'), {status: result.status});
-      return await result.json();
+      const data = await result.json();
+      if (key !== undefined) {
+        if (data?.subscription?.key !== key) throw new Error('Unconfirmed subscription');
+      } else {
+        const validZones = list => Array.isArray(list) && list.every(item =>
+          typeof item?.key === 'string' && item.key.trim() && typeof item.name === 'string' && item.name.trim());
+        if (!validZones(data?.zones) || !validZones(data?.subscriptions)) throw new Error('Invalid zone list');
+      }
+      return data;
     } finally {
       clearTimeout(timer);
     }

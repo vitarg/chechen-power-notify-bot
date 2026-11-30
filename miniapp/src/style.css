@@ -104,7 +104,7 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .card { width: 100%; padding: 12px 14px; border-radius: 16px; overflow-y: auto; overflow-wrap: anywhere; max-height: min(42dvh, 330px); overscroll-behavior: contain; }
 .card h2 { font-size: 19px; font-weight: 600; letter-spacing: -.3px; }
 .district-scope { margin-top: 5px; color: var(--muted); }
-.time-row { margin-top: 4px; min-height: 44px; }
+.time-row { margin-top: 4px; min-height: 44px; flex-wrap: wrap; }
 .interval { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.65px; }
 .time-row .soft-button { flex: none; min-width: 100px; }
 .notice-meta { justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; min-height: 20px; color: var(--muted); }

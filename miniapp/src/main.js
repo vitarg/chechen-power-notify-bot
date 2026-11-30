@@ -1,6 +1,6 @@
 import './style.css';
 import {installCalendar} from './calendar.js';
-import {addDays, formatCheckTime, formatDate, todayInGrozny} from './dates.js';
+import {addDays, formatCheckTime, formatDate, timeInterval, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
 import {connectTelegram} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
@@ -115,7 +115,7 @@ function renderNotice(focusDistricts = false) {
   el('message').hidden = true;
   el('notice').hidden = false;
   el('notice-title').textContent = item.title;
-  el('interval').textContent = item.startsAt + '–' + item.endsAt;
+  el('interval').textContent = timeInterval(item.startsAt, item.endsAt) || 'Время не указано';
   const scope = districtScope(item);
   el('district-scope').textContent = scope;
   el('district-scope').hidden = !scope;
@@ -214,6 +214,7 @@ function stepNotice(delta) {
   if (next < 0 || next >= notices.length) return;
   index = next;
   renderNotice();
+  el('card').scrollTop = 0;
 }
 
 el('today').addEventListener('click', () => chooseDate(today));

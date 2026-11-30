@@ -1,6 +1,6 @@
 import './subscriptions.css';
 import brandMark from './assets/brand-mark.svg';
-import {formatDate} from './dates.js';
+import {formatDate, isDateKey, timeInterval} from './dates.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -17,7 +17,7 @@ function button(label, className, action) {
 }
 
 function fullDate(value) {
-  return formatDate(value, true) + ' ' + value.slice(0, 4);
+  return isDateKey(value) ? formatDate(value, true) + ' ' + value.slice(0, 4) : '';
 }
 
 function failure(error, fallback) {
@@ -70,7 +70,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
       message = notice;
     } catch (error) {
       if (generation !== current) return;
-      message = failure(error, 'Не удалось загрузить список подписок и зон.');
+      message = [notice, failure(error, 'Не удалось загрузить список подписок и зон.')].filter(Boolean).join(' ');
     }
     render();
   }
@@ -96,7 +96,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
     }
     saving = false;
     navigate('home');
-    await refresh(result.backfillPending ? 'Вы подписались на зону. Прошлые объявления не удалось отправить в чат.' : '');
+    await refresh(result.backfillPending ? 'Вы подписались на зону. Прошлые объявления не удалось отправить в чат.' : 'Вы подписались на зону.');
   }
 
   function primary(label, handler) {
@@ -132,7 +132,7 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
     if (data.zones.length) {
       const canSubscribe = data.zones.some(zone => !subscribed.has(zone.key));
       content.append(element('p', 'subscriptions-lead', canSubscribe
-        ? 'Выберите зону, чтобы посмотреть пример объявления и подписаться.'
+        ? 'Выберите зону, на которую хотите подписаться.'
         : 'Вы подписаны на все зоны из списка.'));
     }
     content.append(element('h2', 'subscriptions-section', 'Зоны из объявлений'));
@@ -146,8 +146,11 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
       });
       const enabled = subscribed.has(zone.key);
       row.disabled = enabled;
-      const description = enabled ? 'Уведомления включены' : 'Последнее упоминание · ' + fullDate(zone.lastMentionedOn);
-      row.append(element('strong', '', zone.name), element('span', 'subscriptions-muted', description));
+      const date = fullDate(zone.lastMentionedOn);
+      row.append(element('strong', '', zone.name));
+      if (enabled || date) {
+        row.append(element('span', 'subscriptions-muted', enabled ? 'Уведомления включены' : 'Последнее упоминание · ' + date));
+      }
       if (!enabled) {
         const arrow = element('span', 'icon subscriptions-chevron');
         arrow.setAttribute('aria-hidden', 'true');
@@ -160,11 +163,14 @@ export function installSubscriptions({root, load, subscribe, onClose, onNavigate
   function detail() {
     content.append(element('p', 'subscriptions-lead', 'Бот напишет в чат, когда Чеченэнерго упомянет эту зону в объявлении об отключении.'));
     const example = selected.example;
-    const card = element('section', 'subscriptions-card subscriptions-example');
-    card.append(element('h2', 'subscriptions-muted', 'Пример из объявления'),
-      element('strong', '', fullDate(example.date) + ' · ' + example.start.slice(0, 5) + '–' + example.end.slice(0, 5)),
-      element('p', '', '«' + example.text + '»'));
-    content.append(card);
+    if (typeof example?.text === 'string' && example.text.trim()) {
+      const card = element('section', 'subscriptions-card subscriptions-example');
+      const when = [fullDate(example.date), timeInterval(example.start, example.end)].filter(Boolean).join(' · ');
+      card.append(element('h2', 'subscriptions-muted', 'Пример из объявления'));
+      if (when) card.append(element('strong', '', when));
+      card.append(element('p', '', '«' + example.text + '»'));
+      content.append(card);
+    }
     primary(saving ? 'Сохраняем…' : 'Подписаться на зону', save);
   }
 

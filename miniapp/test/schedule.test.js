@@ -41,3 +41,22 @@ test('a failed live response never becomes an empty schedule or a demo outage', 
     else delete globalThis.document;
   }
 });
+
+test('a damaged schedule preserves usable notices and never reports a false empty day', async t => {
+  const date = '2026-11-30';
+  const notice = {id: 'one', title: 'Наурский район'};
+  const payload = {date, availableThrough: '2026-11-31', outages: [null, notice]};
+  globalThis.document = {baseURI: 'https://example.org/miniapp/'};
+  t.after(() => { delete globalThis.document; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
+
+  const partial = await loadSchedule(date, {});
+  assert.deepEqual(partial.outages, [notice]);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.availableThrough, undefined);
+
+  payload.outages = [null];
+  await assert.rejects(loadSchedule(date, {}), /Incomplete schedule/);
+  payload.outages = [];
+  assert.equal((await loadSchedule(date, {})).complete, true);
+});

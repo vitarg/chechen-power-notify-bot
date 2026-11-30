@@ -1,3 +1,5 @@
+import {isDateKey, timeInterval} from './dates.js';
+
 export const DEMO_ZONE = 'sheikh-mansurovsky';
 
 export async function loadSchedule(date, {today, demo, signal}) {
@@ -21,6 +23,15 @@ export async function loadSchedule(date, {today, demo, signal}) {
   const response = await fetch(url, {signal, cache: 'no-store', headers: {Accept: 'application/json'}});
   if (!response.ok) throw new Error('Schedule unavailable: ' + response.status);
   const data = await response.json();
-  if (data.date !== date || !Array.isArray(data.outages)) throw new Error('Invalid schedule response');
-  return data;
+  if (data?.date !== date || !Array.isArray(data.outages)) throw new Error('Invalid schedule response');
+  const outages = data.outages.filter(item =>
+    typeof item?.title === 'string' && item.title.trim() &&
+    typeof item.id === 'string' && item.id.trim() &&
+    ['districtIds', 'fullDistrictIds', 'partialDistrictIds'].every(key =>
+      item[key] == null || (Array.isArray(item[key]) && item[key].every(id => typeof id === 'string'))));
+  const complete = data.complete !== false && outages.length === data.outages.length &&
+    outages.every(item => timeInterval(item.startsAt, item.endsAt));
+  if (!outages.length && !complete) throw new Error('Incomplete schedule');
+  return {...data, outages, complete, availableThrough:
+    isDateKey(data.availableThrough) && data.availableThrough >= date ? data.availableThrough : undefined};
 }

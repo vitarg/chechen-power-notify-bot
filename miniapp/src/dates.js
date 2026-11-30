@@ -17,6 +17,18 @@ function utcDay(key) {
   return new Date(key + 'T00:00:00Z');
 }
 
+export function isDateKey(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = utcDay(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+export function timeInterval(start, end) {
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+  if (typeof start !== 'string' || typeof end !== 'string' || !clock.test(start) || !clock.test(end)) return '';
+  return start.slice(0, 5) + '–' + end.slice(0, 5);
+}
+
 export function addDays(key, offset) {
   const day = utcDay(key);
   day.setUTCDate(day.getUTCDate() + offset);
