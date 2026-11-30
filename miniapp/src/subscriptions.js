@@ -36,7 +36,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   search.placeholder = 'Найти зону по названию';
   search.setAttribute('aria-label', search.placeholder);
   search.addEventListener('input', render);
-  const lead = element('p', 'subscriptions-lead', 'Найдите зону по названию из объявления Чеченэнерго.');
+  const lead = element('p', 'subscriptions-lead', 'Зоны из объявлений Чеченэнерго.');
   const note = element('p', 'subscriptions-notice');
   note.setAttribute('role', 'status');
   const lists = element('div', 'subscriptions-lists');
@@ -152,9 +152,6 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       header.disabled = Boolean(savingKey);
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
-      const arrow = element('span', 'icon subscriptions-chevron');
-      arrow.setAttribute('aria-hidden', 'true');
-      header.append(arrow);
     }
     header.append(element('span', 'subscriptions-muted', active ? '✓ Уведомления включены' :
       hasExample ? 'Пример объявления' : 'Пример пока недоступен'));
