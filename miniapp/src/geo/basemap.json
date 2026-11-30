@@ -1,8 +1,6 @@
 {
   "tilePath": "geo/grozny-20261122/{z}/{x}/{y}.pbf",
   "tileZoom": 9,
-  "buildingZoom": 13,
-  "buildingBounds": [45.432, 43.178, 45.816, 43.407],
   "bounds": [44.4, 42.65, 46.9, 44],
   "detailBounds": [45.425, 43.07386, 45.89, 43.515],
   "attribution": "OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors",

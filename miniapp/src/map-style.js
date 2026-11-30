@@ -48,10 +48,6 @@ export function createMapStyle(theme, baseUrl) {
         type: 'vector', tiles: [baseUrl + basemap.tilePath], bounds: basemap.bounds,
         minzoom: basemap.tileZoom, maxzoom: basemap.tileZoom, attribution: basemap.attribution
       },
-      buildings: {
-        type: 'vector', tiles: [baseUrl + basemap.tilePath], bounds: basemap.buildingBounds,
-        minzoom: basemap.buildingZoom, maxzoom: basemap.buildingZoom, attribution: basemap.attribution
-      },
       outages: {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0}
     },
     layers: [
@@ -59,13 +55,6 @@ export function createMapStyle(theme, baseUrl) {
       area('residential', themed('#e8e3d7', '#2b3539')),
       area('green', themed('#d6dfc7', '#2e4239')),
       area('water', themed('#b4d0d7', '#415e69')),
-      {
-        id: 'building-footprints', type: 'fill', source: 'buildings', 'source-layer': 'building', minzoom: 14,
-        paint: {
-          'fill-color': themed('#d4cbbc', '#394348'),
-          'fill-outline-color': themed('#b6ab98', '#546168')
-        }
-      },
       line('river', themed('#a6c5ce', '#405c69'), scale(1.15, 2.2, 4)),
       line('sunzha', themed('#84b4c9', '#4a7389'), scale(1.9, 3.8, 6)),
       line('minor', themed('#faf7ec', '#454f54'), scale(0.63, 1.25, 2.8)),

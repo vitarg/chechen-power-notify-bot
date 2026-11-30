@@ -44,7 +44,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     center: [45.66, 43.293],
     zoom: 10,
     minZoom: basemap.tileZoom,
-    maxZoom: 18,
+    maxZoom: 14,
     maxBounds: basemap.bounds,
     maxPitch: 0,
     touchPitch: false,
