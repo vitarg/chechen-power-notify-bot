@@ -11,10 +11,12 @@
     <div class="app" id="map-screen" hidden>
       <header class="header">
         <div class="heading">
+          <img class="desktop-only brand-mark" src="./src/assets/brand-mark.svg" alt="" width="44" height="44">
           <div>
             <h1>Карта отключений</h1>
             <p id="context">Чечня</p>
           </div>
+          <p class="desktop-only region-name">Чеченская Республика</p>
           <button id="calendar-open" class="soft-button date-button" type="button" aria-haspopup="dialog" aria-controls="calendar">
             <span id="short-date">Дата</span><span class="icon calendar-icon" aria-hidden="true"></span>
           </button>
@@ -28,12 +30,30 @@
         </div>
       </header>
 
+      <aside id="schedule-panel" class="desktop-only" aria-labelledby="schedule-heading">
+        <h2 id="schedule-heading">Расписание</h2>
+        <p id="schedule-date"></p>
+        <div id="schedule-tools"></div>
+        <div class="schedule-heading">
+          <h3>Объявления</h3><span id="schedule-count"></span>
+        </div>
+        <div id="schedule-list">
+          <div id="earlier-notices"></div>
+          <div id="later-notices"></div>
+        </div>
+        <footer class="schedule-footer">
+          <p id="schedule-source">Расписание Чеченэнерго</p>
+          <p>Время московское · UTC+3</p>
+        </footer>
+      </aside>
+
       <main class="map-area" aria-label="Отключения в Чечне">
         <div id="map" aria-label="Карта Чечни"></div>
         <select id="place-picker" size="5" aria-label="Показать населённый пункт на карте" hidden>
           <option value="" disabled selected>Показать населённый пункт на карте</option>
         </select>
         <aside class="map-legend" aria-label="Условные обозначения отключений">
+          <strong class="desktop-only">Охват отключения</strong>
           <span class="legend-full">Весь район</span>
           <span class="legend-partial">Часть района</span>
           <span>Охват не уточнён</span>
@@ -53,18 +73,21 @@
             </div>
             <div id="notice" hidden>
               <span class="event-kind">Плановое отключение света</span>
-              <p class="interval" id="interval"></p>
-              <h2 id="notice-title"></h2>
+              <div class="notice-time"><p class="interval" id="interval"></p><span class="desktop-only" id="notice-duration"></span></div>
+              <h2 id="notice-title" tabindex="-1"></h2>
               <details id="notice-villages" hidden>
                 <summary id="villages-summary"></summary>
                 <ul id="villages-list"></ul>
               </details>
               <p id="district-scope" class="district-scope" hidden></p>
-              <div class="notice-actions">
-                <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
-                <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Читать объявление</a>
+              <p class="desktop-only" id="notice-coverage"></p>
+              <div class="notice-controls">
+                <div class="notice-actions">
+                  <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
+                  <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Читать объявление</a>
+                </div>
+                <div id="notice-subscriptions" class="notice-subscriptions" aria-live="polite" hidden></div>
               </div>
-              <div id="notice-subscriptions" class="notice-subscriptions" aria-live="polite" hidden></div>
               <p id="partial-schedule" class="partial-schedule" hidden>
                 Расписание за этот день неполное.
                 <a href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer">Календарь Чеченэнерго</a>

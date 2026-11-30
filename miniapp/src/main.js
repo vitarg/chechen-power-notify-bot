@@ -1,4 +1,6 @@
 import './style.css';
+import './desktop.css';
+import {desktopLayout, installDesktopSchedule} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, timeInterval, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
@@ -30,6 +32,8 @@ let telegram;
 const launchData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || '';
 const initData = () => telegram?.initData || launchData;
 const zoneApi = createZoneApi({demo, initData});
+const desktopSchedule = installDesktopSchedule(selectNotice);
+desktopSchedule.placeControls();
 const noticeSubscriptions = installNoticeSubscriptions(el('notice-subscriptions'), zoneApi,
   () => demo || Boolean(initData()), saving => { el('subscriptions-open').disabled = saving; });
 const subscriptions = installSubscriptions({
@@ -52,6 +56,7 @@ function openSubscriptions() {
 el('subscriptions-open').addEventListener('click', openSubscriptions);
 
 el('context').textContent = demo ? 'Чечня · демоданные' : 'Чечня · Чеченэнерго';
+if (demo) el('schedule-source').textContent = 'Демонстрационное расписание';
 const calendar = installCalendar({
   range: () => ({first: today, last: lastDay}),
   selected: () => date,
@@ -60,7 +65,7 @@ const calendar = installCalendar({
 });
 
 function applyTheme() {
-  theme = themePreview || telegram?.colorScheme || (colorScheme.matches ? 'dark' : 'light');
+  theme = themePreview || telegram?.colorScheme || (desktopLayout.matches || colorScheme.matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
   const surface = theme === 'dark' ? '#23272c' : '#fffdf8';
   document.querySelector('meta[name="theme-color"]').content = surface;
@@ -90,6 +95,7 @@ function updateFocusButton() {
   button.hidden = !selectedAreaCount;
   if (camera.focused) button.textContent = camera.regionalFocus ? 'Вся Чечня' : 'Весь город';
   else if (map?.selectedPlaceCount) button.textContent = 'К местам';
+  else if (desktopLayout.matches) button.textContent = selectedAreaCount > 1 ? 'Показать районы' : 'Показать район';
   else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
 }
 
@@ -108,6 +114,7 @@ function districtScope(item) {
 }
 
 function setCardMessage(title, detail = '', retry = false) {
+  desktopSchedule.render([], 0);
   noticeSubscriptions.show(null);
   el('notice').hidden = true;
   el('pager').hidden = true;
@@ -160,10 +167,12 @@ function renderNotice(refreshSubscriptions = false) {
   el('previous-notice').disabled = index === 0;
   el('next-notice').disabled = index === notices.length - 1;
   el('announcement').textContent = item.title + ', ' + el('interval').textContent;
+  desktopSchedule.render(notices, index);
   syncMap();
 }
 
 function setDateLabels() {
+  desktopSchedule.setDate(date);
   el('short-date').textContent = formatDate(date);
   el('calendar-open').setAttribute('aria-label', 'Выбрать дату, сейчас ' + formatDate(date, true));
   el('today').setAttribute('aria-pressed', String(date === today));
@@ -241,8 +250,7 @@ function refreshAfterResume() {
   }
 }
 
-function stepNotice(delta) {
-  const next = index + delta;
+function selectNotice(next) {
   if (next < 0 || next >= notices.length) return;
   index = next;
   renderNotice();
@@ -253,8 +261,8 @@ function stepNotice(delta) {
 el('today').addEventListener('click', () => chooseDate(today));
 el('tomorrow').addEventListener('click', () => chooseDate(addDays(today, 1)));
 el('retry').addEventListener('click', refreshSchedule);
-el('previous-notice').addEventListener('click', () => stepNotice(-1));
-el('next-notice').addEventListener('click', () => stepNotice(1));
+el('previous-notice').addEventListener('click', () => selectNotice(index - 1));
+el('next-notice').addEventListener('click', () => selectNotice(index + 1));
 el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
 el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
 el('focus-zone').addEventListener('click', () => {
@@ -263,6 +271,13 @@ el('focus-zone').addEventListener('click', () => {
 });
 
 applyTheme();
+desktopLayout.addEventListener('change', () => {
+  desktopSchedule.placeControls();
+  if (notices.length) renderNotice();
+  else desktopSchedule.render([], 0);
+  applyTheme();
+  measureMap();
+});
 colorScheme.addEventListener('change', applyTheme);
 connectTelegram(webApp => {
   telegram = webApp;
@@ -308,7 +323,7 @@ async function startMap() {
   try {
     const {createOutageMap} = await import('./map.js');
     map = await createOutageMap(el('map'), {
-      theme, onMove: updateCamera,
+      theme, desktopLayout, onMove: updateCamera,
       onSelect(id) {
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
         if (!notices[index] || !covers(notices[index])) {
@@ -316,6 +331,7 @@ async function startMap() {
           if (next < 0) return;
           index = next;
           renderNotice();
+          if (desktopLayout.matches) el('card').scrollIntoView({block: 'nearest'});
         }
         map.focusNotice('districts');
       }
@@ -325,7 +341,7 @@ async function startMap() {
   } catch (error) {
     console.warn('Карта недоступна', error);
     el('map-message').hidden = false;
-    el('map-message').textContent = 'Не удалось открыть карту. Расписание можно посмотреть ниже.';
+    el('map-message').textContent = 'Не удалось открыть карту. Расписание остаётся доступным.';
     document.querySelector('.zoom').hidden = true;
   }
 }

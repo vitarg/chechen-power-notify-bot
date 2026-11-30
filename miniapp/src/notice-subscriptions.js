@@ -85,8 +85,14 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
         if (!loadError) button.className = 'subscribe-zone';
         button.disabled = Boolean(savingKey || loading);
         button.dataset.zoneKey = zone.key;
-        const prefix = loadError ? 'Проверить подписку · ' : target === group ? '' : 'Подписаться · ';
-        button.textContent = prefix + zone.name;
+        if (!loadError && target === root) {
+          const label = document.createElement('span');
+          const suffix = document.createElement('span');
+          suffix.className = 'subscription-zone-name';
+          suffix.textContent = ' · ' + zone.name;
+          label.append('Подписаться', suffix);
+          button.append(label);
+        } else button.textContent = (loadError ? 'Проверить подписку · ' : '') + zone.name;
         button.setAttribute('aria-label', (loadError ? 'Проверить подписку на ' : 'Подписаться на ') + zone.name);
         button.addEventListener('click', () => subscribe(zone));
         target.append(button);

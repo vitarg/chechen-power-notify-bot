@@ -1,4 +1,4 @@
-import {LngLatBounds, Map as LibreMap, setWorkerUrl} from 'maplibre-gl';
+import {LngLatBounds, Map as LibreMap, Marker, ScaleControl, setWorkerUrl} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import districts from './geo/districts.json';
@@ -54,7 +54,7 @@ function noticeGlow(image, progress, dark) {
 }
 
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
-export async function createOutageMap(container, {theme = 'light', onSelect, onMove} = {}) {
+export async function createOutageMap(container, {theme = 'light', desktopLayout, onSelect, onMove} = {}) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
@@ -69,7 +69,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     renderWorldCopies: false,
     attributionControl: false,
     trackResize: false,
-    locale: {'Map.Title': 'Карта объявленных отключений в Чечне'}
+    locale: {'Map.Title': 'Карта объявленных отключений в Чечне', 'ScaleControl.Kilometers': 'км', 'ScaleControl.Meters': 'м'}
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
@@ -101,6 +101,26 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
+  const scaleControl = new ScaleControl({maxWidth: 88});
+  const townSize = map.getLayoutProperty('town-names', 'text-size');
+  const districtLabel = document.createElement('div');
+  districtLabel.className = 'selected-district-label';
+  const districtMarker = new Marker({element: districtLabel});
+
+  function setDesktopControls() {
+    map.setGlobalStateProperty('desktop', Boolean(desktopLayout?.matches));
+    if (desktopLayout?.matches) {
+      map.addControl(scaleControl, 'bottom-right');
+      const capital = ['==', ['get', 'name'], 'Грозный'];
+      map.setLayoutProperty('town-names', 'text-size', ['interpolate', ['linear'], ['zoom'],
+        6, ['case', capital, 14, 11], 11, ['case', capital, 32, 13], 14, ['case', capital, 34, 15]]);
+    } else {
+      if (map.hasControl(scaleControl)) map.removeControl(scaleControl);
+      map.setLayoutProperty('town-names', 'text-size', townSize);
+    }
+  }
+  setDesktopControls();
+  desktopLayout?.addEventListener('change', setDesktopControls);
 
   function syncGlow() {
     const bounds = map.getBounds();
@@ -160,7 +180,16 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
       padding: visiblePadding(container), absolutePadding: true,
       maxZoom: focused?.places ? 12 : map.getMaxZoom()
     });
-    if (camera) map.easeTo({...camera, center: bounds === cityBounds ? groznyCenter : camera.center, duration});
+    if (camera) {
+      if (bounds === cityBounds) {
+        camera.center = groznyCenter;
+        if (desktopLayout?.matches) {
+          // Match the city extent in the 1060 × 794 desktop map, including on smaller laptops.
+          camera.zoom = 11.08 + Math.log2(Math.min(container.clientWidth / 1060, container.clientHeight / 794));
+        }
+      }
+      map.easeTo({...camera, duration});
+    }
     notifyMove();
   }
 
@@ -250,6 +279,12 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
           type: 'Feature', id, properties, geometry: {type: 'Point', coordinates: properties.labelPoint}
         }));
         map.getSource('district-notice-labels').setData({type: 'FeatureCollection', features: labels});
+        const city = marks.find(area => area.properties.selected && !area.properties.labelPoint);
+        if (selectedAreas.length === 1 && city) {
+          districtLabel.textContent = city.properties.name;
+          districtLabel.dataset.kind = city.properties.full ? 'full' : city.properties.partial ? 'partial' : 'unknown';
+          districtMarker.setLngLat(new LngLatBounds(city.bbox).getCenter()).addTo(map);
+        } else districtMarker.remove();
       }
 
       glowAreas = marks.filter(({properties: p}) => p.full || p.partial);
@@ -280,6 +315,8 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     },
     resize,
     destroy() {
+      desktopLayout?.removeEventListener('change', setDesktopControls);
+      districtMarker.remove();
       document.removeEventListener('visibilitychange', syncGlow);
       reducedMotion.removeEventListener('change', syncGlow);
       map.off('moveend', syncGlow);

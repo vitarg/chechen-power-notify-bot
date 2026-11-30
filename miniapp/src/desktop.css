@@ -1,0 +1,130 @@
+.desktop-only, #map .maplibregl-ctrl-scale, .selected-district-label { display: none; }
+
+@media (min-width: 960px) {
+  #map-screen {
+    -webkit-font-smoothing: antialiased;
+    --panel: var(--surface);
+    --row: color-mix(in srgb, var(--surface) 85%, var(--ink));
+    --selected: color-mix(in srgb, var(--surface) 91%, var(--accent));
+    --selected-edge: color-mix(in srgb, var(--accent) 64%, var(--line));
+    --action: color-mix(in srgb, var(--surface) 78%, var(--accent));
+    display: grid;
+    grid-template: "header header" 76px "schedule map" minmax(0, 1fr) "schedule credits" 30px /
+      clamp(320px, 26.39vw, 380px) minmax(0, 1fr);
+  }
+  :root[data-theme='dark'] #map-screen {
+    --panel: #202428; --row: #292e32; --selected: #332b2b; --selected-edge: #9d6658;
+    --action: #503b36; --ink: #f2f3f0; --muted: #afb6b6; --line: #3b4145; --accent: #ff957b;
+  }
+  .desktop-only { display: block; }
+  .header {
+    grid-area: header; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
+    padding: 0 28px 0 26px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .heading { flex: none; gap: 13px; }
+  .heading h1 { font-size: 23px; font-weight: 600; letter-spacing: -.7px; }
+  .heading .region-name { margin: 0 0 0 22px; padding: 2px 0 2px 19px; border-left: 1px solid var(--line); font-weight: 500; }
+  .header #context, .header .map-tools { display: none; }
+  .subscriptions-link, #schedule-tools .date-button {
+    min-height: 40px; padding: 0 25px; border: 1px solid var(--line); background: var(--row); border-radius: 9px;
+    font-size: 14px;
+  }
+  #schedule-panel {
+    grid-area: schedule; display: flex; flex-direction: column; gap: 0; min-height: 0;
+    overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    padding: 28px clamp(18px, 1.94vw, 28px) 20px; background: var(--panel); border-right: 1px solid var(--line);
+  }
+  #schedule-panel > * { flex: none; }
+  #schedule-heading { font-size: 30px; font-weight: 600; letter-spacing: -1.2px; }
+  #schedule-date { margin-top: 7px; font-size: 15px; color: var(--muted); }
+  #schedule-date::first-letter, .row-detail::first-letter { text-transform: uppercase; }
+  #schedule-tools {
+    display: flex; gap: 10px; margin-top: 24px; padding-bottom: 23px; border-bottom: 1px solid var(--line);
+  }
+  #schedule-tools .day-switch {
+    flex: 1; width: auto; margin: 0; padding: 3px; gap: 0;
+    background: color-mix(in srgb, var(--panel) 88%, black); border: 1px solid var(--line); border-radius: 9px;
+  }
+  #schedule-tools .day-switch button {
+    min-height: 34px; padding: 0 6px; background: transparent; color: var(--muted); border-radius: 6px; font-size: 14px;
+  }
+  #schedule-tools .day-switch [aria-pressed='true'] { background: var(--control); color: var(--ink); }
+  #schedule-tools .date-button { min-width: 0; width: 62px; padding: 0; }
+  #short-date { display: none; }
+  .date-button .calendar-icon { --icon-size: 22px; }
+  .schedule-heading { display: flex; align-items: center; justify-content: space-between; margin: 23px 0 21px; }
+  .schedule-heading h3 { font-size: 19px; letter-spacing: -.4px; font-weight: 600; }
+  #schedule-count { color: var(--muted); font-size: 15px; font-weight: 600; }
+  #schedule-list { display: grid; gap: 11px; }
+  #earlier-notices, #later-notices { display: contents; }
+  #schedule-list .card {
+    width: 100%; max-height: none; padding: 17px; border: 1px solid var(--selected-edge);
+    border-radius: 14px; background: var(--selected); box-shadow: none; overflow: visible;
+  }
+  #schedule-list .card:has(#notice[hidden]) { background: var(--row); border-color: var(--line); }
+  .card #pager, .card .event-kind, .card .district-scope { display: none; }
+  .notice-time { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .interval { margin: 0; font-size: 23px; color: var(--accent); }
+  #notice-duration { color: var(--muted); font-size: 13px; }
+  #notice-title { margin: 15px 0; max-width: 19ch; font-size: 21px; line-height: 1.2; letter-spacing: -.4px; text-wrap: initial; }
+  #notice-coverage { display: flex; align-items: center; gap: 9px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+  #notice-coverage::before { content: ''; flex: none; width: 8px; height: 8px; border: 1px solid var(--accent); border-radius: 2px; }
+  #notice-coverage[data-kind='full']::before { background: var(--accent); }
+  #notice-coverage[data-kind='partial']::before { background: repeating-linear-gradient(135deg, transparent 0 2px, var(--accent) 2px 3px); }
+  .card:has(#notice-coverage:not([data-kind='full'])) .district-scope { display: block; }
+  .notice-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 20px; }
+  .notice-actions { display: contents; }
+  .notice-actions #focus-zone {
+    min-height: 33px; padding: 0 12px; border-radius: 8px; background: var(--action); color: var(--ink); font-size: 13px;
+  }
+  :root[data-theme='dark'] #focus-zone { color: #ffb29c; }
+  .notice-actions #source { order: 1; min-height: 33px; font-size: 13px; }
+  .notice-subscriptions { min-width: 0; max-width: 100%; border: 0; }
+  .notice-subscriptions > button, .notice-subscriptions > .notice-subscribed {
+    min-height: 33px; margin: 0; padding: 5px 8px; background: transparent; color: var(--muted); font-size: 13px;
+  }
+  .subscription-zone-name { display: none; }
+  .notice-row {
+    position: relative; display: grid; align-content: center; gap: 5px; min-height: 93px; width: 100%;
+    padding: 10px 39px 10px 17px; text-align: left; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--row); overflow-wrap: anywhere;
+  }
+  .notice-row::after {
+    content: ''; position: absolute; inset: 50% 14px auto auto; transform: translateY(-50%);
+    width: 18px; height: 18px; background: var(--muted); mask: url('./assets/next.svg') center / contain no-repeat;
+  }
+  .row-time { font-size: 15px; color: var(--accent); font-weight: 600; }
+  .row-title { font-size: 17px; font-weight: 600; letter-spacing: -.34px; }
+  .row-detail { font-size: 13px; color: var(--muted); }
+  .row-title, .row-detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .schedule-footer { margin-top: auto; padding-top: 32px; color: var(--muted); font-size: 12px; }
+  .schedule-footer p:first-child { border-top: 1px solid var(--line); padding-top: 16px; margin-bottom: 5px; font-size: 13px; }
+  .map-area { grid-area: map; }
+  .map-legend {
+    inset: auto auto 17px 22px; width: 472px; max-width: calc(100% - 130px); gap: 15px 20px;
+    padding: 13px 16px 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    font-size: 13px; box-shadow: none;
+  }
+  .map-legend strong { width: 100%; font-size: 14px; font-weight: 600; }
+  .map-legend span { gap: 7px; }
+  .map-hud { bottom: 50px; right: 22px; left: auto; }
+  .zoom { padding: 1px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: none; }
+  .zoom button { width: 43px; height: 44px; }
+  #map .maplibregl-ctrl-scale {
+    display: block; margin: 0 23px 18px 0; background: var(--panel); color: var(--muted);
+    text-align: center; font: 10px/16px 'Inter Variable', sans-serif; border: solid var(--muted); border-width: 0 1px 1px;
+  }
+  .selected-district-label {
+    display: flex; align-items: center; gap: 7px; pointer-events: none; padding: 8px 12px;
+    color: var(--ink); background: var(--selected); border: 1px solid var(--selected-edge);
+    border-radius: 8px; font: 600 12px/16px 'Inter Variable', sans-serif;
+  }
+  .selected-district-label::before { content: ''; width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--accent); }
+  .selected-district-label[data-kind='full']::before { background: var(--accent); }
+  .selected-district-label[data-kind='partial']::before { background: repeating-linear-gradient(135deg, transparent 0 2px, var(--accent) 2px 3px); }
+  .credits { grid-area: credits; text-align: left; padding: 7px 20px; background: var(--panel); }
+  @media (hover: hover) {
+    .notice-row:hover, .subscriptions-link:hover, #schedule-tools .date-button:hover { border-color: var(--muted); }
+    .notice-subscriptions > button:enabled:hover { color: var(--ink); }
+  }
+}

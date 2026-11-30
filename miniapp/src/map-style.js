@@ -3,6 +3,7 @@ import republic from './geo/chechnya.json' with {type: 'json'};
 import towns from './geo/towns.json' with {type: 'json'};
 import settlements from './geo/settlements.json' with {type: 'json'};
 import municipalities from './geo/municipal-districts.json' with {type: 'json'};
+import districts from './geo/districts.json' with {type: 'json'};
 
 const baseLayer = {source: 'grozny', 'source-layer': 'basemap'};
 const themed = (light, dark) => ['case', ['==', ['global-state', 'theme'], 'dark'], dark, light];
@@ -18,6 +19,7 @@ const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['w
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
 const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], 8]];
 const noticeColor = themed('#b8482f', '#ff967d');
+const desktop = ['==', ['global-state', 'desktop'], true];
 
 function area(kind, color) {
   return {
@@ -55,7 +57,7 @@ export function createMapStyle(theme, baseUrl) {
   const [west, south, east, north] = basemap.bounds;
   return {
     version: 8,
-    state: {theme: {default: theme}},
+    state: {theme: {default: theme}, desktop: {default: false}},
     transition: {duration: 0, delay: 0},
     sources: {
       region: {
@@ -65,6 +67,7 @@ export function createMapStyle(theme, baseUrl) {
       republic: {type: 'geojson', data: republic},
       towns: {type: 'geojson', data: towns},
       municipalities: {type: 'geojson', data: municipalities, tolerance: 0.3},
+      'city-districts': {type: 'geojson', data: districts},
       'district-notices': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'district-notice-labels': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
       'city-coverage': {type: 'geojson', data: {
@@ -126,19 +129,25 @@ export function createMapStyle(theme, baseUrl) {
       line('minor', themed('#faf7ec', '#454f54'), scale(0.63, 1.25, 2.8)),
       line('tertiary', themed('#d3c8b1', '#556167'), scale(0.8, 1.65, 3.5)),
       line('secondary', themed('#c9bba1', '#69767a'), scale(1.02, 2.1, 4.4)),
-      line('major', themed('#b9a98c', '#839094'), scale(1.22, 2.6, 5.4)),
+      line('major', themed('#b9a98c', ['case', desktop, '#887f6d', '#839094']), scale(1.22, 2.6, 5.4)),
       {
         id: 'municipal-boundaries', type: 'line', source: 'municipalities', maxzoom: 12,
         paint: {'line-color': themed('#837e6a', '#a4afa5'), 'line-width': 0.9, 'line-opacity': 0.7}
       },
       {
+        id: 'city-district-boundaries', type: 'line', source: 'city-districts', minzoom: 9,
+        paint: {'line-color': themed('#837e6a', '#86938e'), 'line-width': 0.8, 'line-opacity': ['case', desktop, 0.52, 0]}
+      },
+      {
         id: 'district-notice-fill', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'full'], true],
-        paint: {'fill-color': noticeColor, 'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
+        paint: {'fill-color': ['case', desktop, themed('#b8482f', '#ac5c4e'), noticeColor],
+          'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
       },
       {
         id: 'district-notice-glow', type: 'fill', source: 'district-notices',
         filter: ['==', ['get', 'full'], true],
-        paint: {'fill-pattern': 'outage-glow', 'fill-opacity': ['case', ['get', 'selected'], 0.62, 0.45]}
+        paint: {'fill-pattern': 'outage-glow', 'fill-opacity':
+          ['case', desktop, 0.18, ['get', 'selected'], 0.62, 0.45]}
       },
       {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
