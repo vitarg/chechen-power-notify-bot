@@ -94,9 +94,8 @@ function districtScope(item) {
   if (!count) return '';
   const full = item.fullDistrictIds?.length ?? 0;
   if (full === count) return count === 1 ? 'Отключение объявлено во всём районе.' : 'Отключение объявлено во всех указанных районах.';
-  if (full) return 'Заливка означает отключение во всём районе. Если виден только контур, проверьте адрес в объявлении.';
-  const boundary = count === 1 ? 'Контур показывает границу района.' : 'Контуры показывают границы районов.';
-  return boundary + ' Проверьте в объявлении, входит ли ваш адрес в зону отключения.';
+  if (item.partialDistrictIds?.length === count) return 'Отключение частичное. Проверьте свой адрес в объявлении.';
+  return 'Проверьте в объявлении, входит ли ваш адрес в зону отключения.';
 }
 
 function setCardMessage(title, detail = '', retry = false) {

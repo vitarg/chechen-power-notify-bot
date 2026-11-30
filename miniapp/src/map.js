@@ -1,13 +1,11 @@
 import {LngLatBounds, Map as LibreMap, setWorkerUrl} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {GeoJsonLayer} from '@deck.gl/layers';
-import {MapLibreOverlay} from '@deck.gl/maplibre';
 import districts from './geo/districts.json';
 import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
-import {createMapStyle, hatchImage} from './map-style.js';
+import {createMapStyle, hatchImage, installBuildings} from './map-style.js';
 import {installSettlementMap} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
@@ -15,6 +13,7 @@ setWorkerUrl(workerUrl);
 const cityBounds = new LngLatBounds([45.525, 43.157, 45.796, 43.431]);
 for (const district of districts.features) cityBounds.extend(district.bbox);
 const republicBounds = republic.bbox;
+const allDistricts = [...municipalities.features, ...districts.features];
 
 function waitForLoad(map) {
   return new Promise((resolve, reject) => {
@@ -40,7 +39,7 @@ function visiblePadding(container) {
   };
 }
 
-/** All coordinates, workers, labels, and pattern images are served with the Mini App. */
+/** The overview is bundled with the Mini App. Building tiles load at street level. */
 export async function createOutageMap(container, {theme = 'light', regionalOverview = true, onSelect, onMove} = {}) {
   const map = new LibreMap({
     container,
@@ -48,7 +47,7 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     center: [45.66, 43.293],
     zoom: 10,
     minZoom: basemap.regionMinZoom,
-    maxZoom: 14,
+    maxZoom: 18,
     maxBounds: basemap.regionTileBounds,
     maxPitch: 0,
     touchPitch: false,
@@ -61,19 +60,16 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
 
-  const overlay = new MapLibreOverlay({interleaved: true, layers: []});
   try {
     await waitForLoad(map);
-    map.addImage('outage-stripes', hatchImage('rgba(255, 137, 107, 0.72)'), {pixelRatio: 2});
-    map.addControl(overlay);
+    installBuildings(map);
+    map.addImage('outage-stripes', hatchImage(theme === 'dark' ? '#ff967d' : '#b8482f'), {pixelRatio: 2});
   } catch (error) {
     map.remove();
     throw error;
   }
 
-  let active = [];
-  let selected = null;
-  let municipalState = '';
+  let districtState = '';
   let selectedAreas = [];
   const updatePlaces = installSettlementMap(map);
   let selectedPlaces = [];
@@ -122,19 +118,6 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
     else map.setPadding(padding);
   }
 
-  function paintZones() {
-    const color = theme === 'dark' ? [255, 132, 102] : [230, 101, 72];
-    overlay.setProps({layers: [new GeoJsonLayer({
-      id: 'district-tint',
-      beforeId: 'outage-hatch',
-      data: active,
-      filled: true,
-      stroked: false,
-      getFillColor: feature => [...color, feature.id === selected ? 55 : 40],
-      updateTriggers: {getFillColor: [theme, selected]}
-    })]});
-  }
-
   function sameTargets(left, right) {
     return left.length === right.length && left.every((feature, i) => feature === right[i]);
   }
@@ -163,12 +146,12 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
   map.on('click', event => {
     if (map.queryRenderedFeatures(event.point, {layers: ['selected-place-dots', 'settlement-dots', 'town-centres']}).length) return;
     const {x, y} = event.point;
-    const layers = ['outage-outline', 'outage-hatch', 'district-notice-hit'];
+    const layers = ['district-notice-outline', 'district-notice-hit'];
     const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
     const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
     if (hit) onSelect?.(hit.properties.id);
   });
-  const hitLayers = ['outage-hatch', 'district-notice-hit'];
+  const hitLayers = ['district-notice-hit'];
   map.on('mouseenter', hitLayers, () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', hitLayers, () => { map.getCanvas().style.cursor = ''; });
 
@@ -181,40 +164,28 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
       if (nextTheme === theme) return;
       theme = nextTheme;
       map.setGlobalStateProperty('theme', theme);
-      paintZones();
+      map.updateImage('outage-stripes', hatchImage(theme === 'dark' ? '#ff967d' : '#b8482f'));
     },
     setNotices(notices, current, date, focusDistricts = false) {
       if (noticeDate !== date) {
         noticeDate = date;
         regionShown = false;
       }
-      const activeIds = notices.map(item => item.zoneId);
-      const next = districts.features.filter(feature => activeIds.includes(feature.id));
-      const selectedCity = next.find(feature => feature.id === current?.zoneId);
-      const nextSelected = selectedCity?.id ?? null;
-      const sameFeatures = active.length === next.length && active.every((feature, index) => feature === next[index]);
-      if (!sameFeatures || selected !== nextSelected) {
-        active = next;
-        selected = nextSelected;
-        map.setGlobalStateProperty('selectedZone', selected ?? '');
-        if (!sameFeatures) map.getSource('outages').setData({type: 'FeatureCollection', features: active});
-        paintZones();
-      }
-
-      const mentioned = new Set(notices.flatMap(item => item.districtIds ?? []));
-      const entire = new Set(notices.flatMap(item => item.fullDistrictIds ?? []));
       const marks = [];
-      selectedAreas = selectedCity ? [selectedCity] : [];
-      for (const area of municipalities.features) {
-        if (!mentioned.has(area.id)) continue;
-        const selected = current?.districtIds?.includes(area.id) ?? false;
-        const full = selected ? (current.fullDistrictIds?.includes(area.id) ?? false) : entire.has(area.id);
+      selectedAreas = [];
+      for (const area of allDistricts) {
+        const mentions = notices.filter(item => item.zoneId === area.id || item.districtIds?.includes(area.id));
+        if (!mentions.length) continue;
+        const selected = mentions.includes(current);
+        const relevant = selected ? [current] : mentions;
+        const full = relevant.some(item => item.zoneId === area.id || item.fullDistrictIds?.includes(area.id));
+        const partial = !full && relevant.some(item => item.partialDistrictIds?.includes(area.id));
         if (selected) selectedAreas.push(area);
-        marks.push({...area, properties: {...area.properties, id: area.id, selected, full}});
+        marks.push({...area, properties: {...area.properties, id: area.id, selected, full, partial}});
       }
-      const state = marks.map(({properties: p}) => [p.id, p.selected, p.full].join(':')).join('|');
-      if (state !== municipalState) {
-        municipalState = state;
+      const state = marks.map(({properties: p}) => [p.id, p.selected, p.full, p.partial].join(':')).join('|');
+      if (state !== districtState) {
+        districtState = state;
         map.getSource('district-notices').setData({type: 'FeatureCollection', features: marks});
         const labels = marks.filter(area => area.properties.labelPoint).map(({id, properties}) => ({
           type: 'Feature', id, properties, geometry: {type: 'Point', coordinates: properties.labelPoint}
@@ -226,7 +197,7 @@ export async function createOutageMap(container, {theme = 'light', regionalOverv
       selectedPlaces = updatePlaces(current);
       if (focusDistricts) {
         focusNotice('districts');
-      } else if (regionalOverview && marks.length && !regionShown) {
+      } else if (regionalOverview && marks.some(mark => municipalities.features.some(area => area.id === mark.id)) && !regionShown) {
         regionShown = true;
         if (focused || overview !== republicBounds || !autoFrame) {
           overview = republicBounds;

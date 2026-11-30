@@ -52,7 +52,7 @@ export function createMapStyle(theme, baseUrl) {
   const [west, south, east, north] = basemap.bounds;
   return {
     version: 8,
-    state: {theme: {default: theme}, selectedZone: {default: ''}},
+    state: {theme: {default: theme}},
     transition: {duration: 0, delay: 0},
     sources: {
       region: {
@@ -62,7 +62,7 @@ export function createMapStyle(theme, baseUrl) {
       republic: {type: 'geojson', data: republic},
       towns: {type: 'geojson', data: towns},
       municipalities: {type: 'geojson', data: municipalities, tolerance: 0.3},
-      'district-notices': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
+      'district-notices': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'district-notice-labels': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
       'city-coverage': {type: 'geojson', data: {
         type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
@@ -70,8 +70,7 @@ export function createMapStyle(theme, baseUrl) {
       grozny: {
         type: 'vector', tiles: [baseUrl + basemap.tilePath], bounds: basemap.bounds,
         minzoom: basemap.tileZoom, maxzoom: basemap.tileZoom, attribution: basemap.attribution
-      },
-      outages: {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0}
+      }
     },
     layers: [
       {id: 'land', type: 'background', paint: {'background-color': land}},
@@ -131,7 +130,11 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'district-notice-fill', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'full'], true],
-        paint: {'fill-color': noticeColor, 'fill-opacity': ['case', ['get', 'selected'], 0.24, 0.15]}
+        paint: {'fill-color': noticeColor, 'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
+      },
+      {
+        id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
+        paint: {'fill-pattern': 'outage-stripes', 'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]}
       },
       {
         id: 'district-notice-outline', type: 'line', source: 'district-notices',
@@ -141,18 +144,6 @@ export function createMapStyle(theme, baseUrl) {
       {
         id: 'district-notice-hit', type: 'fill', source: 'district-notices',
         paint: {'fill-opacity': 0}
-      },
-      {
-        id: 'outage-hatch', type: 'fill', source: 'outages',
-        paint: {'fill-pattern': 'outage-stripes', 'fill-opacity': themed(0, 1)}
-      },
-      {
-        id: 'outage-outline', type: 'line', source: 'outages',
-        layout: {'line-join': 'round', 'line-cap': 'round'},
-        paint: {
-          'line-color': themed('#d75e42', '#ff8569'),
-          'line-width': ['case', ['==', ['get', 'id'], ['global-state', 'selectedZone']], 2.4, 1.85]
-        }
       },
       label('road-label', 11, themed('#716951', '#a9ada6'), {
         minzoom: 12.4,
@@ -191,6 +182,24 @@ export function createMapStyle(theme, baseUrl) {
       }
     ]
   };
+}
+
+export function installBuildings(map) {
+  const minzoom = 14;
+  function showBuildings() {
+    if (map.getZoom() < minzoom) return;
+    map.off('zoom', showBuildings);
+    map.addSource('buildings', {type: 'vector', url: 'https://tiles.openfreemap.org/planet'});
+    map.addLayer({
+      id: 'buildings', type: 'fill', source: 'buildings', 'source-layer': 'building', minzoom,
+      paint: {
+        'fill-color': themed('#ccbdad', '#455259'),
+        'fill-outline-color': themed('#a49381', '#68767c')
+      }
+    }, 'minor');
+  }
+  map.on('zoom', showBuildings);
+  showBuildings();
 }
 
 // A power-of-two tile gives MapLibre a seamless, screen-sized pattern at every level of zoom.

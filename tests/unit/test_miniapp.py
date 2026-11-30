@@ -85,7 +85,11 @@ def test_all_city_polygons_require_explicitly_complete_coverage(stem, zone_id):
     ]
     release = event("".join(f"<p>с {hour:02}:00 до 18:00 — {title}</p>" for hour, (title, _) in enumerate(notices, 8)))
     snapshot = build_map_snapshot([release], DAY, DAY)
-    assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == notices
+    rows = snapshot["days"][str(DAY)]
+    assert [(r["title"], r["zoneId"]) for r in rows] == notices
+    assert all(row["districtIds"] == [zone_id] for row in rows)
+    assert [row["fullDistrictIds"] for row in rows] == [[zone_id]] * 3 + [[]] * 4
+    assert [row["partialDistrictIds"] for row in rows] == [[]] * 4 + [[zone_id]] * 3
     assert snapshot["incompleteDays"] == []
 
 
@@ -148,6 +152,7 @@ def test_only_an_explicitly_full_municipal_district_is_marked_as_fully_affected(
     district_id = district.lower()
     assert [row["districtIds"] for row in rows] == [[district_id], [district_id], [district_id]]
     assert [row["fullDistrictIds"] for row in rows] == [[district_id], [], []]
+    assert [row["partialDistrictIds"] for row in rows] == [[], [], [district_id]]
     assert all(row["zoneId"] is None for row in rows)
 
 
@@ -177,6 +182,36 @@ def test_restriction_before_the_interval_suppresses_a_district_wide_polygon():
     release = event("<p>За исключением ул. Мира</p><p>с 08:00 до 12:00 Весь Наурский район</p>")
     row = build_map_snapshot([release], DAY, DAY)["days"][str(DAY)][0]
     assert row["districtIds"] == ["наурский"] and row["fullDistrictIds"] == []
+    assert row["partialDistrictIds"] == ["наурский"]
+
+
+@pytest.mark.parametrize(("title", "partial"), [
+    ("Ножай-Юртовский, Итум-Калинский, частично Шатойский районы", ["шатойский"]),
+    ("Весь Веденский район; Путинский район г. Грозного: ул. Мира", ["putinsky"]),
+    ("Весь Веденский район, частично Шалинский район", ["шалинский"]),
+    ("Весь Веденский район; кроме с. Ведено", ["веденский"]),
+    ("Весь Наурский район; ул. Мира, ул. Школьная", ["наурский"]),
+    ("Ахматовский район г. Грозного (частично)", ["akhmatovsky"]),
+    ("Частичное отключение электроэнергии в Наурском районе", ["наурский"]),
+    ("Гудермесский район; г. Грозный: ул. Мира", []),
+])
+def test_partial_coverage_applies_only_to_the_qualified_district(title, partial):
+    row = build_map_snapshot([event(f"с 08:00 до 12:00 {title}")], DAY, DAY)["days"][str(DAY)][0]
+    assert row["partialDistrictIds"] == partial
+
+
+def test_explicit_partial_announcement_preamble_applies_to_the_district_heading():
+    source = event("<p>Частичное отключение электроэнергии:</p><p>с 08:00 до 10:00 Путинский район</p>")
+    row = build_map_snapshot([source], DAY, DAY)["days"][str(DAY)][0]
+    assert row["partialDistrictIds"] == ["putinsky"]
+    assert row["fullDistrictIds"] == [] and row["zoneId"] is None
+
+
+def test_separate_district_headings_keep_their_own_qualifiers_and_exclusions():
+    title = "Весь Веденский район, частично Шалинский район, кроме с. Герменчук"
+    row = build_map_snapshot([event(f"с 08:00 до 12:00 {title}")], DAY, DAY)["days"][str(DAY)][0]
+    assert row["fullDistrictIds"] == ["веденский"]
+    assert row["partialDistrictIds"] == ["шалинский"]
 
 
 @pytest.mark.parametrize(
@@ -308,7 +343,9 @@ async def test_old_region_wide_snapshot_recovers_mentions_without_assuming_whole
     session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 200
-    assert (await response.json())["outages"] == [{**row, "districtIds": ["шелковской"], "fullDistrictIds": []}]
+    assert (await response.json())["outages"] == [
+        {**row, "districtIds": ["шелковской"], "fullDistrictIds": [], "partialDistrictIds": []}
+    ]
     assert "districtIds" not in row
 
 

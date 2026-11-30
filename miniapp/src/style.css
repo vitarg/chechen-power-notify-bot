@@ -81,6 +81,17 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .icon-button, .zoom button { width: 44px; height: 44px; display: inline-grid; place-items: center; border-radius: 12px; }
 .map-area { position: relative; flex: 1; min-height: 0; isolation: isolate; background: var(--land); }
 #map { position: absolute; inset: 0; }
+.map-legend {
+  position: absolute; top: 10px; left: 14px; max-width: calc(100% - 28px);
+  display: flex; flex-wrap: wrap; gap: 5px 12px; padding: 7px 10px; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--shadow); pointer-events: none; font-size: 12px;
+}
+.map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.map-legend span::before {
+  content: ''; width: 15px; height: 11px; border: 1px solid var(--accent); border-radius: 2px;
+}
+.legend-full::before { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.legend-partial::before { background: repeating-linear-gradient(135deg, transparent 0 3px, var(--accent) 3px 4px); }
 .map-message { position: absolute; top: 12px; left: 12px; right: 12px; margin: auto; width: fit-content; max-width: calc(100% - 24px); background: var(--surface); box-shadow: var(--shadow); border-radius: 12px; padding: 10px 13px; color: var(--muted); }
 .map-hud {
   position: absolute; bottom: 13px; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right));
@@ -134,6 +145,7 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
   .header { grid-area: header; }
   .map-area, .map-hud { display: contents; }
   #map { grid-area: map; position: relative; min-height: 0; }
+  .map-legend { grid-area: map; position: relative; inset: auto; place-self: start; margin: 8px 14px; }
   .map-message, .card { grid-area: map; position: relative; z-index: 1; pointer-events: auto; }
   .map-message { inset: auto; align-self: start; margin: 12px auto; }
   .card { align-self: end; justify-self: center; width: calc(100% - 28px); margin-bottom: 10px; }

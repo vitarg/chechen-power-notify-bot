@@ -18,10 +18,12 @@ test('regional notices use municipal boundaries and only full districts can be f
     assert.ok(lon >= west && lon <= east && lat >= south && lat <= north, feature.id);
   }
   const {outages} = await loadSchedule('2026-11-30', {today: '2026-11-30', demo: true});
-  for (const row of outages) for (const id of row.districtIds) assert.ok(ids.has(id), id);
+  const mappedIds = new Set([...ids, ...districts.features.map(feature => feature.id)]);
+  for (const row of outages) for (const id of row.districtIds) assert.ok(mappedIds.has(id), id);
   const layers = createMapStyle('dark', '/miniapp/').layers;
   assert.equal(layers.find(layer => layer.id === 'municipal-boundaries').source, 'municipalities');
   assert.deepEqual(layers.find(layer => layer.id === 'district-notice-fill').filter, ['==', ['get', 'full'], true]);
+  assert.deepEqual(layers.find(layer => layer.id === 'district-notice-hatch').filter, ['==', ['get', 'partial'], true]);
 });
 
 test('Chechen cities have named point labels throughout the regional and city views', () => {
