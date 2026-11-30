@@ -8,6 +8,25 @@ function place(name, district, aliases) {
     geometry: {type: 'Point', coordinates: [45, 43]}};
 }
 
+test('the regional register has distinct mapped points for all 373 settlements', () => {
+  const registered = settlements.features.filter(f => f.properties.registeredType);
+  const byType = {};
+  const identifiers = new Set();
+  for (const {properties, geometry} of registered) {
+    const {registeredName, name, district, registeredType} = properties;
+    identifiers.add(JSON.stringify([district, registeredName ?? name]));
+    byType[registeredType] = (byType[registeredType] ?? 0) + 1;
+    assert.equal(geometry.type, 'Point');
+    assert.equal(geometry.coordinates.length, 2);
+    assert.ok(geometry.coordinates.every(Number.isFinite));
+  }
+  assert.equal(identifiers.size, 373);
+  assert.deepEqual(byType, {город: 11, село: 309, станица: 19, поселок: 17, хутор: 17});
+  for (const [district, name] of [['Наурский', 'Суворовский'], ['Веденский', 'Кезеной']]) {
+    assert.deepEqual(noticePlaces(`${district} район: ${name}`, registered).map(f => f.properties.name), [name]);
+  }
+});
+
 test('the three 30 November notices identify whole names in source order, including the partially affected city', () => {
   const first = ['Гордали', 'Курчали', 'Верхние Курчали', 'Нижние Курчали', 'Средние Курчали',
     'Бас-Гордали', 'Хашки-Мохк', 'Центарой', 'Белгатой', 'Дарго', 'Тазен-Кала'];
