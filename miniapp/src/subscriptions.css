@@ -37,6 +37,17 @@
 }
 .subscriptions-content > * { flex: none; }
 .subscriptions-content h1 { font-size: 28px; letter-spacing: -.45px; outline: none; }
+.subscriptions-search {
+  width: 100%; min-height: 52px; margin-top: 18px; padding: 0 16px;
+  border: 1px solid transparent; border-radius: 14px;
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; font-size: 16px;
+}
+.subscriptions-search::placeholder { color: var(--muted); opacity: 1; }
+:root[data-theme='dark'] .subscriptions-search { border-color: var(--muted); }
+.subscriptions-search:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.subscriptions-search + .subscriptions-lead { margin-top: 20px; }
+.subscriptions-lists.subscriptions-saved-list { margin-top: 26px; }
+.subscriptions-primary.subscriptions-add { width: 100%; min-height: 48px; margin-top: 16px; }
 .subscriptions-lead { margin-top: 16px; color: var(--muted); }
 .subscriptions-notice { color: var(--muted); margin-top: 16px; }
 .subscriptions-notice:empty { display: none; }

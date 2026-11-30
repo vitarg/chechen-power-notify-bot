@@ -19,6 +19,10 @@ function failure(error, fallback) {
   return error.status === 401 ? 'Чтобы управлять подписками, откройте карту из чата с ботом в Telegram.' : fallback;
 }
 
+function searchText(value) {
+  return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').replace(/[\s‐‑‒–—-]+/gu, ' ').trim();
+}
+
 export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate}) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-bar');
@@ -27,21 +31,38 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
-  const lead = element('p', 'subscriptions-lead', 'Здесь появляются зоны, которые Чеченэнерго указывает в объявлениях об отключении.');
+  const search = element('input', 'subscriptions-search');
+  search.type = 'search';
+  search.placeholder = 'Найти зону по названию';
+  search.setAttribute('aria-label', search.placeholder);
+  search.addEventListener('input', render);
+  const lead = element('p', 'subscriptions-lead', 'Найдите зону по названию из объявления Чеченэнерго.');
   const note = element('p', 'subscriptions-notice');
   note.setAttribute('role', 'status');
   const lists = element('div', 'subscriptions-lists');
-  content.append(title, lead, note, lists);
+  content.append(title, search, lead, note, lists);
   const dialog = element('dialog', 'subscriptions-card subscriptions-example');
   dialog.setAttribute('aria-labelledby', 'zone-example-heading');
   root.replaceChildren(bar, content, dialog);
   let data;
   let savingKey;
   let generation = 0;
+  let adding = false;
+
+  function setAdding(value) {
+    adding = value;
+    search.value = '';
+    note.textContent = '';
+    render();
+    content.scrollTop = 0;
+    if (value && !search.hidden) search.focus();
+    else (lists.querySelector('.subscriptions-add') || title).focus();
+  }
 
   function back() {
     if (dialog.open) return dialog.close();
     if (root.hidden || savingKey) return;
+    if (adding && data) return setAdding(false);
     generation++;
     root.hidden = true;
     onClose();
@@ -61,6 +82,12 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
 
   async function refresh() {
     const current = ++generation;
+    data = null;
+    adding = false;
+    search.value = '';
+    search.hidden = lead.hidden = true;
+    backButton.textContent = 'Закрыть';
+    title.textContent = 'Мои подписки';
     backButton.disabled = false;
     note.textContent = 'Загружаем подписки…';
     lists.replaceChildren();
@@ -92,6 +119,8 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       } else {
         const result = await subscribe(zone.key);
         data.subscriptions = [...data.subscriptions, result.subscription];
+        adding = false;
+        search.value = '';
         if (result.backfillPending) note.textContent = 'Подписка включена. Прошлые объявления не удалось отправить в чат.';
       }
     } catch (error) {
@@ -135,20 +164,37 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   }
 
   function render() {
+    if (!data) return;
     backButton.disabled = Boolean(savingKey);
     lists.replaceChildren();
     const catalog = new Map(data.zones.map(zone => [zone.key, zone]));
-    if (data.subscriptions.length) {
-      lists.append(element('h2', 'subscriptions-section', 'Мои зоны'));
+    const home = data.subscriptions.length > 0 && !adding;
+    title.textContent = home ? 'Мои зоны' : adding ? 'Добавить зону' : 'Поиск зон';
+    backButton.textContent = adding ? 'Назад' : 'Закрыть';
+    search.hidden = lead.hidden = home;
+    search.disabled = Boolean(savingKey);
+    lists.classList.toggle('subscriptions-saved-list', home);
+    if (home) {
       for (const saved of data.subscriptions) {
         lists.append(card(catalog.get(saved.key) ?? saved, true));
-        catalog.delete(saved.key);
       }
+      const add = button('Добавить зону', 'subscriptions-primary subscriptions-add', () => setAdding(true));
+      add.disabled = Boolean(savingKey);
+      lists.append(add);
+      return;
     }
-    lists.append(element('h2', 'subscriptions-section', 'Доступные зоны'));
-    for (const zone of catalog.values()) lists.append(card(zone, false));
-    if (!catalog.size) lists.append(element('p', 'subscriptions-muted', data.zones.length
-      ? 'Вы подписаны на все доступные зоны.' : 'Пока нет зон для выбора. Проверьте список позже.'));
+    for (const saved of data.subscriptions) catalog.delete(saved.key);
+    if (!catalog.size) {
+      search.hidden = true;
+      lists.append(element('p', 'subscriptions-muted', data.zones.length
+        ? 'Все доступные зоны уже добавлены.' : 'Пока нет зон для выбора. Проверьте список позже.'));
+      return;
+    }
+    const query = searchText(search.value);
+    lists.append(element('h2', 'subscriptions-section', query ? 'Результаты поиска' : 'Доступные зоны'));
+    const matches = [...catalog.values()].filter(zone => searchText(zone.name).includes(query));
+    for (const zone of matches) lists.append(card(zone, false));
+    if (!matches.length) lists.append(element('p', 'subscriptions-muted', 'Зоны с таким названием не найдены.'));
   }
 
   return {
