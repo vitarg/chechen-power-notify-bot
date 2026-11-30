@@ -5,6 +5,7 @@ import {loadSchedule} from './schedule.js';
 import {connectTelegram} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
 import {createZoneApi} from './zone-api.js';
+import {installNoticeSubscriptions} from './notice-subscriptions.js';
 
 const el = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
@@ -26,11 +27,16 @@ let camera = {canZoomIn: false, canZoomOut: false, focused: false};
 let theme;
 let telegram;
 const launchData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || '';
+const initData = () => telegram?.initData || launchData;
+const zoneApi = createZoneApi({demo, initData});
+const noticeSubscriptions = installNoticeSubscriptions(el('notice-subscriptions'), zoneApi,
+  () => demo || Boolean(initData()), saving => { el('subscriptions-open').disabled = saving; });
 const subscriptions = installSubscriptions({
   root: el('subscriptions'),
   ...createZoneApi({demo, initData: () => telegram?.initData || launchData}),
   onClose() {
     el('map-screen').hidden = false;
+    noticeSubscriptions.show(notices[index], true);
     el('subscriptions-open').focus();
     measureMap();
     updateBackButton();
@@ -100,6 +106,7 @@ function districtScope(item) {
 }
 
 function setCardMessage(title, detail = '', retry = false) {
+  noticeSubscriptions.show(null);
   el('notice').hidden = true;
   el('pager').hidden = true;
   el('message').hidden = false;
@@ -111,11 +118,12 @@ function setCardMessage(title, detail = '', retry = false) {
   el('announcement').textContent = [title, detail].filter(Boolean).join('. ');
 }
 
-function renderNotice(focusDistricts = false) {
+function renderNotice(focusDistricts = false, refreshSubscriptions = false) {
   const item = notices[index];
   el('message').hidden = true;
   el('notice').hidden = false;
   el('notice-title').textContent = item.title;
+  noticeSubscriptions.show(item, refreshSubscriptions);
   el('interval').textContent = timeInterval(item.startsAt, item.endsAt) || 'Время не указано';
   const scope = districtScope(item);
   el('district-scope').textContent = scope;
@@ -234,6 +242,7 @@ applyTheme();
 colorScheme.addEventListener('change', applyTheme);
 connectTelegram(webApp => {
   telegram = webApp;
+  noticeSubscriptions.show(notices[index]);
   applyTheme();
   telegram.onEvent('themeChanged', applyTheme);
   if (telegram.isVersionAtLeast('6.1')) {

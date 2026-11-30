@@ -75,6 +75,17 @@ def create_app(
         ):
             return _json({"error": "source_unavailable"}, status=503)
         rows = [snapshot_districts(row) for row in rows]
+        if any("subscriptionZones" not in row for row in rows):
+            try:
+                async with asyncio.timeout(5), session_factory() as session:
+                    saved_zones = await repo.saved_card_zones(session, day)
+            except (OSError, PostgresError, SQLAlchemyError):
+                logger.warning("Cannot recover subscription zones for older schedule", exc_info=True)
+                saved_zones = {}
+            rows = [
+                row if "subscriptionZones" in row else {**row, "subscriptionZones": saved_zones.get(row["id"], [])}
+                for row in rows
+            ]
         return _json(
             {
                 "date": selected,

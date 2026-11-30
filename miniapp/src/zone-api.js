@@ -1,3 +1,6 @@
+import {DEMO_DISTRICT_SUBSCRIPTION} from './schedule.js';
+import {todayInGrozny} from './dates.js';
+
 export function createZoneApi({demo, initData}) {
   // Match the Figma example in the map's explicitly enabled demo mode.
   const example = {
@@ -5,6 +8,9 @@ export function createZoneApi({demo, initData}) {
     example: {date: '2026-07-29', start: '10:00', end: '15:30', text: 'Часть г. Грозного: п.Алхан-Чурт'}
   };
   let demoSubscriptions = [];
+  const district = {...DEMO_DISTRICT_SUBSCRIPTION, lastMentionedOn: todayInGrozny(),
+    example: {date: todayInGrozny(), start: '10:00', end: '14:00', text: 'Весь Шейх-Мансуровский район'}};
+  const demoZones = [example, district];
 
   async function request(key, method = 'POST') {
     const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
@@ -37,13 +43,14 @@ export function createZoneApi({demo, initData}) {
 
   return {
     async load() {
-      return demo ? {zones: [example], subscriptions: demoSubscriptions} : request();
+      return demo ? {zones: demoZones, subscriptions: demoSubscriptions} : request();
     },
     async subscribe(key) {
       if (!demo) return request(key);
-      if (key !== example.key) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
-      const subscription = {key, name: example.name};
-      demoSubscriptions = [subscription];
+      const zone = demoZones.find(item => item.key === key);
+      if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
+      const subscription = {key, name: zone.name};
+      if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
       return {subscription};
     },
     async unsubscribe(key) {

@@ -11,10 +11,11 @@ from app.bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_bot_commands
 from app.bot.handlers import start
 from app.bot.states import AddAddress
 from app.config import Settings
-from app.db.models import SourceCheck
+from app.db.models import Outage, OutageSegment, SourceCheck
 from app.miniapp import web
 from app.miniapp.snapshot import build_map_snapshot
 from app.sources.chechenenergo import parse_event_payload
+from app.subscriptions.catalog import zone_selection_key
 
 DAY = date(2026, 11, 30)
 NOW = datetime(2026, 11, 30, 0, 10, tzinfo=web.MOSCOW)
@@ -344,9 +345,37 @@ async def test_old_region_wide_snapshot_recovers_mentions_without_assuming_whole
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 200
     assert (await response.json())["outages"] == [
-        {**row, "districtIds": ["шелковской"], "fullDistrictIds": [], "partialDistrictIds": []}
+        {**row, "districtIds": ["шелковской"], "fullDistrictIds": [], "partialDistrictIds": [], "subscriptionZones": []}
     ]
     assert "districtIds" not in row
+
+
+async def test_subscription_options_only_from_the_exact_snapshot_segment(client, session):
+    release = event(
+        "<p>с 08:00 до 10:00 Часть г. Грозного: ул. Мира, п. Алхан-Чурт</p>"
+        "<p>с 09:00 до 11:00 Наурский район: ул. Кирова</p>"
+        "<p>с 12:00 до 15:00 г. Аргун: ул. Садовая</p>"
+    )
+    snapshot = build_map_snapshot([release], DAY, DAY)
+    first, second, third = snapshot["days"][str(DAY)]
+    expected = [
+        {"key": zone_selection_key("алхан-чурт"), "name": "алхан-чурт"},
+        {"key": zone_selection_key("грозный"), "name": "грозный"},
+    ]
+    assert first.pop("subscriptionZones") == expected
+    assert second["subscriptionZones"] == []
+    assert third.pop("subscriptionZones") == [{"key": zone_selection_key("аргун"), "name": "аргун"}]
+    stored = []
+    for parsed, external in [(release.segments[0], release.external_id), (release.segments[2], "other-event")]:
+        segment = OutageSegment(**vars(parsed))
+        segment.outage = Outage(external_id=external, source="chechenenergo")
+        stored.append(segment)
+    session.scalars.return_value = stored
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 200
+    rows = (await response.json())["outages"]
+    assert [r["subscriptionZones"] for r in rows] == [expected, [], []]
 
 
 async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_location(client, session):

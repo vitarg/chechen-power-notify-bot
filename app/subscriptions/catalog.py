@@ -138,5 +138,12 @@ def zone_selection_key(normalized_name: str) -> str:
     return sha256(normalized_name.encode("utf-8")).hexdigest()[:32]
 
 
+def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
+    return [
+        {"key": entry.selection_key, "name": entry.display_name}
+        for entry in ZoneCatalog.from_segments([segment]).entries
+    ]
+
+
 def _example_order(example: ZonePublicationExample) -> tuple[date, time, time, str]:
     return (example.event_date, example.starts_at, example.ends_at, example.raw_zone)

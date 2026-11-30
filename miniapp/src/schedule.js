@@ -1,6 +1,7 @@
 import {isDateKey, timeInterval} from './dates.js';
 
 export const DEMO_ZONE = 'sheikh-mansurovsky';
+export const DEMO_DISTRICT_SUBSCRIPTION = {key: 'demo-sheikh-mansurovsky', name: 'Шейх-Мансуровский район'};
 
 export async function loadSchedule(date, {today, demo, signal}) {
   if (demo) {
@@ -8,6 +9,7 @@ export async function loadSchedule(date, {today, demo, signal}) {
       date,
       outages: date === today ? [{
         id: 'demo-district', title: 'Весь Шейх-Мансуровский район', zoneId: DEMO_ZONE,
+        subscriptionZones: [DEMO_DISTRICT_SUBSCRIPTION],
         startsAt: '10:00', endsAt: '14:00', sourceUrl: null, districtIds: [DEMO_ZONE], fullDistrictIds: [DEMO_ZONE]
       }, {
         id: 'demo-naursky', title: 'Наурский район: станица Калиновская', zoneId: null,

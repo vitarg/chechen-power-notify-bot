@@ -22,7 +22,7 @@ from app.db.models import (
 from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, SourceCheckStatus
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
-from app.subscriptions.catalog import ZoneCatalog
+from app.subscriptions.catalog import ZoneCatalog, segment_zone_options
 from app.subscriptions.zones import matching_subscription_terms, normalize_zone_term
 
 
@@ -301,6 +301,14 @@ async def active_segments_for_date(session: AsyncSession, target_date: date) -> 
         .options(selectinload(OutageSegment.outage))
     )
     return list(result)
+
+
+async def saved_card_zones(session: AsyncSession, day: date) -> dict[str, list[dict[str, str]]]:
+    segments = await active_segments_for_date(session, day)
+    return {
+        f"{segment.outage.external_id}-{segment.segment_hash}": segment_zone_options(_segment_to_domain(segment))
+        for segment in segments if segment.outage.source == "chechenenergo"
+    }
 
 
 async def future_segments(session: AsyncSession, from_date: date) -> list[OutageSegment]:

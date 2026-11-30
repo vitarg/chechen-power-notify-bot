@@ -173,3 +173,12 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
   .map-hud { gap: 4px; bottom: 5px; }
   .card { max-height: 36dvh; }
 }
+.notice-subscriptions { display: grid; gap: 6px; margin-top: 12px; }
+.notice-subscriptions button, .notice-subscribed {
+  display: grid; align-content: center; width: 100%; min-height: 46px; padding: 5px 14px;
+  border-radius: 16px; font-size: 15px; font-weight: 600; line-height: 1.2;
+  text-align: center; overflow-wrap: anywhere; white-space: pre-line;
+}
+.notice-subscriptions button { background: var(--ink); color: var(--surface); }
+.notice-subscriptions button:focus-visible { outline-color: var(--surface); }
+.notice-subscribed, .notice-subscriptions small { color: var(--muted); }

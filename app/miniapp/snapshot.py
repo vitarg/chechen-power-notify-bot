@@ -7,6 +7,7 @@ from pydantic import HttpUrl, ValidationError
 
 from app.domain import ParsedEvent
 from app.sources.chechenenergo import TIME_RE
+from app.subscriptions.catalog import segment_zone_options
 
 _GROZNY = r"грозн(?:ый|ого|ом|ому|ым)"
 _CITY = rf"(?:г\.\s*|г\s+|город(?:а|е|у|ом)?\s+){_GROZNY}"
@@ -226,6 +227,7 @@ def _event_rows(event: ParsedEvent) -> tuple[list[dict], bool]:
                 "id": f"{event.external_id}-{segment.segment_hash}",
                 "title": title,
                 "zoneId": zone_id,
+                "subscriptionZones": segment_zone_options(segment),
                 **coverage,
                 "startsAt": segment.starts_at.isoformat(timespec="minutes"),
                 "endsAt": segment.ends_at.isoformat(timespec="minutes"),
