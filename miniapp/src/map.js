@@ -54,7 +54,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     renderWorldCopies: false,
     attributionControl: false,
     trackResize: false,
-    locale: {'Map.Title': 'Карта объявленных отключений в Грозном'}
+    locale: {'Map.Title': 'Карта объявленных отключений в Чечне'}
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();

@@ -96,13 +96,17 @@ def test_qualifier_on_separate_line_is_retained_without_coloring_the_district():
     assert "кроме ул. Мира" in row["title"]
 
 
-def test_other_areas_and_street_named_after_ivan_do_not_count_as_the_city():
+def test_other_areas_and_street_named_after_ivan_are_listed_without_city_polygons():
     other = event(
         "<p>с 08:00 до 09:00 — Грозненский район: с. Побединское</p>"
         "<p>с 10:00 до 12:00 — г. Гудермес, улица Ивана Грозного</p>"
     )
     snapshot = build_map_snapshot([other], DAY, DAY)
-    assert snapshot["days"] == {} and snapshot["incompleteDays"] == []
+    assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == [
+        ("Грозненский район: с. Побединское", None),
+        ("г. Гудермес, улица Ивана Грозного", None),
+    ]
+    assert snapshot["incompleteDays"] == []
 
 
 def test_shelkovskoy_and_shared_plural_district_heading_confirm_other_areas():
@@ -111,32 +115,32 @@ def test_shelkovskoy_and_shared_plural_district_heading_confirm_other_areas():
         "<p>с 10:00 до 13:00 Ножай-Юртовский и Веденский районы: с. Зандак</p>"
         "<p>с 11:00 до 15:00 Наурский район: ст. Наурская</p>"
     )
-    snapshot = build_map_snapshot([event(outside)], DAY, DAY)
-    assert snapshot["days"] == {} and snapshot["incompleteDays"] == []
     urban = "Часть г. Грозного: ул. Мира"
     snapshot = build_map_snapshot([event(outside + f"<p>с 12:00 до 14:00 {urban}</p>")], DAY, DAY)
-    assert [row["title"] for row in snapshot["days"][str(DAY)]] == [urban]
+    assert [row["title"] for row in snapshot["days"][str(DAY)]] == [
+        "Шелковской район: ст. Червлённая, частично г. Шелковская",
+        "Ножай-Юртовский и Веденский районы: с. Зандак",
+        "Наурский район: ст. Наурская",
+        urban,
+    ]
     assert snapshot["incompleteDays"] == []
 
 
 @pytest.mark.parametrize(
-    "zone,title",
+    "zone",
     [
-        ("Ножай-Юртовский и Веденский районы, Грозный: с. Зандак", None),
-        ("Веденский район и г. Грозный: с. Дышне-Ведено, ул. Мира", None),
-        ("г. Грозный, Шали и Аргун: ул. Мира", None),
-        ("Наурский район: ст. Наурская; г. Грозный", None),
-        ("Шелковской район: ст. Червлённая; улицы Грозного: Мира, Сунженская", "улицы Грозного: Мира, Сунженская"),
-        ("Наурский район: ст. Наурская, г. Грозный: ул. Мира", "г. Грозный: ул. Мира"),
+        "Ножай-Юртовский и Веденский районы, Грозный: с. Зандак",
+        "Веденский район и г. Грозный: с. Дышне-Ведено, ул. Мира",
+        "г. Грозный, Шали и Аргун: ул. Мира",
+        "Наурский район: ст. Наурская; г. Грозный",
+        "Шелковской район: ст. Червлённая; улицы Грозного: Мира, Сунженская",
+        "Наурский район: ст. Наурская, г. Грозный: ул. Мира",
     ],
 )
-def test_mixed_source_groups_require_a_separate_grozny_scope(zone, title):
+def test_mixed_source_groups_keep_the_entire_original_territory(zone):
     snapshot = build_map_snapshot([event(f"с 08:00 до 11:00 {zone}")], DAY, DAY)
-    if title:
-        assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == [(title, None)]
-        assert snapshot["incompleteDays"] == []
-    else:
-        assert snapshot["days"] == {} and snapshot["incompleteDays"] == [str(DAY)]
+    assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == [(zone, None)]
+    assert snapshot["incompleteDays"] == []
 
 
 @pytest.mark.parametrize(
@@ -144,8 +148,7 @@ def test_mixed_source_groups_require_a_separate_grozny_scope(zone, title):
     [
         "",
         "Отключения в г. Грозном, время уточняется",
-        "с 09:00 до 12:00 — ул. Мира",
-        "<p>с 09:00 до 12:00 — г. Гудермес</p><p>Часть г. Грозного — 13:00–15:00</p>",
+        "с 09:00 до 12:00",
     ],
 )
 def test_empty_or_incomplete_notice_is_not_a_confirmed_empty_day(body):
@@ -158,6 +161,21 @@ def test_external_link_from_event_is_only_published_for_the_source():
     source = event("с 08:00 до 09:00 — г. Грозный: ул. Мира", url="https://example.org/link")
     row = build_map_snapshot([source], DAY, DAY)["days"][str(DAY)][0]
     assert row["sourceUrl"] is None
+
+
+def test_unrecognized_time_on_following_line_preserves_only_known_interval():
+    source = event("<p>с 09:00 до 12:00 — г. Гудермес</p><p>Часть г. Грозного — 13:00–15:00</p>")
+    snapshot = build_map_snapshot([source], DAY, DAY)
+    assert snapshot["incompleteDays"] == [str(DAY)]
+    assert [r["title"] for r in snapshot["days"][str(DAY)]] == ["г. Гудермес"]
+
+
+def test_each_territory_heading_before_its_time_stays_with_its_own_streets():
+    source = event("<p>Аргун: с 09:00 до 12:00 — ул. Мира</p><p>Грозный: с 13:00 до 15:00 — ул. Кирова</p>")
+    rows = build_map_snapshot([source], DAY, DAY)["days"][str(DAY)]
+    assert [(r["startsAt"], r["title"]) for r in rows] == [
+        ("09:00", "Аргун: ул. Мира"), ("13:00", "Грозный: ул. Кирова"),
+    ]
 
 
 def test_multiday_calendar_entry_does_not_assign_a_time_to_unverified_dates():
@@ -236,7 +254,10 @@ async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_locati
     assert response.status == 200
     data = await response.json()
     assert data["complete"] is False
-    assert [(r["title"], r["zoneId"]) for r in data["outages"]] == [("Часть г. Грозного: ул. Мира", None)]
+    assert [(r["title"], r["zoneId"]) for r in data["outages"]] == [
+        ("Часть г. Грозного: ул. Мира", None),
+        ("ул. Кирова", None),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -244,6 +265,7 @@ async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_locati
     [
         None,
         SourceCheck(status="success", checked_at=NOW, map_snapshot=None),
+        SourceCheck(status="success", checked_at=NOW, map_snapshot={"days": {}, "from": str(DAY), "through": str(DAY)}),
         SourceCheck(status="error", checked_at=NOW, last_success_at=NOW),
         SourceCheck(
             status="success", checked_at=NOW - timedelta(days=5), map_snapshot=build_map_snapshot([], DAY, DAY)

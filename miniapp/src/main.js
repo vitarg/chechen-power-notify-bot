@@ -41,7 +41,7 @@ function openSubscriptions() {
 }
 el('subscriptions-open').addEventListener('click', openSubscriptions);
 
-el('context').textContent = demo ? 'Грозный · демоданные' : 'Грозный · Чеченэнерго';
+el('context').textContent = demo ? 'Грозный · демоданные' : 'Чечня · Чеченэнерго';
 const calendar = installCalendar({
   range: () => ({first: today, last: lastDay}),
   selected: () => date,

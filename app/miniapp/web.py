@@ -62,6 +62,8 @@ def create_app(
             return _json({"error": "source_unavailable"}, status=503)
         next_sync = schedule.get_next_fire_time(None, check.checked_at + timedelta(seconds=1))
         snapshot = check.map_snapshot
+        if snapshot.get("scope") != "all-territories":
+            return _json({"error": "source_unavailable"}, status=503)
         selected = day.isoformat()
         rows = snapshot["days"].get(selected, [])
         complete = rows is not None and selected not in snapshot.get("incompleteDays", [])
