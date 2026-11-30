@@ -1,5 +1,6 @@
 import basemap from './geo/basemap.json' with {type: 'json'};
 import republic from './geo/chechnya.json' with {type: 'json'};
+import towns from './geo/towns.json' with {type: 'json'};
 
 const baseLayer = {source: 'grozny', 'source-layer': 'basemap'};
 const themed = (light, dark) => ['case', ['==', ['global-state', 'theme'], 'dark'], dark, light];
@@ -8,6 +9,10 @@ const isKind = kind => ['==', ['get', 'kind'], kind];
 const land = themed('#eeeae0', '#222a2e');
 const ink = themed('#464641', '#d4d9d9');
 const waterInk = themed('#496f7b', '#99c7d6');
+const regionalName = ['coalesce', ['get', 'name:ru'], ['get', 'name']];
+const townNames = ['literal', towns.features.map(feature => feature.properties.name)];
+const isCapital = ['==', ['get', 'name'], 'Грозный'];
+const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], 8]];
 
 function area(kind, color) {
   return {
@@ -26,7 +31,9 @@ function line(kind, color, width) {
 
 function label(kind, size, color, {minzoom = 0, maxzoom = 24, layout = {}} = {}) {
   return {
-    ...baseLayer, id: kind + '-text', type: 'symbol', filter: isKind(kind), minzoom, maxzoom,
+    ...baseLayer, id: kind + '-text', type: 'symbol', minzoom, maxzoom,
+    filter: ['place', 'other-place'].includes(kind)
+      ? ['all', isKind(kind), ['!', ['in', ['get', 'label'], townNames]]] : isKind(kind),
     layout: {
       'text-field': ['get', 'label'],
       'text-font': ['Arial', 'sans-serif'],
@@ -51,6 +58,7 @@ export function createMapStyle(theme, baseUrl) {
         minzoom: basemap.regionMinZoom, maxzoom: basemap.regionTileZoom, attribution: basemap.attribution
       },
       republic: {type: 'geojson', data: republic},
+      towns: {type: 'geojson', data: towns},
       'city-coverage': {type: 'geojson', data: {
         type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
       }},
@@ -88,9 +96,10 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'region-towns', type: 'symbol', source: 'region', 'source-layer': 'place',
-        filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+        filter: ['all', ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+          ['!', ['in', regionalName, townNames]]],
         layout: {'symbol-sort-key': ['coalesce', ['get', 'rank'], 20],
-          'text-field': ['coalesce', ['get', 'name:ru'], ['get', 'name']], 'text-font': ['Arial', 'sans-serif'],
+          'text-field': regionalName, 'text-font': ['Arial', 'sans-serif'],
           'text-size': 12, 'text-padding': 4},
         paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.5}
       },
@@ -134,12 +143,22 @@ export function createMapStyle(theme, baseUrl) {
       label('river-label', scale(11, 12, 14), waterInk),
       label('place', scale(11.5, 13.5, 15), ink),
       {
-        ...baseLayer, id: 'city-center', type: 'circle', filter: isKind('city'),
+        id: 'town-centres', type: 'circle', source: 'towns', filter: visibleTowns,
         paint: {'circle-radius': 2.3, 'circle-color': ink, 'circle-stroke-color': land, 'circle-stroke-width': 1.2}
       },
-      label('city', scale(17.5, 20, 23), themed('#303231', '#f4f6f6'), {
-        layout: {'text-font': ['Arial Bold', 'Arial', 'sans-serif'], 'text-anchor': 'left', 'text-offset': [0.35, 0]}
-      })
+      {
+        id: 'town-names', type: 'symbol', source: 'towns',
+        filter: visibleTowns,
+        layout: {
+          'text-field': ['get', 'name'], 'text-font': ['Arial', 'sans-serif'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6, ['case', isCapital, 14, 11],
+            10, ['case', isCapital, 18, 13], 14, ['case', isCapital, 23, 15]],
+          'symbol-sort-key': ['get', 'priority'],
+          'text-variable-anchor': ['bottom', 'top', 'left', 'right', 'top-left', 'bottom-right', 'top-right', 'bottom-left'],
+          'text-radial-offset': 0.5, 'text-padding': 2, 'text-max-width': 14
+        },
+        paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.6}
+      }
     ]
   };
 }

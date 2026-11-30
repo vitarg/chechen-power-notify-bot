@@ -3,6 +3,20 @@ import {stat} from 'node:fs/promises';
 import test from 'node:test';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
+import {createMapStyle} from '../src/map-style.js';
+
+test('Chechen cities have named point labels throughout the regional and city views', () => {
+  const style = createMapStyle('light', '/miniapp/');
+  const layer = style.layers.find(item => item.id === 'town-names');
+  assert.equal(layer.type, 'symbol');
+  assert.ok((layer.minzoom ?? 0) <= basemap.regionMinZoom && (layer.maxzoom ?? 24) > basemap.tileZoom);
+  const points = style.sources[layer.source].data.features;
+  const names = new Set(points.map(item => item.properties.name));
+  assert.equal(names.size, points.length);
+  for (const name of ['Грозный', 'Аргун', 'Шали', 'Гудермес', 'Урус-Мартан']) {
+    assert.ok(points.some(p => p.properties.name === name && p.geometry.type === 'Point'), name);
+  }
+});
 
 async function checkTileCoverage(zoom, bounds) {
   const count = 2 ** zoom;
