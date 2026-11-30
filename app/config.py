@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, field_validator
+from pydantic import Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,19 @@ class Settings(BaseSettings):
     lookahead_days: int = Field(default=30, alias="LOOKAHEAD_DAYS")
     error_alert_threshold: int = Field(default=3, alias="ERROR_ALERT_THRESHOLD")
     legacy_address_matching_enabled: bool = Field(default=False, alias="LEGACY_ADDRESS_MATCHING_ENABLED")
+    miniapp_url: str | None = Field(default=None, alias="MINIAPP_URL")
+    miniapp_host: str = Field(default="127.0.0.1", alias="MINIAPP_HOST")
+    miniapp_port: int = Field(default=8080, ge=1, le=65535, alias="MINIAPP_PORT")
+
+    @field_validator("miniapp_url", mode="before")
+    @classmethod
+    def parse_miniapp_url(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        url = HttpUrl(value)
+        if url.scheme != "https" or url.username or url.password:
+            raise ValueError("MINIAPP_URL must be a public HTTPS URL without credentials")
+        return str(url)
 
     @field_validator("admin_ids", mode="before")
     @classmethod

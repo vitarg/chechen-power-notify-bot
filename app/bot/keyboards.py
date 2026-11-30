@@ -2,9 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from app.subscriptions.catalog import ZoneCatalogEntry
+
+
+def miniapp_keyboard(url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="Открыть карту отключений", web_app=WebAppInfo(url=url))]]
+    )
 
 
 def address_confirm_keyboard() -> InlineKeyboardMarkup:

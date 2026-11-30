@@ -12,6 +12,7 @@ from app.config import Settings
 from app.db import repositories as repo
 from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
 from app.domain import NotificationType, ParsedOutageSegment
+from app.miniapp.snapshot import build_map_snapshot
 from app.services.messages import format_segment_message
 from app.sources.chechenenergo import ChechenenergoClient
 
@@ -46,6 +47,7 @@ class SyncService:
         end_date = today + timedelta(days=self.settings.lookahead_days)
         try:
             events = await self.source.fetch_events(start_date, end_date)
+            checked_at = datetime.now(self.settings.tz)
         except Exception as exc:
             logger.exception("Source sync failed")
             async with self.session_factory() as session:
@@ -76,7 +78,9 @@ class SyncService:
                 notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
                 for segment in changed_segments:
                     sent += await self._send_segment_notifications(session, segment, notification_type)
-            await repo.record_source_success(session)
+            await repo.record_source_success(
+                session, checked_at=checked_at, map_snapshot=build_map_snapshot(events, start_date, end_date)
+            )
             await session.commit()
 
         return SyncResult(

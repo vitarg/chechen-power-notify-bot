@@ -9,3 +9,7 @@ backups/
 *.sql.gz
 .DS_Store
 .idea/
+/miniapp/node_modules/
+/miniapp/dist/
+/miniapp/dist.next/
+/miniapp/dist.previous/

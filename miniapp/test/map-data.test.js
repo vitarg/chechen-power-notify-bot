@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {stat} from 'node:fs/promises';
+import test from 'node:test';
+import basemap from '../src/geo/basemap.json' with {type: 'json'};
+import districts from '../src/geo/districts.json' with {type: 'json'};
+
+test('the offline map includes every tile inside its declared bounds', async () => {
+  const count = 2 ** basemap.tileZoom;
+  const column = lon => Math.floor((lon + 180) / 360 * count);
+  const row = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * count);
+  const [west, south, east, north] = basemap.bounds;
+  for (let x = column(west); x <= column(east); x++) {
+    for (let y = row(north); y <= row(south); y++) {
+      const path = basemap.tilePath.replace('{z}', basemap.tileZoom).replace('{x}', x).replace('{y}', y);
+      assert.ok((await stat(new URL('../public/' + path, import.meta.url))).size > 0, path);
+    }
+  }
+});
+
+test('all selectable districts have a matching map ID, geographic bounds and closed rings', () => {
+  const ids = new Set();
+  for (const {id, properties, bbox, geometry} of districts.features) {
+    assert.equal(id, properties.id);
+    assert.ok(!ids.has(id), id);
+    ids.add(id);
+    assert.match(properties.source, /^https:\/\/www\.openstreetmap\.org\/relation\/\d+$/);
+    const [west, south, east, north] = bbox;
+    assert.ok(west < east && south < north, id);
+    const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+    for (const rings of polygons) {
+      for (const ring of rings) {
+        assert.ok(ring.length >= 4, id);
+        assert.deepEqual(ring[0], ring.at(-1), id);
+        for (const [lon, lat] of ring) assert.ok(lon >= west && lon <= east && lat >= south && lat <= north, id);
+      }
+    }
+  }
+  assert.deepEqual(ids, new Set(['akhmatovsky', 'baysangurovsky', 'putinsky', 'visaitovsky', 'sheikh-mansurovsky']));
+});

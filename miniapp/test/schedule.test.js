@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {addDays, calendarPage, formatCheckTime, todayInGrozny} from '../src/dates.js';
+import {loadSchedule} from '../src/schedule.js';
+
+test('the selected date rolls over at midnight in Grozny', () => {
+  assert.equal(todayInGrozny(new Date('2026-11-30T20:59:59Z')), '2026-11-30');
+  assert.equal(todayInGrozny(new Date('2026-11-30T21:00:00Z')), '2026-12-01');
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.match(formatCheckTime('2026-11-30T21:05:00Z'), /1 декабря.*00:05 мск/);
+});
+
+test('the date picker starts on Monday and supports leap years and year boundaries', () => {
+  const december = calendarPage('2026-11', 1);
+  assert.equal(december.leading, 1);
+  assert.equal(calendarPage(december.month, 1).month, '2027-01');
+  assert.equal(calendarPage('2028-02').days, 29);
+});
+
+test('the explicit demo only shows the example district for today', async () => {
+  const options = {today: '2026-11-30', demo: true};
+  const first = await loadSchedule('2026-11-30', options);
+  assert.equal(first.outages[0].zoneId, 'sheikh-mansurovsky');
+  assert.deepEqual((await loadSchedule('2026-12-01', options)).outages, []);
+});
+
+test('a failed live response never becomes an empty schedule or a demo outage', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url.href, 'https://example.org/miniapp/api/outages?date=2026-11-30');
+    return new Response(null, {status: 503});
+  });
+  const original = globalThis.document;
+  globalThis.document = {baseURI: 'https://example.org/miniapp/'};
+  try {
+    await assert.rejects(loadSchedule('2026-11-30', {demo: false}), /503/);
+  } finally {
+    if (original) globalThis.document = original;
+    else delete globalThis.document;
+  }
+});

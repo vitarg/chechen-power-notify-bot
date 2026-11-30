@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#fffdf8">
+    <link rel="icon" type="image/svg+xml" href="./src/assets/brand-mark.svg">
+    <title>Карта отключений · Грозный</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="heading">
+          <div>
+            <h1>Карта отключений</h1>
+            <p id="context">Грозный</p>
+          </div>
+          <button id="calendar-open" class="soft-button date-button" type="button" aria-haspopup="dialog" aria-controls="calendar">
+            <span id="short-date">Дата</span><span class="icon calendar-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+        <nav class="day-switch" aria-label="День отключения">
+          <button id="today" type="button" aria-pressed="true">Сегодня</button>
+          <button id="tomorrow" type="button" aria-pressed="false">Завтра</button>
+        </nav>
+      </header>
+
+      <main class="map-area" aria-label="Отключения в Грозном">
+        <div id="map" aria-label="Карта Грозного"></div>
+        <div id="map-message" class="map-message" role="status" hidden></div>
+        <div class="map-hud">
+          <div class="zoom" aria-label="Масштаб карты" role="group">
+            <button id="zoom-in" aria-label="Приблизить карту" type="button" disabled><span class="icon plus-icon"></span></button>
+            <button id="zoom-out" aria-label="Отдалить карту" type="button" disabled><span class="icon minus-icon"></span></button>
+          </div>
+          <section class="card" id="card" aria-label="Объявления" aria-busy="true">
+            <div id="message" class="message-card">
+              <h2 id="message-title">Загружаем объявления…</h2>
+              <p id="message-detail" hidden></p>
+              <button id="retry" class="soft-button" type="button" hidden>Повторить</button>
+              <a id="calendar-source" class="source" href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer" hidden>Календарь Чеченэнерго</a>
+            </div>
+            <div id="notice" hidden>
+              <h2 id="notice-title"></h2>
+              <div class="time-row">
+                <span class="interval" id="interval"></span>
+                <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
+              </div>
+              <div class="notice-meta">
+                <span class="event-kind">Плановое отключение света</span>
+                <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Объявление</a>
+              </div>
+              <p id="partial-schedule" class="partial-schedule" hidden>
+                Расписание за этот день неполное.
+                <a href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer">Календарь Чеченэнерго</a>
+              </p>
+            </div>
+            <div id="pager" class="pager" hidden>
+              <button id="previous-notice" class="soft-button icon-button" type="button" aria-label="Предыдущее объявление"><span class="icon previous-icon"></span></button>
+              <span id="notice-count"></span>
+              <button id="next-notice" class="soft-button icon-button" type="button" aria-label="Следующее объявление"><span class="icon next-icon"></span></button>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <footer class="credits" aria-label="Источники карты">
+        <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
+        <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+      </footer>
+    </div>
+
+    <dialog id="calendar" aria-labelledby="calendar-title">
+      <div class="dialog-heading">
+        <h2 id="calendar-title">Выбрать дату</h2>
+        <button id="calendar-close" class="icon-button" type="button" aria-label="Закрыть календарь"><span class="icon close-icon"></span></button>
+      </div>
+      <div class="month-heading">
+        <h3 id="month-title" aria-live="polite"></h3>
+        <div class="month-actions">
+          <button id="previous-month" class="icon-button soft-button" type="button" aria-label="Предыдущий месяц"><span class="icon previous-icon"></span></button>
+          <button id="next-month" class="icon-button soft-button" type="button" aria-label="Следующий месяц"><span class="icon next-icon"></span></button>
+        </div>
+      </div>
+      <div class="weekdays" aria-hidden="true">
+        <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+      </div>
+      <div class="month-grid" id="month-grid"></div>
+    </dialog>
+    <p id="announcement" class="sr-only" role="status"></p>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

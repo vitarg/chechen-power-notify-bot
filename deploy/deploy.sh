@@ -6,6 +6,7 @@ readonly APP_USER="chechen-power"
 readonly BRANCH="main"
 readonly SERVICE="chechen-power-notify.service"
 readonly LOCK_FILE="/run/lock/chechen-power-notify-deploy.lock"
+readonly DEPLOY_STATE_KEY="deploy.last-success"
 
 exec 9>"${LOCK_FILE}"
 if ! flock -n 9; then
@@ -36,12 +37,6 @@ previous_revision="$(run_as_app git rev-parse HEAD)"
 target_revision="$(run_as_app git rev-parse "${requested_revision}^{commit}")"
 branch_revision="$(run_as_app git rev-parse "origin/${BRANCH}")"
 
-if [[ "${previous_revision}" == "${target_revision}" ]]; then
-    echo "Production is already at ${target_revision}."
-    systemctl is-active --quiet "${SERVICE}"
-    exit 0
-fi
-
 if ! run_as_app git merge-base --is-ancestor "${target_revision}" "${branch_revision}"; then
     echo "Deployment aborted: ${target_revision} is not on origin/${BRANCH}." >&2
     exit 1
@@ -52,22 +47,45 @@ if ! run_as_app git merge-base --is-ancestor "${previous_revision}" "${target_re
     exit 1
 fi
 
-dependencies_changed=0
-if run_as_app git diff --name-only "${previous_revision}..${target_revision}" | grep -qx "pyproject.toml"; then
-    dependencies_changed=1
+miniapp_mode="$(run_as_app .venv/bin/python -c '
+from dotenv import dotenv_values
+url = dotenv_values(".env", interpolate=False).get("MINIAPP_URL")
+print("enabled" if url and url.strip() else "disabled")
+')"
+last_deployment="$(run_as_app git config --local --get "${DEPLOY_STATE_KEY}" || true)"
+deployment="${target_revision} ${miniapp_mode}"
+if [[ "${previous_revision}" == "${target_revision}" && "${last_deployment}" == "${deployment}" ]] &&
+   [[ "${miniapp_mode}" == "disabled" || -s miniapp/dist/index.html ]] &&
+   systemctl is-active --quiet "${SERVICE}"; then
+    echo "Production is already at ${target_revision}."
+    exit 0
 fi
 
 run_as_app git merge --ff-only "${target_revision}"
 
-if [[ "${dependencies_changed}" -eq 1 ]]; then
+last_revision="${last_deployment%% *}"
+if [[ -z "${last_revision}" ]] || ! run_as_app git diff --quiet "${last_revision}" "${target_revision}" -- pyproject.toml; then
     run_as_app .venv/bin/pip install --disable-pip-version-check -e .
 fi
 
 run_as_app .venv/bin/python -m compileall -q app
+if [[ "${miniapp_mode}" == "enabled" ]]; then
+    run_as_app npm --prefix miniapp ci --include=dev --no-audit --no-fund
+    run_as_app npm --prefix miniapp run build -- --outDir dist.next
+fi
 run_as_app .venv/bin/alembic upgrade head
+
+if [[ "${miniapp_mode}" == "enabled" ]]; then
+    run_as_app rm -rf -- miniapp/dist.previous
+    if [[ -d miniapp/dist ]]; then
+        run_as_app mv -T -- miniapp/dist miniapp/dist.previous
+    fi
+    run_as_app mv -T -- miniapp/dist.next miniapp/dist
+fi
 
 systemctl restart "${SERVICE}"
 sleep 10
 systemctl is-active --quiet "${SERVICE}"
+run_as_app git config --local "${DEPLOY_STATE_KEY}" "${deployment}"
 
 echo "Deployed ${target_revision}; ${SERVICE} is active."

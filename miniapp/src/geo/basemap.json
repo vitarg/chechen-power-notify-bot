@@ -1,0 +1,17 @@
+{
+  "tilePath": "geo/grozny-20261122/{z}/{x}/{y}.pbf",
+  "tileZoom": 9,
+  "bounds": [44.4, 42.65, 46.9, 44],
+  "detailBounds": [45.425, 43.07386, 45.89, 43.515],
+  "attribution": "OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors",
+  "license": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "sources": {
+    "openStreetMap": "https://www.openstreetmap.org/copyright",
+    "openFreeMap": "https://openfreemap.org/",
+    "openMapTiles": "https://openmaptiles.org/",
+    "tileSnapshot": "https://tiles.openfreemap.org/planet/20261122_124456_pt/{z}/{x}/{y}.pbf",
+    "detailSourceZoom": 12,
+    "regionalSourceZoom": 9,
+    "reservoirLabel": "https://www.openstreetmap.org/relation/11655166"
+  }
+}

@@ -169,6 +169,7 @@ class SourceCheck(TimestampMixin, Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
     consecutive_errors: Mapped[int] = mapped_column(default=0, server_default="0")
+    map_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class Broadcast(TimestampMixin, Base):

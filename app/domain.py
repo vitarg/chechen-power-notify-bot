@@ -56,6 +56,7 @@ class ParsedEvent:
     raw_text: str
     content_hash: str
     segments: list[ParsedOutageSegment] = field(default_factory=list)
+    last_event_date: date | None = None
 
 
 @dataclass(frozen=True)

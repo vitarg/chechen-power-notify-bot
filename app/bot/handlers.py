@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from aiogram import Dispatcher, F, Router
+from aiogram.enums import ChatType
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
@@ -9,6 +10,7 @@ from app.bot.keyboards import (
     address_confirm_keyboard,
     addresses_keyboard,
     broadcast_confirm_keyboard,
+    miniapp_keyboard,
     zone_catalog_keyboard,
     zone_subscriptions_keyboard,
 )
@@ -46,11 +48,20 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
         )
         await session.commit()
     await state.set_state(AddAddress.waiting_for_title)
-    await message.answer(
-        "Привет. Я буду присылать уведомления о плановых отключениях.\n\n"
-        "Как назвать первый адрес? Например: Дом, Работа, Родители.\n\n"
-        "Адрес сохранится как личная подпись. Уведомления настраиваются отдельным выбором зон."
-    )
+    map_url = container.settings.miniapp_url
+    if map_url and message.chat.type == ChatType.PRIVATE:
+        await message.answer(
+            "На карте можно посмотреть, где и когда планируют отключить свет в Грозном.\n\n"
+            "Чтобы получать уведомления, напишите, как назвать первый адрес. Например, Дом или Работа. "
+            "Затем можно будет выбрать зоны для подписки.",
+            reply_markup=miniapp_keyboard(map_url),
+        )
+    else:
+        await message.answer(
+            "Привет. Я буду присылать уведомления о плановых отключениях.\n\n"
+            "Как назвать первый адрес? Например: Дом, Работа, Родители.\n\n"
+            "Адрес сохранится как личная подпись. Уведомления настраиваются отдельным выбором зон."
+        )
 
 
 @user_router.message(Command("add_address"))

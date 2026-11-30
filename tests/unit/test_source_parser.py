@@ -1,6 +1,9 @@
 from datetime import date
 
-from app.sources.chechenenergo import html_to_text, parse_segments
+import httpx
+import pytest
+
+from app.sources.chechenenergo import ChechenenergoClient, html_to_text, parse_segments
 
 
 def test_parse_multiple_paragraph_segments() -> None:
@@ -83,3 +86,37 @@ def test_split_multiple_times_in_one_paragraph() -> None:
     assert len(segments) == 2
     assert segments[0].locality == "грозный"
     assert segments[1].locality == "гудермес"
+
+
+def _calendar_event(event_id: int) -> dict:
+    return {"id": event_id, "start_date": "2026-11-30", "description": "с 09:00 до 12:00 г. Грозный: ул. Мира"}
+
+
+async def _fetch_pages(pages: list[dict]):
+    def respond(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        return httpx.Response(200, json=pages[page - 1])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client = ChechenenergoClient("https://calendar.example/events", client=http)
+        return await client.fetch_events(date(2026, 11, 30), date(2026, 12, 30))
+
+
+async def test_consistent_calendar_pages_and_explicit_empty_calendar_are_complete():
+    pages = [{"events": [_calendar_event(i)], "total_pages": 2, "total": 2} for i in (1, 2)]
+    assert [event.external_id for event in await _fetch_pages(pages)] == ["1", "2"]
+    assert await _fetch_pages([{"events": [], "total": 0, "total_pages": 0}]) == []
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [{"message": "temporary failure"}],
+        [{"events": [], "total_pages": 1, "total": 2}],
+        [{"events": [], "total_pages": 2, "total": 2}],
+        [{"events": [_calendar_event(1)], "total_pages": 2, "total": 2}] * 2,
+    ],
+)
+async def test_incomplete_calendar_response_does_not_publish_a_successful_snapshot(pages):
+    with pytest.raises(ValueError):
+        await _fetch_pages(pages)

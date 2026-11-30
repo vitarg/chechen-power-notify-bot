@@ -1,0 +1,332 @@
+from datetime import date, datetime, timedelta
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from aiogram.enums import ChatType
+from aiogram.types import MenuButtonCommands, MenuButtonWebApp, WebAppInfo
+from aiohttp.test_utils import TestClient, TestServer
+from pydantic import ValidationError
+
+from app.bot.commands import ADMIN_COMMANDS, MAP_MENU_TEXT, USER_COMMANDS, setup_bot_commands
+from app.bot.handlers import start
+from app.bot.states import AddAddress
+from app.config import Settings
+from app.db.models import SourceCheck
+from app.miniapp import web
+from app.miniapp.snapshot import build_map_snapshot
+from app.sources.chechenenergo import parse_event_payload
+
+DAY = date(2026, 11, 30)
+NOW = datetime(2026, 11, 30, 0, 10, tzinfo=web.MOSCOW)
+URL = "https://power.example.org/miniapp/"
+SOURCE = "https://chechenenergo.ru/event/outages/"
+
+
+def event(description, *, event_id=1, title="Плановые отключения", url=SOURCE):
+    return parse_event_payload(
+        {"id": event_id, "start_date": str(DAY), "title": title, "url": url, "description": description}
+    )
+
+
+def test_snapshot_preserves_qualified_areas_and_updated_intervals():
+    full = "Весь Шейх-Мансуровский район г. Грозного"
+    partial = "Часть г.Грозного: ул. Мира (частично)"
+    release = event(f"<p>с 14:00 до 16:00 — {full}</p><p>с 08:30 до 10:15 — {partial}</p>")
+    old = build_map_snapshot([release], DAY, DAY)["days"][str(DAY)]
+    assert [(r["title"], r["zoneId"], r["startsAt"], r["endsAt"]) for r in old] == [
+        (partial, None, "08:30", "10:15"),
+        (full, "sheikh-mansurovsky", "14:00", "16:00"),
+    ]
+    assert all(row["sourceUrl"] == SOURCE for row in old)
+    revised = build_map_snapshot([event(f"с 08:30 до 10:15 — {partial}")], DAY, DAY)["days"][str(DAY)]
+    assert revised == old[:1]
+    assert build_map_snapshot([], DAY, DAY)["days"] == {}
+
+
+@pytest.mark.parametrize(
+    "zone",
+    [
+        "Шейх-Мансуровский район",
+        "Часть Шейх-Мансуровского района",
+        "Шейх–Мансуровский район: ул. Шатойская",
+        "Весь Шейх-Мансуровский район, кроме ул. Мира",
+        "Ахматовский район: ул. Шатойская",
+        "Часть Путинского района",
+        "В Путинском районе: ул. Мира",
+    ],
+)
+def test_text_only_grozny_notices_keep_the_source_scope(zone):
+    result = build_map_snapshot([event(f"с 08:00 до 09:00 — {zone}")], DAY, DAY)["days"][str(DAY)]
+    assert len(result) == 1
+    assert result[0]["title"] == zone
+    assert result[0]["zoneId"] is None
+
+
+@pytest.mark.parametrize(
+    "stem,zone_id",
+    [
+        ("Ахматовск", "akhmatovsky"),
+        ("Байсангуровск", "baysangurovsky"),
+        ("Висаитовск", "visaitovsky"),
+        ("Путинск", "putinsky"),
+        ("Шейх-Мансуровск", "sheikh-mansurovsky"),
+    ],
+)
+def test_all_city_polygons_require_explicitly_complete_coverage(stem, zone_id):
+    district = f"{stem}ий район"
+    notices = [
+        (f"Весь {district}", zone_id),
+        (f"{district} г. Грозного (целиком)", zone_id),
+        (f"На всей территории {stem}ого района", zone_id),
+        (district, None),
+        (f"Часть {stem}ого района", None),
+        (f"{district}: ул. Мира", None),
+        (f"{district} полностью, кроме ул. Мира", None),
+    ]
+    release = event("".join(f"<p>с {hour:02}:00 до 18:00 — {title}</p>" for hour, (title, _) in enumerate(notices, 8)))
+    snapshot = build_map_snapshot([release], DAY, DAY)
+    assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == notices
+    assert snapshot["incompleteDays"] == []
+
+
+def test_qualifier_on_separate_line_is_retained_without_coloring_the_district():
+    source = event("<p>с 08:00 до 09:00 — весь Шейх-Мансуровский район</p><p>кроме ул. Мира</p>")
+    row = build_map_snapshot([source], DAY, DAY)["days"][str(DAY)][0]
+    assert row["zoneId"] is None
+    assert "кроме ул. Мира" in row["title"]
+
+
+def test_other_areas_and_street_named_after_ivan_do_not_count_as_the_city():
+    other = event(
+        "<p>с 08:00 до 09:00 — Грозненский район: с. Побединское</p>"
+        "<p>с 10:00 до 12:00 — г. Гудермес, улица Ивана Грозного</p>"
+    )
+    snapshot = build_map_snapshot([other], DAY, DAY)
+    assert snapshot["days"] == {} and snapshot["incompleteDays"] == []
+
+
+def test_shelkovskoy_and_shared_plural_district_heading_confirm_other_areas():
+    outside = (
+        "<p>с 08:00 до 10:00 Шелковской район: ст. Червлённая, частично г. Шелковская</p>"
+        "<p>с 10:00 до 13:00 Ножай-Юртовский и Веденский районы: с. Зандак</p>"
+        "<p>с 11:00 до 15:00 Наурский район: ст. Наурская</p>"
+    )
+    snapshot = build_map_snapshot([event(outside)], DAY, DAY)
+    assert snapshot["days"] == {} and snapshot["incompleteDays"] == []
+    urban = "Часть г. Грозного: ул. Мира"
+    snapshot = build_map_snapshot([event(outside + f"<p>с 12:00 до 14:00 {urban}</p>")], DAY, DAY)
+    assert [row["title"] for row in snapshot["days"][str(DAY)]] == [urban]
+    assert snapshot["incompleteDays"] == []
+
+
+@pytest.mark.parametrize(
+    "zone,title",
+    [
+        ("Ножай-Юртовский и Веденский районы, Грозный: с. Зандак", None),
+        ("Веденский район и г. Грозный: с. Дышне-Ведено, ул. Мира", None),
+        ("г. Грозный, Шали и Аргун: ул. Мира", None),
+        ("Наурский район: ст. Наурская; г. Грозный", None),
+        ("Шелковской район: ст. Червлённая; улицы Грозного: Мира, Сунженская", "улицы Грозного: Мира, Сунженская"),
+        ("Наурский район: ст. Наурская, г. Грозный: ул. Мира", "г. Грозный: ул. Мира"),
+    ],
+)
+def test_mixed_source_groups_require_a_separate_grozny_scope(zone, title):
+    snapshot = build_map_snapshot([event(f"с 08:00 до 11:00 {zone}")], DAY, DAY)
+    if title:
+        assert [(r["title"], r["zoneId"]) for r in snapshot["days"][str(DAY)]] == [(title, None)]
+        assert snapshot["incompleteDays"] == []
+    else:
+        assert snapshot["days"] == {} and snapshot["incompleteDays"] == [str(DAY)]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "Отключения в г. Грозном, время уточняется",
+        "с 09:00 до 12:00 — ул. Мира",
+        "<p>с 09:00 до 12:00 — г. Гудермес</p><p>Часть г. Грозного — 13:00–15:00</p>",
+    ],
+)
+def test_empty_or_incomplete_notice_is_not_a_confirmed_empty_day(body):
+    snapshot = build_map_snapshot([event(body)], DAY, DAY)
+    assert snapshot["days"] == {}
+    assert snapshot["incompleteDays"] == [str(DAY)]
+
+
+def test_external_link_from_event_is_only_published_for_the_source():
+    source = event("с 08:00 до 09:00 — г. Грозный: ул. Мира", url="https://example.org/link")
+    row = build_map_snapshot([source], DAY, DAY)["days"][str(DAY)][0]
+    assert row["sourceUrl"] is None
+
+
+def test_multiday_calendar_entry_does_not_assign_a_time_to_unverified_dates():
+    entry = {
+        "id": 1, "start_date": str(DAY), "end_date": "2026-12-03 00:00:00",
+        "description": "с 10:00 до 12:00 Весь Шейх-Мансуровский район",
+    }
+    end = date(2026, 12, 4)
+    ranged = build_map_snapshot([parse_event_payload(entry)], DAY, end)
+    assert ranged["incompleteDays"] == ["2026-11-30", "2026-12-01", "2026-12-02"]
+    assert ranged["days"] == {}
+    entry["end_date"] = "2026-12-01 00:00:00"
+    single = build_map_snapshot([parse_event_payload(entry)], DAY, end)
+    assert single["incompleteDays"] == []
+    assert single["days"][str(DAY)][0]["zoneId"] == "sheikh-mansurovsky"
+
+
+@pytest.fixture
+def session():
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    return session
+
+
+@pytest.fixture
+async def client(monkeypatch, session, tmp_path):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(web, "datetime", Clock)
+    async with TestClient(TestServer(web.create_app(lambda: session, dist=tmp_path))) as client:
+        yield client
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["", "date=", "date=20261130", "date=2026-02-31", "date=a&date=b", "date=2026-11-29", "date=2026-12-31"],
+)
+async def test_invalid_dates_are_rejected_before_reading_the_database(client, session, query):
+    response = await client.get(f"/miniapp/api/outages?{query}")
+    assert response.status == 400
+    assert await response.json() == {"error": "invalid_date"}
+    session.scalar.assert_not_awaited()
+
+
+async def test_checked_weekend_snapshot_and_inclusive_moscow_horizon(client, session):
+    friday = datetime(2026, 11, 27, 18, 0, tzinfo=web.MOSCOW)
+    short_end = DAY + timedelta(days=2)
+    snapshot = build_map_snapshot([event("с 09.00 до 12.15 г. Грозный: ул. Мира")], DAY, short_end)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=friday, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {
+        "date": str(DAY),
+        "outages": snapshot["days"][str(DAY)],
+        "updatedAt": friday.isoformat(),
+        "availableThrough": str(short_end),
+        "complete": True,
+    }
+    confirmed = await client.get(f"/miniapp/api/outages?date={short_end}")
+    assert (await confirmed.json())["outages"] == []
+    assert (await client.get("/miniapp/api/outages?date=2026-12-03")).status == 503
+    snapshot["through"] = "2027-01-01"
+    last = await client.get("/miniapp/api/outages?date=2026-12-30")
+    assert (await last.json())["availableThrough"] == "2026-12-30"
+
+
+async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_location(client, session):
+    mixed = event("<p>с 08:00 до 10:00 Часть г. Грозного: ул. Мира</p><p>с 14:00 до 16:00 ул. Кирова</p>")
+    snapshot = build_map_snapshot([mixed, event("", event_id=2)], DAY, DAY)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 200
+    data = await response.json()
+    assert data["complete"] is False
+    assert [(r["title"], r["zoneId"]) for r in data["outages"]] == [("Часть г. Грозного: ул. Мира", None)]
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        None,
+        SourceCheck(status="success", checked_at=NOW, map_snapshot=None),
+        SourceCheck(status="error", checked_at=NOW, last_success_at=NOW),
+        SourceCheck(
+            status="success", checked_at=NOW - timedelta(days=5), map_snapshot=build_map_snapshot([], DAY, DAY)
+        ),
+        SourceCheck(status="success", checked_at=NOW, map_snapshot=build_map_snapshot([event("")], DAY, DAY)),
+    ],
+)
+async def test_unavailable_source_returns_an_error(client, session, check):
+    session.scalar.return_value = check
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 503
+    assert await response.json() == {"error": "source_unavailable"}
+
+
+async def test_database_failure_is_not_a_successful_empty_day(client, session):
+    session.scalar.side_effect = OSError("internal connection reason")
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 503
+    assert await response.json() == {"error": "source_unavailable"}
+
+
+async def test_built_index_and_assets_are_served_at_the_miniapp_prefix(client, tmp_path):
+    (tmp_path / "index.html").write_text("<title>Карта</title>", encoding="utf-8")
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "app.js").write_text("export const ready = true", encoding="utf-8")
+    index = await client.get("/miniapp?demo=1")
+    assert str(index.url).endswith("/miniapp/?demo=1")
+    assert await index.text() == "<title>Карта</title>"
+    assert index.headers["Cache-Control"] == "no-cache"
+    asset = await client.get("/miniapp/assets/app.js")
+    assert asset.status == 200 and "javascript" in asset.content_type
+    for path in ["/", "/miniapp/assets/", "/miniapp/absent", "/miniapp/api/typo", "/miniapp/.env"]:
+        assert (await client.get(path)).status == 404
+
+
+@pytest.mark.parametrize("url", [None, "", URL, "http://power.example.org/", "https://user:secret@example.org/"])
+def test_launch_url_configuration(url):
+    values = {"BOT_TOKEN": "test", "DATABASE_URL": "local", "ADMIN_IDS": [], "MINIAPP_URL": url}
+    if url in {None, "", URL}:
+        assert Settings(_env_file=None, **values).miniapp_url == (url or None)
+    else:
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, **values)
+
+
+async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_button():
+    bot = AsyncMock()
+    await setup_bot_commands(bot, [123], URL)
+    default, admin = bot.set_my_commands.await_args_list
+    assert default.args[0] == USER_COMMANDS and default.kwargs["scope"].type == "default"
+    assert admin.args[0] == USER_COMMANDS + ADMIN_COMMANDS and admin.kwargs["scope"].chat_id == 123
+    installed = bot.set_chat_menu_button.await_args.kwargs["menu_button"]
+    assert installed.text == MAP_MENU_TEXT and installed.web_app.url == URL
+    bot.get_chat_menu_button.return_value = installed
+    await setup_bot_commands(bot, [], None)
+    assert isinstance(bot.set_chat_menu_button.await_args.kwargs["menu_button"], MenuButtonCommands)
+
+    bot.set_chat_menu_button.reset_mock()
+    bot.get_chat_menu_button.return_value = MenuButtonWebApp(text="Другой сервис", web_app=WebAppInfo(url=URL))
+    await setup_bot_commands(bot, [], None)
+    bot.set_chat_menu_button.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "url,chat_type,has_button",
+    [(None, ChatType.PRIVATE, False), (URL, ChatType.GROUP, False), (URL, ChatType.PRIVATE, True)],
+)
+async def test_start_preserves_address_flow_and_private_button(monkeypatch, session, url, chat_type, has_button):
+    message, state = AsyncMock(), AsyncMock()
+    message.chat.type = chat_type
+    monkeypatch.setattr("app.bot.handlers.repo.upsert_user", AsyncMock())
+    container = Mock(session_factory=lambda: session)
+    container.settings.miniapp_url = url
+    await start(message, state, container)
+    state.set_state.assert_awaited_once_with(AddAddress.waiting_for_title)
+    greeting = message.answer.await_args.args[0]
+    markup = message.answer.await_args.kwargs.get("reply_markup")
+    if has_button:
+        assert greeting.startswith("На карте можно посмотреть")
+        assert "Чтобы получать уведомления, напишите, как назвать первый адрес." in greeting
+        assert markup.inline_keyboard[0][0].web_app.url == URL
+    else:
+        assert greeting.startswith("Привет. Я буду присылать уведомления")
+        assert "Как назвать первый адрес?" in greeting
+        assert markup is None

@@ -35,6 +35,20 @@ jobs:
       - name: Test
         run: pytest -q
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: miniapp/package-lock.json
+
+      - name: Test and build the outage map
+        working-directory: miniapp
+        run: |
+          npm ci
+          npm test
+          npm run build
+
   deploy:
     needs: test
     runs-on: ubuntu-24.04

@@ -11,6 +11,10 @@ from app.services.sync import SyncService
 logger = logging.getLogger(__name__)
 
 
+def source_sync_trigger(timezone: str) -> CronTrigger:
+    return CronTrigger(day_of_week="mon-fri", hour="10-18", minute=0, timezone=timezone)
+
+
 def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=container.settings.timezone)
     sync_service = SyncService(
@@ -20,7 +24,7 @@ def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
     )
     scheduler.add_job(
         sync_service.sync,
-        CronTrigger(day_of_week="mon-fri", hour="10-18", minute=0, timezone=container.settings.timezone),
+        source_sync_trigger(container.settings.timezone),
         kwargs={"dry_run": False},
         id="source_sync",
         replace_existing=True,

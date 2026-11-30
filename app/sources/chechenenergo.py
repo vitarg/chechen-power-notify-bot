@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from html import unescape
 from typing import Any
 
@@ -59,6 +59,8 @@ class ChechenenergoClient:
     ) -> list[ParsedEvent]:
         page = 1
         events: list[ParsedEvent] = []
+        seen_ids: set[str] = set()
+        expected_counts = None
         while True:
             response = await client.get(
                 self.api_url,
@@ -71,16 +73,30 @@ class ChechenenergoClient:
             )
             response.raise_for_status()
             payload = response.json()
-            raw_events = payload.get("events") or []
+            if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
+                raise ValueError("Calendar response is missing its event list")
+            raw_events = payload["events"]
+            total = _count(payload.get("total"))
+            pages = _count(payload.get("total_pages"))
+            if expected_counts is not None and expected_counts != (total, pages):
+                raise ValueError("Calendar totals changed during pagination")
+            expected_counts = (total, pages)
+            if not raw_events and pages and (page > 1 or pages > 1):
+                raise ValueError("Calendar page is unexpectedly empty")
             for raw_event in raw_events:
+                event_id = str(raw_event["id"])
+                if not raw_event["id"] or event_id in seen_ids:
+                    raise ValueError("Calendar returned an invalid or repeated event ID")
+                seen_ids.add(event_id)
                 if not raw_event.get("description") and raw_event.get("url"):
                     raw_event["description"] = await fetch_detail_description(client, str(raw_event["url"]))
                 events.append(parse_event_payload(raw_event))
 
-            total_pages = _safe_int(payload.get("total_pages"))
-            if not raw_events or (total_pages is not None and page >= total_pages):
+            if not raw_events or (pages is not None and page >= pages):
                 break
             page += 1
+        if (total is not None and total != len(events)) or (pages == 0 and events):
+            raise ValueError("Calendar response does not contain all announced events")
         return events
 
 
@@ -105,6 +121,7 @@ def parse_event_payload(payload: dict[str, Any]) -> ParsedEvent:
         raw_text=raw_text,
         content_hash=content_hash,
         segments=segments,
+        last_event_date=_last_event_date(payload, event_date),
     )
 
 
@@ -258,6 +275,22 @@ def _parse_event_date(payload: dict[str, Any]) -> date:
     return datetime.fromisoformat(start_date).date()
 
 
+def _last_event_date(payload: dict[str, Any], start: date) -> date:
+    raw_end = str(payload.get("end_date") or "")
+    if raw_end:
+        stamp = datetime.fromisoformat(raw_end)
+        end = stamp.date()
+        at_midnight = len(raw_end) > 10 and stamp.time() == time.min
+    elif details := payload.get("end_date_details"):
+        end = date(int(details["year"]), int(details["month"]), int(details["day"]))
+        at_midnight = "hour" in details and all(
+            int(details.get(unit, 0)) == 0 for unit in ("hour", "minutes", "seconds")
+        )
+    else:
+        return start
+    return end - timedelta(days=1) if end > start and at_midnight else end
+
+
 def _parse_datetime(value: object) -> datetime | None:
     if not value:
         return None
@@ -267,8 +300,9 @@ def _parse_datetime(value: object) -> datetime | None:
         return None
 
 
-def _safe_int(value: object) -> int | None:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
+def _count(value: object) -> int | None:
+    if value is None:
         return None
+    if not str(value).isdecimal():
+        raise ValueError("Invalid calendar count")
+    return int(str(value))

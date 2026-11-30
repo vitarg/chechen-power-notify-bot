@@ -1,0 +1,253 @@
+import './style.css';
+import {installCalendar} from './calendar.js';
+import {addDays, formatCheckTime, formatDate, todayInGrozny} from './dates.js';
+import {loadSchedule} from './schedule.js';
+import {connectTelegram} from './telegram.js';
+
+const el = id => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const demo = query.get('demo') === '1';
+const themePreview = demo && ['dark', 'light'].includes(query.get('theme')) ? query.get('theme') : null;
+const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+let today = todayInGrozny();
+let date = today;
+let lastDay = addDays(today, 30);
+let request;
+let checkedAt = 0;
+let loadedDate;
+let notices = [];
+let index = 0;
+let map;
+let camera = {canZoomIn: false, canZoomOut: false, focused: false};
+let theme;
+let telegram;
+
+el('context').textContent = demo ? 'Грозный · демоданные' : 'Грозный · Чеченэнерго';
+const calendar = installCalendar({
+  range: () => ({first: today, last: lastDay}),
+  selected: () => date,
+  select: chooseDate,
+  onToggle: updateBackButton
+});
+
+function applyTheme() {
+  theme = themePreview || telegram?.colorScheme || (colorScheme.matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = theme;
+  const surface = theme === 'dark' ? '#23272c' : '#fffdf8';
+  document.querySelector('meta[name="theme-color"]').content = surface;
+  if (telegram?.isVersionAtLeast('6.9')) {
+    telegram.setHeaderColor(surface);
+    telegram.setBackgroundColor(surface);
+  }
+  map?.setTheme(theme);
+}
+
+function updateBackButton() {
+  if (!telegram?.isVersionAtLeast('6.1')) return;
+  if (calendar.open || camera.focused) telegram.BackButton.show();
+  else telegram.BackButton.hide();
+}
+
+function updateCamera(nextCamera) {
+  camera = nextCamera;
+  el('zoom-in').disabled = !camera.canZoomIn;
+  el('zoom-out').disabled = !camera.canZoomOut;
+  el('focus-zone').textContent = camera.focused ? 'Весь город' : 'К району';
+  updateBackButton();
+}
+
+function syncMap() {
+  map?.setZones({
+    activeIds: [...new Set(notices.map(item => item.zoneId).filter(Boolean))],
+    selectedId: notices[index]?.zoneId ?? null
+  });
+  el('focus-zone').hidden = !map || !notices[index]?.zoneId;
+}
+
+function setCardMessage(title, detail = '', retry = false) {
+  el('notice').hidden = true;
+  el('pager').hidden = true;
+  el('message').hidden = false;
+  el('message-title').textContent = title;
+  el('message-detail').textContent = detail;
+  el('message-detail').hidden = !detail;
+  el('retry').hidden = !retry;
+  el('calendar-source').hidden = !retry;
+  el('announcement').textContent = title;
+}
+
+function renderNotice() {
+  const item = notices[index];
+  el('message').hidden = true;
+  el('notice').hidden = false;
+  el('notice-title').textContent = item.title;
+  el('interval').textContent = item.startsAt + '–' + item.endsAt;
+  const source = el('source');
+  source.hidden = !/^https?:\/\//i.test(item.sourceUrl || '');
+  if (source.hidden) source.removeAttribute('href');
+  else source.href = item.sourceUrl;
+  el('pager').hidden = notices.length < 2;
+  el('notice-count').textContent = (index + 1) + ' из ' + notices.length;
+  el('previous-notice').disabled = index === 0;
+  el('next-notice').disabled = index === notices.length - 1;
+  el('announcement').textContent = item.title + ', ' + el('interval').textContent;
+  syncMap();
+}
+
+function setDateLabels() {
+  el('short-date').textContent = formatDate(date);
+  el('calendar-open').setAttribute('aria-label', 'Выбрать дату, сейчас ' + formatDate(date, true));
+  el('today').setAttribute('aria-pressed', String(date === today));
+  const tomorrow = addDays(today, 1);
+  el('tomorrow').setAttribute('aria-pressed', String(date === tomorrow));
+  el('tomorrow').disabled = tomorrow > lastDay;
+}
+
+async function refreshSchedule() {
+  request?.abort();
+  const current = new AbortController();
+  request = current;
+  const timeout = setTimeout(() => current.abort(), 15000);
+  const sameDate = date === loadedDate;
+  const previousId = sameDate ? notices[index]?.id : null;
+  setDateLabels();
+  el('card').setAttribute('aria-busy', 'true');
+  if (!sameDate) {
+    loadedDate = undefined;
+    notices = [];
+    index = 0;
+    syncMap();
+    setCardMessage('Загружаем объявления…');
+  }
+  try {
+    const data = await loadSchedule(date, {today, demo, signal: current.signal});
+    if (request !== current) return;
+    if (data.availableThrough) lastDay = data.availableThrough;
+    setDateLabels();
+    loadedDate = date;
+    notices = data.outages;
+    checkedAt = Date.now();
+    el('partial-schedule').hidden = data.complete !== false;
+    if (notices.length) {
+      index = Math.max(0, notices.findIndex(item => item.id === previousId));
+      renderNotice();
+    } else {
+      syncMap();
+      const checkTime = formatCheckTime(data.updatedAt);
+      let detail = 'Выберите другой день или проверьте карту позже.';
+      if (demo) detail = 'В демо есть одно объявление на сегодня.';
+      else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
+      setCardMessage('Объявлений пока нет', detail);
+    }
+  } catch {
+    if (request !== current) return;
+    loadedDate = undefined;
+    notices = [];
+    syncMap();
+    setCardMessage('Не удалось получить расписание', 'Сейчас данные за выбранный день недоступны.', true);
+  } finally {
+    clearTimeout(timeout);
+    if (request === current) el('card').setAttribute('aria-busy', 'false');
+  }
+}
+
+function chooseDate(value) {
+  if (value < today || value > lastDay || value === date) return;
+  date = value;
+  refreshSchedule();
+}
+
+function refreshAfterResume() {
+  if (document.hidden) return;
+  const newToday = todayInGrozny();
+  if (newToday !== today) {
+    if (date === addDays(today, 1)) date = addDays(newToday, 1);
+    else if (date < newToday) date = newToday;
+    today = newToday;
+    lastDay = addDays(today, 30);
+    if (calendar.open) calendar.close();
+    refreshSchedule();
+  } else if (!demo && Date.now() - checkedAt >= 300000 && el('card').getAttribute('aria-busy') === 'false') {
+    refreshSchedule();
+  }
+}
+
+function stepNotice(delta) {
+  const next = index + delta;
+  if (next < 0 || next >= notices.length) return;
+  const refocus = camera.focused;
+  index = next;
+  renderNotice();
+  if (refocus && map) {
+    if (notices[index].zoneId) map.focusZone(notices[index].zoneId);
+    else map.showCity();
+  }
+}
+
+el('today').addEventListener('click', () => chooseDate(today));
+el('tomorrow').addEventListener('click', () => chooseDate(addDays(today, 1)));
+el('retry').addEventListener('click', refreshSchedule);
+el('previous-notice').addEventListener('click', () => stepNotice(-1));
+el('next-notice').addEventListener('click', () => stepNotice(1));
+el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
+el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
+el('focus-zone').addEventListener('click', () => {
+  if (camera.focused) map?.showCity();
+  else if (notices[index]?.zoneId) map?.focusZone(notices[index].zoneId);
+});
+
+applyTheme();
+colorScheme.addEventListener('change', applyTheme);
+connectTelegram(webApp => {
+  telegram = webApp;
+  applyTheme();
+  telegram.onEvent('themeChanged', applyTheme);
+  if (telegram.isVersionAtLeast('6.1')) {
+    telegram.BackButton.onClick(() => {
+      if (calendar.open) calendar.close();
+      else if (camera.focused) map?.showCity();
+    });
+  }
+  if (telegram.isVersionAtLeast('7.7')) telegram.disableVerticalSwipes();
+  updateBackButton();
+  telegram.ready();
+  telegram.expand();
+});
+document.addEventListener('visibilitychange', refreshAfterResume);
+setInterval(refreshAfterResume, 60000);
+
+function measureMap() {
+  const container = el('map');
+  const covered = container.getBoundingClientRect().bottom - el('card').getBoundingClientRect().top + 10;
+  container.style.setProperty('--map-covered-bottom', Math.max(0, covered) + 'px');
+  map?.resize();
+}
+const observer = new ResizeObserver(measureMap);
+observer.observe(el('card'));
+observer.observe(el('map'));
+measureMap();
+refreshSchedule();
+
+async function startMap() {
+  try {
+    const {createOutageMap} = await import('./map.js');
+    map = await createOutageMap(el('map'), {
+      theme, onMove: updateCamera,
+      onSelect(id) {
+        const selected = notices.findIndex(item => item.zoneId === id);
+        if (selected < 0) return;
+        if (notices[index]?.zoneId !== id) index = selected;
+        renderNotice();
+        map.focusZone(id);
+      }
+    });
+    map.setTheme(theme);
+    syncMap();
+  } catch (error) {
+    console.warn('Карта недоступна', error);
+    el('map-message').hidden = false;
+    el('map-message').textContent = 'Карта недоступна в этом браузере. Расписание можно посмотреть ниже.';
+    document.querySelector('.zoom').hidden = true;
+  }
+}
+startMap();

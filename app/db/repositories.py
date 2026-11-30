@@ -354,13 +354,13 @@ async def stats(session: AsyncSession) -> dict[str, int]:
     }
 
 
-async def record_source_success(session: AsyncSession) -> SourceCheck:
-    now = datetime.now().astimezone()
+async def record_source_success(session: AsyncSession, *, checked_at: datetime, map_snapshot: dict) -> SourceCheck:
     check = SourceCheck(
         status=SourceCheckStatus.SUCCESS.value,
-        checked_at=now,
-        last_success_at=now,
+        checked_at=checked_at,
+        last_success_at=checked_at,
         consecutive_errors=0,
+        map_snapshot=map_snapshot,
     )
     session.add(check)
     await session.flush()
@@ -383,8 +383,11 @@ async def record_source_error(session: AsyncSession, error_message: str) -> Sour
     return check
 
 
-async def last_source_check(session: AsyncSession) -> SourceCheck | None:
-    return await session.scalar(select(SourceCheck).order_by(SourceCheck.checked_at.desc()).limit(1))
+async def last_source_check(session: AsyncSession, *, source: str | None = None) -> SourceCheck | None:
+    query = select(SourceCheck)
+    if source:
+        query = query.where(SourceCheck.source == source)
+    return await session.scalar(query.order_by(SourceCheck.checked_at.desc(), SourceCheck.id.desc()).limit(1))
 
 
 async def cleanup_old_data(session: AsyncSession, older_than_days: int = 90) -> None:
