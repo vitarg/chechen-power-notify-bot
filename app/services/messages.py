@@ -3,6 +3,14 @@ from __future__ import annotations
 from datetime import date
 
 from app.db.models import Notification, OutageSegment, UserAddress
+from app.domain import NotificationType
+
+NOTIFICATION_LABELS = {
+    NotificationType.INITIAL: "Плановое отключение",
+    NotificationType.REMINDER: "Напоминание о плановом отключении",
+    NotificationType.UPDATE: "Обновление по плановому отключению",
+    NotificationType.BACKFILL: "Уже известное плановое отключение",
+}
 
 MONTHS = {
     1: "января",
@@ -36,14 +44,9 @@ def format_segment_message(
         zones = ", ".join(zone_names)
         zone_line = "Подписки на зоны" if len(zone_names) > 1 else "Подписка на зону"
         targets.append(f"{zone_line}: {zones}")
-    return (
-        f"{kind}\n\n"
-        f"{'\n'.join(targets)}\n"
-        f"Зона: {segment.raw_zone}\n"
-        f"Дата: {format_date(segment.event_date)}\n"
-        f"Время: {segment.starts_at:%H:%M}-{segment.ends_at:%H:%M}\n\n"
-        "Источник: Чеченэнерго"
-    )
+    when = f"{format_date(segment.event_date)} · {segment.starts_at:%H:%M}–{segment.ends_at:%H:%M}"
+    area = "\n".join([*targets, f"Зона: {segment.raw_zone}"])
+    return f"{kind}\n{when}\n\n{area}\n\nИсточник: Чеченэнерго"
 
 
 def format_address_confirmation(address: UserAddress | None, parsed_text: str, fields: dict[str, str | None]) -> str:
@@ -66,7 +69,5 @@ def format_history_item(notification: Notification) -> str:
     targets = [f"адреса: {', '.join(notification.address_titles)}"] if notification.address_titles else []
     if notification.zone_names:
         targets.append(f"зоны: {', '.join(notification.zone_names)}")
-    return (
-        f"{notification.sent_at:%d.%m.%Y %H:%M} - "
-        f"{notification.notification_type} - {'; '.join(targets)}"
-    )
+    kind = NOTIFICATION_LABELS.get(notification.notification_type, "Уведомление")
+    return "\n".join([f"{notification.sent_at:%d.%m.%Y %H:%M} · {kind}", *targets])

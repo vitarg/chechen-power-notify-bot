@@ -199,7 +199,7 @@ async function refreshSchedule() {
     el('partial-schedule').hidden = data.complete !== false;
     if (notices.length) {
       index = Math.max(0, notices.findIndex(item => item.id === previousId));
-      renderNotice();
+      renderNotice(true);
     } else {
       syncMap();
       const checkTime = formatCheckTime(data.updatedAt);

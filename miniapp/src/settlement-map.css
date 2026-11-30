@@ -1,8 +1,15 @@
 .settlement-popup .maplibregl-popup-content {
-  color: #202328;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  border-radius: 10px;
   font: 600 14px/1.35 'Inter Variable', sans-serif;
   padding: 8px 12px;
 }
+.settlement-popup:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip { border-bottom-color: var(--surface); }
+.settlement-popup:is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip { border-top-color: var(--surface); }
+.settlement-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--surface); }
+.settlement-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--surface); }
 #place-picker {
   position: absolute;
   inset: 10px auto auto 12px;

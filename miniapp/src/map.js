@@ -43,12 +43,12 @@ function visiblePadding(container) {
 }
 
 // A periodic wave keeps both the texture edges and the animation loop seamless.
-function noticeGlow(image, progress) {
+function noticeGlow(image, progress, dark) {
   for (let x = 0; x < image.width; x++) {
     const wave = (1 + Math.cos(2 * Math.PI * (x / image.width - progress))) / 2;
-    image.data[x * 4] = 255;
-    image.data[x * 4 + 1] = 118;
-    image.data[x * 4 + 2] = 83;
+    image.data[x * 4] = dark ? 255 : 220;
+    image.data[x * 4 + 1] = dark ? 110 + 78 * wave : 56 + 39 * wave;
+    image.data[x * 4 + 2] = dark ? 76 + 25 * wave : 42;
     image.data[x * 4 + 3] = Math.round(255 * wave ** 2);
   }
 }
@@ -74,7 +74,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
 
-  const glow = new ImageData(512, 1);
+  const glow = new ImageData(256, 1);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let glowTimer;
   let renderHatch = createHatchTrails(theme === 'dark');
@@ -126,7 +126,7 @@ export async function createOutageMap(container, {theme = 'light', onSelect, onM
     function draw() {
       const now = performance.now();
       if (fullVisible) {
-        noticeGlow(glow, (now % 8000) / 8000);
+        noticeGlow(glow, (now % 4800) / 4800, theme === 'dark');
         map.updateImage('outage-glow', glow);
       }
       if (hatchStarted !== undefined) {

@@ -74,8 +74,7 @@
   gap: 3px;
   text-align: left;
 }
-.subscriptions-row strong, .subscriptions-example strong { font-size: 19px; font-weight: 600; line-height: 1.23; }
-.subscriptions-row strong { font-size: 16px; }
+.subscriptions-row strong { font-size: 16px; font-weight: 600; line-height: 1.23; }
 .subscriptions-row .subscriptions-muted { font-size: 12px; }
 .subscriptions-muted { color: var(--muted); }
 button.subscriptions-row .subscriptions-muted { text-decoration: underline; text-underline-offset: 2px; }
@@ -91,9 +90,14 @@ button.subscriptions-row .subscriptions-muted { text-decoration: underline; text
 }
 .subscriptions-primary { min-width: 140px; background: var(--ink); color: var(--surface); }
 .subscriptions-secondary { min-width: 120px; border: 1px solid var(--ink); }
-.subscriptions-primary:focus-visible { outline-color: var(--surface); }
+.subscriptions-primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .subscriptions button:disabled { opacity: .7; }
 dialog.subscriptions-example { width: min(350px, calc(100% - 40px)); padding: 18px 20px 20px; }
-.subscriptions-example h2 { font-size: 15px; font-weight: 600; }
-.subscriptions-example strong { display: block; margin: 20px 0; }
-.subscriptions-example .subscriptions-primary { width: 100%; min-height: 46px; margin-top: 32px; }
+.subscriptions-example .subscriptions-muted, .subscriptions-example-date { color: var(--muted); font-size: 14px; }
+.subscriptions-example h2 { margin: 4px 0 8px; font-size: 21px; line-height: 1.2; }
+.subscriptions-example blockquote { margin: 16px 0; border-inline-start: 2px solid var(--accent); padding-inline-start: 12px; line-height: 1.5; white-space: pre-line; }
+.subscriptions-example .subscriptions-primary { width: 100%; min-width: 0; }
+.subscriptions-reset { margin-top: 12px; }
+@media (hover: hover) {
+  button.subscriptions-row:hover:enabled .subscriptions-muted { color: var(--ink); }
+}

@@ -103,14 +103,25 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .zoom button:disabled .icon { opacity: .29; }
 .card { width: 100%; padding: 12px 14px; border-radius: 16px; overflow-y: auto; overflow-wrap: anywhere; max-height: min(42dvh, 330px); overscroll-behavior: contain; }
 .card h2 { font-size: 19px; font-weight: 600; letter-spacing: -.3px; }
+#notice-title { font-size: 18px; text-wrap: balance; }
 .district-scope { margin-top: 4px; color: var(--muted); font-size: 13px; }
 .interval { margin: 5px 0 8px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.8px; line-height: 1.15; }
-.notice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; }
+.notice-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
 .notice-actions .soft-button, .notice-actions .source { min-height: 44px; display: inline-flex; align-items: center; margin: 0; padding: 0; background: none; font-size: 14px; }
 .event-kind { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
-.card summary { padding-block: 10px; min-height: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.card summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding-block: 8px; cursor: pointer; font-weight: 500;
+}
+.card summary::-webkit-details-marker { display: none; }
+.card summary::after {
+  content: ''; width: 18px; height: 18px; flex: none; background: var(--muted);
+  mask: url('./assets/next.svg') center / contain no-repeat;
+  transform: rotate(90deg);
+}
+.card details[open] > summary::after { transform: rotate(-90deg); }
 .card summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-#villages-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 6px 12px; }
+#villages-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 8px 12px; }
 .event-kind::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); }
 .source { color: var(--ink); margin-left: auto; text-underline-offset: 3px; }
 .partial-schedule { margin-top: 10px; color: var(--muted); }
@@ -136,7 +147,10 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
 .month-grid { min-height: 264px; grid-auto-rows: 44px; align-content: start; }
 .month-grid button { border-radius: 12px; font-weight: 600; min-height: 44px; }
 .month-grid button:disabled { color: var(--muted); opacity: .45; }
-.month-grid [aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
+.month-grid button { font-variant-numeric: tabular-nums; }
+.month-grid [aria-current='date'] { text-decoration: underline; text-underline-offset: .25em; }
+.month-grid [aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.map-area:has(#map-message:not([hidden])) .map-legend { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (width < 620px) {
   .app {
@@ -182,4 +196,20 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
   text-align: left; overflow-wrap: anywhere; white-space: pre-line;
 }
 .notice-subscriptions button { background: var(--control); color: var(--ink); margin-block: 4px; border-radius: 10px; }
+.notice-subscriptions details button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; margin: 0; background: transparent; border-radius: 0;
+  border-top: 1px solid var(--line); padding-inline: 0; font-weight: 500;
+}
+.notice-subscriptions details .subscribe-zone:enabled::after {
+  content: ''; width: 18px; height: 18px; flex: none; background: var(--muted);
+  mask: url('./assets/plus.svg') center / contain no-repeat;
+}
+.notice-subscriptions button:disabled { opacity: .65; }
+.notice-subscribed:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+@media (hover: hover) {
+  .card summary:hover, .notice-actions .soft-button:hover, .notice-subscriptions details button:enabled:hover {
+    background: var(--control);
+  }
+}
 .notice-subscribed, .notice-subscriptions small { color: var(--muted); }

@@ -51,7 +51,7 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
     map_url = container.settings.miniapp_url
     if map_url and message.chat.type == ChatType.PRIVATE:
         await message.answer(
-            "Посмотрите, где планируют отключить свет в Чечне, и подпишитесь на свои районы.\n\n"
+            "Откройте мини-приложение, чтобы выбрать зону для уведомлений или посмотреть отключения на карте.\n\n"
             "Если хотите сохранить адрес, напишите, как его назвать. Например, Дом или Работа.",
             reply_markup=miniapp_keyboard(map_url),
         )
@@ -155,9 +155,9 @@ async def addresses(message: Message, container: AppContainer) -> None:
         await message.answer("Адресов пока нет. Добавьте первый через /add_address.")
         return
     lines = ["Ваши адреса:"]
+    accuracy = {AddressConfidence.HIGH: "высокая", AddressConfidence.MEDIUM: "средняя", AddressConfidence.LOW: "низкая"}
     for item in items:
-        confidence = AddressConfidence(item.confidence)
-        lines.append(f"#{item.id} {item.title}: {item.raw_text} ({confidence.value})")
+        lines.append(f"#{item.id} {item.title}: {item.raw_text}\nТочность распознавания: {accuracy[item.confidence]}")
     await message.answer(
         "\n".join(lines),
         reply_markup=addresses_keyboard([item.id for item in items]),
@@ -170,7 +170,7 @@ async def zones(message: Message, state: FSMContext, container: AppContainer) ->
         subscriptions = await repo.list_user_zone_subscriptions(session, message.from_user.id)
     if subscriptions:
         await message.answer(
-            "Ваши ручные подписки:\n" + "\n".join(f"#{item.id} {item.display_name}" for item in subscriptions),
+            "Ваши зоны:\n" + "\n".join(f"#{item.id} {item.display_name}" for item in subscriptions),
             reply_markup=zone_subscriptions_keyboard([item.id for item in subscriptions]),
         )
     await _show_zone_catalog(message, state, container)
@@ -331,18 +331,19 @@ async def history(message: Message, container: AppContainer) -> None:
     if not items:
         await message.answer("Истории уведомлений пока нет.")
         return
-    await message.answer("Последние уведомления:\n" + "\n".join(format_history_item(item) for item in items))
+    await message.answer("Последние уведомления:\n\n" + "\n\n".join(format_history_item(item) for item in items))
 
 
 @user_router.message(Command("help"))
 async def help_command(message: Message) -> None:
     await message.answer(
-        "Команды:\n"
-        "/addresses - мои адреса\n"
-        "/add_address - добавить адрес\n"
-        "/zones - ручные подписки на зоны\n"
-        "/history - последние уведомления\n"
-        "/delete_me - удалить мои данные"
+        "Уведомления\n"
+        "/zones — выбрать зоны отключений\n"
+        "/history — посмотреть последние уведомления\n\n"
+        "Личные данные\n"
+        "/addresses — посмотреть сохранённые адреса\n"
+        "/add_address — добавить адрес\n"
+        "/delete_me — удалить мои данные"
     )
 
 
@@ -399,7 +400,9 @@ async def stats(message: Message, container: AppContainer) -> None:
         return
     async with container.session_factory() as session:
         values = await repo.stats(session)
-    await message.answer("\n".join(f"{key}: {value}" for key, value in values.items()))
+    labels = {"users": "Пользователи", "addresses": "Адреса", "outages": "Отключения",
+              "segments": "Участки отключений", "notifications": "Уведомления"}
+    await message.answer("\n".join(f"{labels[key]}: {value}" for key, value in values.items()))
 
 
 @admin_router.message(Command("sources"))
@@ -412,13 +415,13 @@ async def sources(message: Message, container: AppContainer) -> None:
         await message.answer("Проверок источника еще не было.")
         return
     last_success = f"{check.last_success_at:%d.%m.%Y %H:%M}" if check.last_success_at else "нет"
+    status = "Данные получены" if check.status == "success" else "Не удалось получить данные"
+    detail = f"\nПричина: {check.error_message}" if check.error_message else ""
     await message.answer(
-        "Статус источника:\n"
-        f"Статус: {check.status}\n"
+        f"{status}\n"
         f"Проверка: {check.checked_at:%d.%m.%Y %H:%M}\n"
-        f"Последний успех: {last_success}\n"
-        f"Ошибок подряд: {check.consecutive_errors}\n"
-        f"Ошибка: {check.error_message or '-'}"
+        f"Последняя успешная проверка: {last_success}\n"
+        f"Ошибок подряд: {check.consecutive_errors}{detail}"
     )
 
 
@@ -447,7 +450,7 @@ async def broadcast_preview(
         await session.commit()
     await state.clear()
     await message.answer(
-        f"Preview рассылки #{broadcast.id}:\n\n{text}",
+        f"Предпросмотр рассылки #{broadcast.id}\n\n{text}",
         reply_markup=broadcast_confirm_keyboard(broadcast.id),
     )
 
@@ -490,13 +493,14 @@ async def broadcast_send(callback: CallbackQuery, container: AppContainer) -> No
 
 def _format_sync_result(result) -> str:
     if result.error:
-        return f"Sync failed: {result.error}"
-    prefix = "Dry run" if result.dry_run else "Sync"
+        return f"Не удалось получить данные источника.\n{result.error}"
+    heading = "Проверка без отправки завершена" if result.dry_run else "Синхронизация завершена"
+    count_label = "Возможных уведомлений" if result.dry_run else "Отправлено уведомлений"
     return (
-        f"{prefix} completed\n"
-        f"Events: {result.events_found}\n"
-        f"Segments: {result.segments_found}\n"
-        f"Potential/sent notifications: {result.notifications_sent}"
+        f"{heading}\n"
+        f"Объявлений: {result.events_found}\n"
+        f"Участков отключений: {result.segments_found}\n"
+        f"{count_label}: {result.notifications_sent}"
     )
 
 
@@ -518,9 +522,8 @@ async def _show_zone_catalog(message: Message, state: FSMContext, container: App
         zone_search_query=None,
     )
     await message.answer(
-        "Выберите термин, который Чеченэнерго прямо использует в публикациях. "
-        "Дата рядом с названием — последнее сохранённое упоминание. "
-        "Это личная подписка: она не утверждает, что адрес относится к зоне.",
+        "Выберите зону из объявлений Чеченэнерго. Дата рядом с названием показывает, "
+        "когда зону упоминали в последний раз. Перед подпиской проверьте в объявлении, входит ли в зону ваш адрес.",
         reply_markup=zone_catalog_keyboard(catalog.entries, page=0),
     )
 

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "flat-type-hierarchy",
+        "value": "*",
+        "files": [
+          "miniapp/index.html"
+        ],
+        "createdAt": "2026-11-30T15:25:08.841Z",
+        "reason": "Ревью типографики: в Figma и в Chrome при ширине 320 и 390 px основной текст 14 px, название района 19 px, заголовок 20 px, время 21 px. Заголовок крупнее основного текста в 1,43 раза."
+      }
+    ]
+  }
+}

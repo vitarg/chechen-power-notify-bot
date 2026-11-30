@@ -69,14 +69,15 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     onClose();
   }
 
-  function showExample(example) {
-    const heading = element('h2', 'subscriptions-muted', 'Пример из объявления');
+  function showExample(zone) {
+    const example = zone.example;
+    const heading = element('h2', '', zone.name);
     heading.id = 'zone-example-heading';
     const date = isDateKey(example.date) ? formatDate(example.date, true) + ' ' + example.date.slice(0, 4) : '';
     const when = [date, timeInterval(example.start, example.end)].filter(Boolean).join(' · ');
-    dialog.replaceChildren(heading);
-    if (when) dialog.append(element('strong', '', when));
-    dialog.append(element('p', '', '«' + example.text + '»'),
+    dialog.replaceChildren(element('p', 'subscriptions-muted', 'Пример из объявления'), heading);
+    if (when) dialog.append(element('p', 'subscriptions-example-date', when));
+    dialog.append(element('blockquote', '', example.text),
       button('Закрыть', 'subscriptions-primary', () => dialog.close()));
     dialog.showModal();
     onNavigate();
@@ -146,15 +147,15 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   function card(zone, active) {
     const row = element('article', 'subscriptions-card');
     const hasExample = typeof zone.example?.text === 'string' && Boolean(zone.example.text.trim());
-    const header = hasExample ? button('', 'subscriptions-row', () => showExample(zone.example)) : element('div', 'subscriptions-row');
+    const header = hasExample ? button('', 'subscriptions-row', () => showExample(zone)) : element('div', 'subscriptions-row');
     header.append(element('strong', '', zone.name));
     if (hasExample) {
       header.disabled = Boolean(savingKey);
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
     }
-    header.append(element('span', 'subscriptions-muted', active ? '✓ Уведомления включены' :
-      hasExample ? 'Пример объявления' : 'Пример пока недоступен'));
+    header.append(element('span', 'subscriptions-muted', hasExample ? 'Пример объявления' :
+      active ? 'Уведомления включены' : 'Пример пока недоступен'));
     const caption = active ? 'Отключить' : 'Подписаться';
     const action = button(savingKey === zone.key ? 'Сохраняем…' : caption,
       active ? 'subscriptions-secondary' : 'subscriptions-primary', () => change(zone, active));
@@ -196,7 +197,15 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     lists.append(element('h2', 'subscriptions-section', query ? 'Результаты поиска' : 'Доступные зоны'));
     const matches = [...catalog.values()].filter(zone => searchText(zone.name).includes(query));
     for (const zone of matches) lists.append(card(zone, false));
-    if (!matches.length) lists.append(element('p', 'subscriptions-muted', 'Зоны с таким названием не найдены.'));
+    if (!matches.length) {
+      const empty = element('p', 'subscriptions-muted', 'Зоны с таким названием не найдены.');
+      empty.setAttribute('role', 'status');
+      lists.append(empty, button('Сбросить поиск', 'subscriptions-secondary subscriptions-reset', () => {
+        search.value = '';
+        render();
+        search.focus();
+      }));
+    }
   }
 
   return {

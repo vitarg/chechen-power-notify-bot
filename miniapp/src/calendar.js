@@ -1,4 +1,4 @@
-import {calendarPage, formatDate} from './dates.js';
+import {addDays, calendarPage, formatDate} from './dates.js';
 
 export function installCalendar({range, selected, select, onToggle}) {
   const dialog = document.getElementById('calendar');
@@ -47,6 +47,19 @@ export function installCalendar({range, selected, select, onToggle}) {
   previous.addEventListener('click', () => draw(-1));
   next.addEventListener('click', () => draw(1));
   document.getElementById('calendar-close').addEventListener('click', () => dialog.close());
+  grid.addEventListener('keydown', event => {
+    const offset = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[event.key];
+    if (!offset || !event.target.dataset.date) return;
+    event.preventDefault();
+    const date = addDays(event.target.dataset.date, offset);
+    const {first, last} = range();
+    if (date < first || date > last) return;
+    if (!date.startsWith(month)) {
+      month = date.slice(0, 7);
+      draw();
+    }
+    grid.querySelector(`[data-date="${date}"]`).focus();
+  });
   grid.addEventListener('click', event => {
     const button = event.target.closest('button[data-date]');
     if (!button || button.disabled) return;

@@ -13,7 +13,7 @@ from app.db import repositories as repo
 from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
 from app.domain import NotificationType, ParsedOutageSegment
 from app.miniapp.snapshot import build_map_snapshot
-from app.services.messages import format_segment_message
+from app.services.messages import NOTIFICATION_LABELS, format_segment_message
 from app.sources.chechenenergo import ChechenenergoClient
 
 logger = logging.getLogger(__name__)
@@ -158,12 +158,7 @@ class SyncService:
         )
         if notification is None:
             return 0
-        kind = {
-            NotificationType.INITIAL: "Плановое отключение",
-            NotificationType.REMINDER: "Напоминание о плановом отключении",
-            NotificationType.UPDATE: "Обновление по плановому отключению",
-            NotificationType.BACKFILL: "Уже известное плановое отключение",
-        }[notification_type]
+        kind = NOTIFICATION_LABELS[notification_type]
         await self.bot.send_message(
             user.telegram_id,
             format_segment_message(segment, titles, zone_names, kind=kind),

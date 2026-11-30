@@ -7,7 +7,6 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
   const messages = new Map();
   const group = document.createElement('details');
   const summary = document.createElement('summary');
-  summary.textContent = 'Подписаться на зону';
   group.append(summary);
   let noticeId;
 
@@ -63,6 +62,8 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
       catalog.subscriptions.some(item => item.key === zone.key));
     const target = eligible.length > 1 ? group : root;
     if (target === group) {
+      const allSaved = eligible.every(zone => catalog?.subscriptions.some(item => item.key === zone.key));
+      summary.textContent = allSaved ? 'Уведомления включены для всех зон' : 'Подписаться на зону';
       if (group.parentNode !== root) root.replaceChildren(group);
       while (summary.nextSibling) summary.nextSibling.remove();
     } else root.replaceChildren();
@@ -81,6 +82,7 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
       } else {
         const button = document.createElement('button');
         button.type = 'button';
+        if (!loadError) button.className = 'subscribe-zone';
         button.disabled = Boolean(savingKey || loading);
         button.dataset.zoneKey = zone.key;
         const prefix = loadError ? 'Проверить подписку · ' : target === group ? '' : 'Подписаться · ';

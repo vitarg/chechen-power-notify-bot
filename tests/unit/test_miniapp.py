@@ -477,7 +477,8 @@ async def test_start_preserves_address_flow_and_private_button(monkeypatch, sess
     greeting = message.answer.await_args.args[0]
     markup = message.answer.await_args.kwargs.get("reply_markup")
     if has_button:
-        assert "подпишитесь на свои районы" in greeting
+        assert "выбрать зону для уведомлений" in greeting
+        assert "посмотреть отключения на карте" in greeting
         [row] = markup.inline_keyboard
         [button] = row
         assert button.text == "Открыть приложение"
