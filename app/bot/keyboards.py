@@ -3,19 +3,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
-from yarl import URL
 
 from app.bot.commands import MINIAPP_BUTTON_TEXT
 from app.subscriptions.catalog import ZoneCatalogEntry
 
 
 def miniapp_keyboard(url: str) -> InlineKeyboardMarkup:
-    subscriptions_url = str(URL(url).update_query(view="subscriptions"))
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=MINIAPP_BUTTON_TEXT, web_app=WebAppInfo(url=url))],
-            [InlineKeyboardButton(text="Мои подписки", web_app=WebAppInfo(url=subscriptions_url))],
-        ]
+        inline_keyboard=[[InlineKeyboardButton(text=MINIAPP_BUTTON_TEXT, web_app=WebAppInfo(url=url))]]
     )
 
 
