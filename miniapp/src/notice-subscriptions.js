@@ -5,6 +5,11 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
   let loadError = false;
   let savingKey;
   const messages = new Map();
+  const group = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Подписаться на зону';
+  group.append(summary);
+  let noticeId;
 
   function refresh() {
     catalog = undefined;
@@ -54,9 +59,13 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
 
   function draw() {
     const focusedKey = root.contains(document.activeElement) ? document.activeElement.dataset.zoneKey : null;
-    root.replaceChildren();
     const eligible = zones.filter(zone => !catalog || catalog.zones.some(item => item.key === zone.key) ||
       catalog.subscriptions.some(item => item.key === zone.key));
+    const target = eligible.length > 1 ? group : root;
+    if (target === group) {
+      if (group.parentNode !== root) root.replaceChildren(group);
+      while (summary.nextSibling) summary.nextSibling.remove();
+    } else root.replaceChildren();
     root.hidden = !eligible.length;
     for (const zone of eligible) {
       const saved = catalog?.subscriptions.some(item => item.key === zone.key);
@@ -67,29 +76,33 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
         status.dataset.zoneKey = zone.key;
         status.textContent = (eligible.length > 1 ? zone.name + '\n' : '') +
           (saved ? '✓ Уведомления включены' : 'Сохраняем…');
-        root.append(status);
+        target.append(status);
         if (focusedKey === zone.key) status.focus({preventScroll: true});
       } else {
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = Boolean(savingKey || loading);
         button.dataset.zoneKey = zone.key;
-        button.textContent = loadError ? 'Проверить подписку\n' + zone.name : 'Подписаться на\n' + zone.name;
+        const prefix = loadError ? 'Проверить подписку · ' : target === group ? '' : 'Подписаться · ';
+        button.textContent = prefix + zone.name;
+        button.setAttribute('aria-label', (loadError ? 'Проверить подписку на ' : 'Подписаться на ') + zone.name);
         button.addEventListener('click', () => subscribe(zone));
-        root.append(button);
+        target.append(button);
         if (focusedKey === zone.key) button.focus({preventScroll: true});
       }
       const message = messages.get(zone.key) || (loadError && 'Не удалось загрузить подписки.');
       if (message) {
         const note = document.createElement('small');
         note.textContent = message;
-        root.append(note);
+        target.append(note);
       }
     }
   }
 
   return {
     show(notice, reload = false) {
+      if (notice?.id !== noticeId) group.open = false;
+      noticeId = notice?.id;
       zones = Array.isArray(notice?.subscriptionZones) ? notice.subscriptionZones.filter(zone =>
         typeof zone?.name === 'string' && zone.name.trim() && typeof zone.key === 'string' && zone.key.trim()) : [];
       if (reload && !savingKey) {

@@ -124,12 +124,33 @@ function renderNotice(refreshSubscriptions = false) {
   const item = notices[index];
   el('message').hidden = true;
   el('notice').hidden = false;
-  el('notice-title').textContent = item.title;
+  const villages = el('notice-villages');
+  if (villages.dataset.noticeId !== item.id) villages.open = false;
+  villages.dataset.noticeId = item.id;
+  // Split only a plain enumeration of villages; preserve addresses and coverage exceptions verbatim.
+  const parts = item.title.split(':');
+  const names = parts.length === 2 && /район(?:ы)?$/iu.test(parts[0].trim())
+    ? parts[1].split(',').map(part => /^с\.\s*([\p{Lu}][\p{L}\d -]*)$/u.exec(part.trim())?.[1])
+    : [];
+  const hasList = names.length >= 3 && names.every(Boolean);
+  el('notice-title').textContent = hasList ? parts[0].trim() : item.title;
+  villages.hidden = !hasList;
+  if (hasList) {
+    el('villages-summary').textContent = 'Список сёл (' + names.length + ')';
+    el('villages-list').replaceChildren(...names.map(name => {
+      const li = document.createElement('li');
+      li.textContent = name;
+      return li;
+    }));
+  }
   noticeSubscriptions.show(item, refreshSubscriptions);
   el('interval').textContent = timeInterval(item.startsAt, item.endsAt) || 'Время не указано';
   const scope = districtScope(item);
-  el('district-scope').textContent = scope;
-  el('district-scope').hidden = !scope;
+  const scopeNote = el('district-scope');
+  scopeNote.textContent = scope;
+  scopeNote.hidden = !scope;
+  if (hasList) villages.append(scopeNote);
+  else villages.after(scopeNote);
   const source = el('source');
   source.hidden = !/^https?:\/\//i.test(item.sourceUrl || '');
   if (source.hidden) source.removeAttribute('href');

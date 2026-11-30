@@ -51,7 +51,7 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
   padding: max(9px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px))
     max(16px, env(safe-area-inset-right)) 13px max(16px, env(safe-area-inset-left));
 }
-.heading, .dialog-heading, .month-heading, .time-row, .notice-meta, .pager {
+.heading, .dialog-heading, .month-heading, .pager {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
 .heading { min-height: 44px; }
@@ -103,12 +103,14 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .zoom button:disabled .icon { opacity: .29; }
 .card { width: 100%; padding: 12px 14px; border-radius: 16px; overflow-y: auto; overflow-wrap: anywhere; max-height: min(42dvh, 330px); overscroll-behavior: contain; }
 .card h2 { font-size: 19px; font-weight: 600; letter-spacing: -.3px; }
-.district-scope { margin-top: 5px; color: var(--muted); }
-.time-row { margin-top: 4px; min-height: 44px; flex-wrap: wrap; }
-.interval { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.65px; }
-.time-row .soft-button { flex: none; min-width: 100px; }
-.notice-meta { justify-content: flex-start; flex-wrap: wrap; margin-top: 4px; min-height: 20px; color: var(--muted); }
-.event-kind { display: inline-flex; align-items: center; gap: 8px; }
+.district-scope { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.interval { margin: 5px 0 8px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.8px; line-height: 1.15; }
+.notice-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px; }
+.notice-actions .soft-button, .notice-actions .source { min-height: 44px; display: inline-flex; align-items: center; margin: 0; padding: 0; background: none; font-size: 14px; }
+.event-kind { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; }
+.card summary { padding-block: 10px; min-height: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.card summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#villages-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 6px 12px; }
 .event-kind::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); }
 .source { color: var(--ink); margin-left: auto; text-underline-offset: 3px; }
 .partial-schedule { margin-top: 10px; color: var(--muted); }
@@ -117,7 +119,7 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .message-card p { margin: 12px 0 0; color: var(--muted); }
 .message-card button { margin-top: 10px; }
 .message-card .source { display: inline-block; padding: 10px 0; margin-left: 8px; }
-.pager { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); }
+.pager { margin-top: 3px; border-top: 1px solid var(--line); color: var(--muted); }
 .pager button:disabled { opacity: .4; }
 .credits { color: var(--muted); text-align: center; padding: 5px 4px max(5px, env(safe-area-inset-bottom), var(--tg-content-safe-area-inset-bottom, 0px)); font-size: 11px; }
 .credits a { color: inherit; text-decoration: none; white-space: nowrap; }
@@ -173,12 +175,11 @@ dialog::backdrop { background: rgb(21 26 30 / 45%); }
   .map-hud { gap: 4px; bottom: 5px; }
   .card { max-height: 36dvh; }
 }
-.notice-subscriptions { display: grid; gap: 6px; margin-top: 12px; }
+.notice-subscriptions { border-top: 1px solid var(--line); }
 .notice-subscriptions button, .notice-subscribed {
   display: grid; align-content: center; width: 100%; min-height: 46px; padding: 5px 14px;
   border-radius: 16px; font-size: 15px; font-weight: 600; line-height: 1.2;
-  text-align: center; overflow-wrap: anywhere; white-space: pre-line;
+  text-align: left; overflow-wrap: anywhere; white-space: pre-line;
 }
-.notice-subscriptions button { background: var(--ink); color: var(--surface); }
-.notice-subscriptions button:focus-visible { outline-color: var(--surface); }
+.notice-subscriptions button { background: var(--control); color: var(--ink); margin-block: 4px; border-radius: 10px; }
 .notice-subscribed, .notice-subscriptions small { color: var(--muted); }

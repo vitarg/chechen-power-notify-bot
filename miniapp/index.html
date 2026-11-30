@@ -52,14 +52,16 @@
               <a id="calendar-source" class="source" href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer" hidden>Календарь Чеченэнерго</a>
             </div>
             <div id="notice" hidden>
+              <span class="event-kind">Плановое отключение света</span>
+              <p class="interval" id="interval"></p>
               <h2 id="notice-title"></h2>
+              <details id="notice-villages" hidden>
+                <summary id="villages-summary"></summary>
+                <ul id="villages-list"></ul>
+              </details>
               <p id="district-scope" class="district-scope" hidden></p>
-              <div class="time-row">
-                <span class="interval" id="interval"></span>
+              <div class="notice-actions">
                 <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
-              </div>
-              <div class="notice-meta">
-                <span class="event-kind">Плановое отключение света</span>
                 <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Читать объявление</a>
               </div>
               <div id="notice-subscriptions" class="notice-subscriptions" aria-live="polite" hidden></div>
