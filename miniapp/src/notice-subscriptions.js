@@ -53,25 +53,31 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
   }
 
   function draw() {
+    const focusedKey = root.contains(document.activeElement) ? document.activeElement.dataset.zoneKey : null;
     root.replaceChildren();
     const eligible = zones.filter(zone => !catalog || catalog.zones.some(item => item.key === zone.key) ||
       catalog.subscriptions.some(item => item.key === zone.key));
     root.hidden = !eligible.length;
     for (const zone of eligible) {
       const saved = catalog?.subscriptions.some(item => item.key === zone.key);
-      if (saved) {
+      if (saved || savingKey === zone.key) {
         const status = document.createElement('p');
         status.className = 'notice-subscribed';
-        status.textContent = (eligible.length > 1 ? zone.name + '\n' : '') + '✓ Уведомления включены';
+        status.tabIndex = -1;
+        status.dataset.zoneKey = zone.key;
+        status.textContent = (eligible.length > 1 ? zone.name + '\n' : '') +
+          (saved ? '✓ Уведомления включены' : 'Сохраняем…');
         root.append(status);
+        if (focusedKey === zone.key) status.focus({preventScroll: true});
       } else {
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = Boolean(savingKey || loading);
-        button.textContent = savingKey === zone.key ? 'Сохраняем…' :
-          loadError ? 'Проверить подписку\n' + zone.name : 'Подписаться на\n' + zone.name;
+        button.dataset.zoneKey = zone.key;
+        button.textContent = loadError ? 'Проверить подписку\n' + zone.name : 'Подписаться на\n' + zone.name;
         button.addEventListener('click', () => subscribe(zone));
         root.append(button);
+        if (focusedKey === zone.key) button.focus({preventScroll: true});
       }
       const message = messages.get(zone.key) || (loadError && 'Не удалось загрузить подписки.');
       if (message) {

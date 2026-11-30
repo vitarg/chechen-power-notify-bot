@@ -34,7 +34,7 @@ const noticeSubscriptions = installNoticeSubscriptions(el('notice-subscriptions'
   () => demo || Boolean(initData()), saving => { el('subscriptions-open').disabled = saving; });
 const subscriptions = installSubscriptions({
   root: el('subscriptions'),
-  ...createZoneApi({demo, initData: () => telegram?.initData || launchData}),
+  ...zoneApi,
   onClose() {
     el('map-screen').hidden = false;
     noticeSubscriptions.show(notices[index], true);

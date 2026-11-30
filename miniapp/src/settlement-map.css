@@ -15,14 +15,19 @@
 }
 #place-picker:not(:focus) { clip-path: inset(50%); pointer-events: none; }
 @media (width < 620px) {
-  #map-screen:has(#place-picker:focus) {
-    grid-template-areas: "header header" "picker picker" "map map" "credits zoom";
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  #map-screen:has(#place-picker:focus, .settlement-popup) {
+    grid-template-areas: "header header" "picker picker" "map map" "card card" "credits zoom";
+    grid-template-rows: auto auto minmax(14rem, 1fr) auto auto;
+    overflow-y: auto;
   }
   #place-picker:focus {
     grid-area: picker;
     position: relative;
     inset: auto;
     margin: 0 12px 4px;
+  }
+  #map-screen:has(#place-picker:focus, .settlement-popup) .card {
+    grid-area: card;
+    margin-block: 8px;
   }
 }
