@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     bot_token: str = Field(alias="BOT_TOKEN")
+    telegram_proxy_url: str | None = Field(default=None, alias="TELEGRAM_PROXY_URL")
     database_url: str = Field(alias="DATABASE_URL")
     admin_ids: list[int] = Field(default_factory=list, alias="ADMIN_IDS")
     source_api_url: str = Field(

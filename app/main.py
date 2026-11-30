@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiohttp import web
 
 from app.bot.commands import setup_bot_commands
@@ -22,7 +23,8 @@ async def main() -> None:
     )
     settings = get_settings()
     session_factory = create_session_factory(settings.database_url)
-    bot = Bot(token=settings.bot_token)
+    session = AiohttpSession(proxy=settings.telegram_proxy_url) if settings.telegram_proxy_url else None
+    bot = Bot(token=settings.bot_token, session=session)
     container = AppContainer(settings=settings, session_factory=session_factory, bot=bot)
 
     dispatcher = Dispatcher()
@@ -37,9 +39,15 @@ async def main() -> None:
             runner = web.AppRunner(create_app(session_factory, source_timezone=settings.timezone))
             await runner.setup()
             await web.TCPSite(runner, host=settings.miniapp_host, port=settings.miniapp_port).start()
-        await setup_bot_commands(bot, settings.admin_ids, settings.miniapp_url)
         scheduler.start()
-        await dispatcher.start_polling(bot)
+        while True:
+            try:
+                await setup_bot_commands(bot, settings.admin_ids, settings.miniapp_url)
+                await dispatcher.start_polling(bot)
+                break
+            except Exception as exc:
+                logging.warning("Telegram connection failed (%s), retrying in 20 seconds", type(exc).__name__)
+                await asyncio.sleep(20)
     finally:
         if scheduler.running:
             scheduler.shutdown(wait=False)
