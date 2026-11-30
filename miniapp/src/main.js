@@ -2,7 +2,7 @@ import './style.css';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, timeInterval, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
-import {connectTelegram} from './telegram.js';
+import {connectTelegram, isTelegramLaunch} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
 import {createZoneApi} from './zone-api.js';
 import {installNoticeSubscriptions} from './notice-subscriptions.js';
@@ -329,7 +329,10 @@ async function startMap() {
     document.querySelector('.zoom').hidden = true;
   }
 }
-if (query.get('view') === 'map') {
+const view = query.get('view');
+if (view === 'subscriptions' || (view !== 'map' && isTelegramLaunch())) {
+  openSubscriptions();
+} else {
   el('map-screen').hidden = false;
   startMap();
-} else openSubscriptions();
+}
