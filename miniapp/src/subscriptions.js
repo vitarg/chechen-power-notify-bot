@@ -33,10 +33,10 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
   bar.append(title, backButton);
   const search = element('input', 'subscriptions-search');
   search.type = 'search';
-  search.placeholder = 'Найти зону по названию';
-  search.setAttribute('aria-label', search.placeholder);
+  search.placeholder = 'Например, Алхан-Чурт';
+  search.setAttribute('aria-label', 'Найти зону по названию');
   search.addEventListener('input', render);
-  const lead = element('p', 'subscriptions-lead', 'Зоны из объявлений Чеченэнерго.');
+  const lead = element('p', 'subscriptions-lead', 'Выберите место, чтобы получать в Telegram объявления об отключениях.');
   const note = element('p', 'subscriptions-notice');
   note.setAttribute('role', 'status');
   const lists = element('div', 'subscriptions-lists');
@@ -154,8 +154,11 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
     }
-    header.append(element('span', active ? 'subscriptions-muted subscriptions-enabled' : 'subscriptions-muted',
-      active ? '✓ Уведомления включены' : hasExample ? 'Пример объявления' : 'Пример пока недоступен'));
+    let detail = hasExample ? 'Пример объявления' : 'Пример пока недоступен';
+    if (active) detail = '✓ Уведомления включены';
+    else if (isDateKey(zone.lastMentionedOn)) detail = 'Последнее упоминание · ' + formatDate(zone.lastMentionedOn, true);
+    header.append(element('span', 'subscriptions-muted', detail));
+    if (hasExample) header.setAttribute('aria-description', detail);
     const caption = active ? 'Отключить' : 'Подписаться';
     const action = button(savingKey === zone.key ? 'Сохраняем…' : caption,
       active ? 'subscriptions-secondary' : 'subscriptions-primary', () => change(zone, active));
@@ -194,18 +197,21 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       return;
     }
     const query = searchText(search.value);
-    lists.append(element('h2', 'subscriptions-section', query ? 'Результаты поиска' : 'Доступные зоны'));
     const matches = [...catalog.values()].filter(zone => searchText(zone.name).includes(query));
-    for (const zone of matches) lists.append(card(zone, false));
-    if (!matches.length) {
-      const empty = element('p', 'subscriptions-muted', 'Зоны с таким названием не найдены.');
-      empty.setAttribute('role', 'status');
-      lists.append(empty, button('Сбросить поиск', 'subscriptions-secondary subscriptions-reset', () => {
-        search.value = '';
-        render();
-        search.focus();
-      }));
+    if (matches.length) {
+      lists.append(element('h2', 'subscriptions-section', query ? 'Результаты поиска' : 'Доступные зоны'));
+      for (const zone of matches) lists.append(card(zone, false));
+      return;
     }
+    const empty = element('div');
+    empty.setAttribute('role', 'status');
+    empty.append(element('h2', 'subscriptions-empty-title', 'По запросу «' + search.value.trim() + '» ничего не найдено'),
+      element('p', 'subscriptions-empty-hint', 'Проверьте название. В списке пока только места, которые встречались в объявлениях Чеченэнерго.'));
+    lists.append(empty, button('Сбросить поиск', 'subscriptions-secondary subscriptions-reset', () => {
+      search.value = '';
+      render();
+      search.focus();
+    }));
   }
 
   return {
