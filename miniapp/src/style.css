@@ -102,13 +102,13 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .map-legend span::before {
   content: ''; width: 15px; height: 11px; border: 1px solid var(--outage-full-line); border-radius: 2px;
 }
-.legend-full::before {
+.map-legend .legend-full::before {
   border-color: var(--outage-full-line);
   background:
     radial-gradient(circle, var(--outage-full-dot) 0.9px, transparent 1px) 0 0 / 3.4px 3.4px,
     var(--outage-full-tint);
 }
-.legend-partial::before {
+.map-legend .legend-partial::before {
   border-color: var(--outage-partial-line);
   border-style: dashed;
   background:
