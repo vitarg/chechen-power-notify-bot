@@ -7,7 +7,7 @@ import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
 import {createMapStyle, installBuildings} from './map-style.js';
-import {createHatchTrails} from './hatch-trails.js';
+import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
 import {installSettlementMap} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
@@ -42,19 +42,8 @@ function visiblePadding(container) {
   };
 }
 
-// A periodic wave keeps both the texture edges and the animation loop seamless.
-function noticeGlow(image, progress, dark) {
-  for (let x = 0; x < image.width; x++) {
-    const wave = (1 + Math.cos(2 * Math.PI * (x / image.width - progress))) / 2;
-    image.data[x * 4] = dark ? 255 : 220;
-    image.data[x * 4 + 1] = dark ? 110 + 78 * wave : 56 + 39 * wave;
-    image.data[x * 4 + 2] = dark ? 76 + 25 * wave : 42;
-    image.data[x * 4 + 3] = Math.round(255 * wave ** 2);
-  }
-}
-
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
-export async function createOutageMap(container, {theme = 'light', desktopLayout, onSelect, onMove} = {}) {
+export async function createOutageMap(container, {theme = 'light', outageStyle, desktopLayout, onSelect, onMove} = {}) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
@@ -74,18 +63,59 @@ export async function createOutageMap(container, {theme = 'light', desktopLayout
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
 
-  const glow = new ImageData(256, 1);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let glowTimer;
-  let renderHatch = createHatchTrails(theme === 'dark');
-  let hatchStarted;
+  let styleConfig = outageStyle || createDefaultOutageStyle();
+  let animationPaused = false;
+  let dotFrameId = 0;
+  let lastDotDraw = 0;
+  let dotsOrigin;
+  let lastElapsed = 0;
+  const renderFullDots = createOutageDots(() => styleConfig[theme].full);
+  const renderPartialDots = createOutageDots(() => styleConfig[theme].partial);
   let fullVisible = false;
+  let partialVisible = false;
+
+  function applyPaintFromStyle() {
+    const bucket = styleConfig[theme];
+    const full = bucket.full;
+    const partial = bucket.partial;
+
+    map.setPaintProperty('district-notice-fill', 'fill-color', full.tintColor);
+    map.setPaintProperty('district-notice-fill', 'fill-opacity',
+      ['case', ['get', 'selected'], Math.min(1, Number((full.tintOpacity * 1.28).toFixed(3))), full.tintOpacity]);
+
+    map.setPaintProperty('district-notice-glow', 'fill-opacity',
+      ['case', ['get', 'selected'], full.layerOpacity, Number((full.layerOpacity * 0.88).toFixed(3))]);
+
+    map.setPaintProperty('district-notice-partial-tint', 'fill-color', partial.tintColor);
+    map.setPaintProperty('district-notice-partial-tint', 'fill-opacity',
+      ['case', ['get', 'selected'], Math.min(1, Number((partial.tintOpacity * 1.28).toFixed(3))), partial.tintOpacity]);
+
+    map.setPaintProperty('district-notice-hatch', 'fill-opacity',
+      ['case', ['get', 'selected'], partial.layerOpacity, Number((partial.layerOpacity * 0.88).toFixed(3))]);
+
+    map.setPaintProperty('district-notice-outline', 'line-color', full.lineColor);
+    map.setPaintProperty('district-notice-outline', 'line-width',
+      full.lineWidth <= 0 ? 0 : ['case', ['get', 'selected'], Number((full.lineWidth * 1.35).toFixed(2)), full.lineWidth]);
+    map.setPaintProperty('district-notice-outline', 'line-opacity', full.lineOpacity);
+    map.setPaintProperty('district-notice-outline', 'line-dasharray', full.dashed ? [full.dashLen, full.dashGap] : undefined);
+
+    map.setPaintProperty('district-notice-outline-partial', 'line-color', partial.lineColor);
+    map.setPaintProperty('district-notice-outline-partial', 'line-width',
+      partial.lineWidth <= 0 ? 0 : ['case', ['get', 'selected'], Number((partial.lineWidth * 1.35).toFixed(2)), partial.lineWidth]);
+    map.setPaintProperty('district-notice-outline-partial', 'line-opacity', partial.lineOpacity);
+    map.setPaintProperty('district-notice-outline-partial', 'line-dasharray', partial.dashed ? [partial.dashLen, partial.dashGap] : undefined);
+
+    map.setPaintProperty('district-notice-names', 'text-color', bucket.labelColor);
+  }
 
   try {
     await waitForLoad(map);
     installBuildings(map);
-    map.addImage('outage-glow', glow);
-    map.addImage('outage-stripes', renderHatch(map.getZoom(), 0));
+    const initialZoom = map.getZoom();
+    map.addImage('outage-dots-full', renderFullDots(initialZoom, null), {pixelRatio: DOT_TILE_RATIO});
+    map.addImage('outage-dots-partial', renderPartialDots(initialZoom, null), {pixelRatio: DOT_TILE_RATIO});
+    applyPaintFromStyle();
   } catch (error) {
     map.remove();
     throw error;
@@ -122,40 +152,53 @@ export async function createOutageMap(container, {theme = 'light', desktopLayout
   setDesktopControls();
   desktopLayout?.addEventListener('change', setDesktopControls);
 
+  function refreshDotsNow(elapsed = null) {
+    const zoom = map.getZoom();
+    map.updateImage('outage-dots-full', renderFullDots(zoom, elapsed));
+    map.updateImage('outage-dots-partial', renderPartialDots(zoom, elapsed));
+    map.triggerRepaint();
+  }
+
+  function stopDotAnimation() {
+    if (!dotFrameId) return;
+    cancelAnimationFrame(dotFrameId);
+    dotFrameId = 0;
+    dotsOrigin = undefined;
+  }
+
+  function stepDots(now) {
+    dotFrameId = 0;
+    if (!fullVisible && !partialVisible) return;
+    if (now - lastDotDraw >= 32) {
+      lastDotDraw = now;
+      dotsOrigin ??= now - lastElapsed;
+      lastElapsed = now - dotsOrigin;
+      const zoom = map.getZoom();
+      if (fullVisible) map.updateImage('outage-dots-full', renderFullDots(zoom, lastElapsed));
+      if (partialVisible) map.updateImage('outage-dots-partial', renderPartialDots(zoom, lastElapsed));
+      map.triggerRepaint();
+    }
+    dotFrameId = requestAnimationFrame(stepDots);
+  }
+
   function syncGlow() {
     const bounds = map.getBounds();
-    const canAnimate = !document.hidden && !reducedMotion.matches && container.clientWidth > 0;
-    const inView = canAnimate ? glowAreas.filter(area => bounds.intersects(area.bbox)) : [];
-    fullVisible = inView.some(area => area.properties.full);
-    const partialVisible = inView.some(area => area.properties.partial);
-    if (partialVisible) hatchStarted ??= performance.now();
-    else {
-      hatchStarted = undefined;
-      map.updateImage('outage-stripes', renderHatch(map.getZoom(), 0));
-    }
-    const visible = inView.length > 0;
-    if (visible === (glowTimer !== undefined)) return;
+    const canAnimate = !animationPaused && !document.hidden && !reducedMotion.matches && container.clientWidth > 0;
+    const inView = glowAreas.filter(area => bounds.intersects(area.bbox));
+    fullVisible = canAnimate && inView.some(area => area.properties.full);
+    partialVisible = canAnimate && inView.some(area => area.properties.partial);
+    const visible = fullVisible || partialVisible;
     if (!visible) {
-      clearInterval(glowTimer);
-      glowTimer = undefined;
-      glow.data.fill(0);
-      map.updateImage('outage-glow', glow);
-      map.triggerRepaint();
+      stopDotAnimation();
+      if (inView.length > 0 && (reducedMotion.matches || animationPaused)) {
+        refreshDotsNow(animationPaused ? lastElapsed : null);
+      }
       return;
     }
-    function draw() {
-      const now = performance.now();
-      if (fullVisible) {
-        noticeGlow(glow, (now % 4800) / 4800, theme === 'dark');
-        map.updateImage('outage-glow', glow);
-      }
-      if (hatchStarted !== undefined) {
-        map.updateImage('outage-stripes', renderHatch(map.getZoom(), now - hatchStarted));
-      }
-      map.triggerRepaint();
+    if (!dotFrameId) {
+      lastDotDraw = 0;
+      dotFrameId = requestAnimationFrame(stepDots);
     }
-    glowTimer = setInterval(draw, 50);
-    draw();
   }
   document.addEventListener('visibilitychange', syncGlow);
   reducedMotion.addEventListener('change', syncGlow);
@@ -236,7 +279,7 @@ export async function createOutageMap(container, {theme = 'light', desktopLayout
   map.on('click', event => {
     if (map.queryRenderedFeatures(event.point, {layers: ['selected-place-dots', 'settlement-dots', 'town-centres']}).length) return;
     const {x, y} = event.point;
-    const layers = ['district-notice-outline', 'district-notice-hit'];
+    const layers = ['district-notice-outline', 'district-notice-outline-partial', 'district-notice-hit'];
     const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
     const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
     if (hit) onSelect?.(hit.properties.id);
@@ -254,7 +297,18 @@ export async function createOutageMap(container, {theme = 'light', desktopLayout
       if (nextTheme === theme) return;
       theme = nextTheme;
       map.setGlobalStateProperty('theme', theme);
-      renderHatch = createHatchTrails(theme === 'dark');
+      applyPaintFromStyle();
+      refreshDotsNow(animationPaused ? lastElapsed : null);
+      syncGlow();
+    },
+    setOutageStyle(nextStyle) {
+      styleConfig = nextStyle;
+      applyPaintFromStyle();
+      refreshDotsNow(reducedMotion.matches ? null : lastElapsed);
+      syncGlow();
+    },
+    setAnimationPaused(paused) {
+      animationPaused = Boolean(paused);
       syncGlow();
     },
     setNotices(notices, current) {
@@ -320,7 +374,7 @@ export async function createOutageMap(container, {theme = 'light', desktopLayout
       document.removeEventListener('visibilitychange', syncGlow);
       reducedMotion.removeEventListener('change', syncGlow);
       map.off('moveend', syncGlow);
-      clearInterval(glowTimer);
+      stopDotAnimation();
       observer.disconnect();
       map.remove();
     }

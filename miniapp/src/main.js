@@ -12,6 +12,7 @@ import {installNoticeSubscriptions} from './notice-subscriptions.js';
 const el = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const demo = query.get('demo') === '1';
+const tunerEnabled = query.get('tuner') === '1';
 const themePreview = demo && ['dark', 'light'].includes(query.get('theme')) ? query.get('theme') : null;
 const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
 const narrowLayout = window.matchMedia('(width < 620px)');
@@ -28,6 +29,8 @@ let mapStarted = false;
 let selectedAreaCount = 0;
 let camera = {canZoomIn: false, canZoomOut: false, focused: false};
 let theme;
+let manualTheme = null;
+let dotTuner = null;
 let telegram;
 const launchData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || '';
 const initData = () => telegram?.initData || launchData;
@@ -65,7 +68,7 @@ const calendar = installCalendar({
 });
 
 function applyTheme() {
-  theme = themePreview || telegram?.colorScheme || (desktopLayout.matches || colorScheme.matches ? 'dark' : 'light');
+  theme = manualTheme || themePreview || telegram?.colorScheme || (desktopLayout.matches || colorScheme.matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
   const surface = theme === 'dark' ? '#23272c' : '#fffdf8';
   document.querySelector('meta[name="theme-color"]').content = surface;
@@ -74,6 +77,7 @@ function applyTheme() {
     telegram.setBackgroundColor(surface);
   }
   map?.setTheme(theme);
+  dotTuner?.syncTheme();
 }
 
 function updateBackButton() {
@@ -322,8 +326,10 @@ async function startMap() {
   refreshSchedule();
   try {
     const {createOutageMap} = await import('./map.js');
+    const tunerMod = tunerEnabled ? await import('./dot-tuner.js') : null;
+    const outageStyle = tunerMod?.loadSavedOutageStyle();
     map = await createOutageMap(el('map'), {
-      theme, desktopLayout, onMove: updateCamera,
+      theme, outageStyle, desktopLayout, onMove: updateCamera,
       onSelect(id) {
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
         if (!notices[index] || !covers(notices[index])) {
@@ -337,6 +343,18 @@ async function startMap() {
       }
     });
     map.setTheme(theme);
+    if (tunerMod) {
+      dotTuner = tunerMod.installDotTuner(document.querySelector('.map-area'), {
+        style: outageStyle,
+        getTheme: () => theme,
+        onStyleChange: next => map.setOutageStyle(next),
+        onThemeToggle() {
+          manualTheme = theme === 'dark' ? 'light' : 'dark';
+          applyTheme();
+        },
+        onPauseChange: paused => map.setAnimationPaused(paused)
+      });
+    }
     syncMap();
   } catch (error) {
     console.warn('Карта недоступна', error);

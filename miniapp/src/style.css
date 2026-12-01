@@ -90,8 +90,31 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .map-legend span::before {
   content: ''; width: 15px; height: 11px; border: 1px solid var(--accent); border-radius: 2px;
 }
-.legend-full::before { background: color-mix(in srgb, var(--accent) 40%, transparent); }
-.legend-partial::before { background: repeating-linear-gradient(135deg, transparent 0 2px, var(--accent) 2px 3.25px); }
+.legend-full::before {
+  border-color: #d4243e;
+  background:
+    radial-gradient(circle, #e12d48 0.95px, transparent 1.05px) 0 0 / 3.4px 3.4px,
+    rgba(212, 36, 62, 0.12);
+}
+.legend-partial::before {
+  border-color: #f19a04;
+  border-style: dashed;
+  background:
+    radial-gradient(circle, #ee6c1e 0.85px, transparent 0.95px) 0.5px 0.5px / 4.2px 4.2px,
+    rgba(134, 106, 4, 0.08);
+}
+:root[data-theme="dark"] .legend-full::before {
+  border-color: #ff4d66;
+  background:
+    radial-gradient(circle, #ff7084 0.95px, transparent 1.05px) 0 0 / 3.4px 3.4px,
+    rgba(225, 36, 62, 0.14);
+}
+:root[data-theme="dark"] .legend-partial::before {
+  border-color: #bd7800;
+  background:
+    radial-gradient(circle, #ff9a2a 0.85px, transparent 0.95px) 0.5px 0.5px / 4.2px 4.2px,
+    rgba(70, 45, 1, 0.16);
+}
 .map-message { position: absolute; top: 12px; left: 12px; right: 12px; margin: auto; width: fit-content; max-width: calc(100% - 24px); background: var(--surface); box-shadow: var(--shadow); border-radius: 12px; padding: 10px 13px; color: var(--muted); }
 .map-hud {
   position: absolute; bottom: 13px; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right));

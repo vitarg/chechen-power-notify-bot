@@ -18,7 +18,10 @@ const settlementNames = ['literal', [...new Set(settlements.features.flatMap(({p
 const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['within', republic.geometry]]];
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
 const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], 8]];
-const noticeColor = themed('#b8482f', '#ff967d');
+const noticeColor = themed('#d4243e', '#ff4d66');
+const noticeTint = themed('#d4243e', '#e1243e');
+const partialLineColor = themed('#f19a04', '#bd7800');
+const partialTint = themed('#866a04', '#462d01');
 const desktop = ['==', ['global-state', 'desktop'], true];
 
 function area(kind, color) {
@@ -140,26 +143,35 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'district-notice-fill', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'full'], true],
-        paint: {'fill-color': ['case', desktop, themed('#b8482f', '#ac5c4e'), noticeColor],
-          'fill-opacity': ['case', ['get', 'selected'], 0.34, 0.23]}
+        paint: {'fill-color': noticeTint, 'fill-opacity': ['case', ['get', 'selected'], themed(0.141, 0.128), themed(0.11, 0.1)]}
       },
       {
         id: 'district-notice-glow', type: 'fill', source: 'district-notices',
         filter: ['==', ['get', 'full'], true],
-        paint: {'fill-pattern': 'outage-glow', 'fill-opacity':
-          ['case', desktop, 0.18, ['get', 'selected'], 0.62, 0.45]}
+        paint: {'fill-pattern': 'outage-dots-full', 'fill-opacity': ['case', ['get', 'selected'], themed(0.94, 0.68), themed(0.827, 0.598)]}
+      },
+      {
+        id: 'district-notice-partial-tint', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
+        paint: {'fill-color': partialTint, 'fill-opacity': ['case', ['get', 'selected'], 0.077, 0.06]}
       },
       {
         id: 'district-notice-hatch', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'partial'], true],
         paint: {
-          'fill-pattern': 'outage-stripes',
-          'fill-opacity': ['case', ['get', 'selected'], 0.85, 0.65]
+          'fill-pattern': 'outage-dots-partial',
+          'fill-opacity': ['case', ['get', 'selected'], themed(0.9, 0.92), themed(0.792, 0.81)]
         }
       },
       {
         id: 'district-notice-outline', type: 'line', source: 'district-notices',
-        layout: {'line-join': 'round'},
-        paint: {'line-color': noticeColor, 'line-width': ['case', ['get', 'selected'], 2.8, 1.7]}
+        filter: ['!=', ['get', 'partial'], true],
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {'line-color': noticeColor, 'line-width': ['case', ['get', 'selected'], 1.62, 1.2], 'line-opacity': 1}
+      },
+      {
+        id: 'district-notice-outline-partial', type: 'line', source: 'district-notices',
+        filter: ['==', ['get', 'partial'], true],
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {'line-color': partialLineColor, 'line-width': ['case', ['get', 'selected'], 1.62, 1.2], 'line-dasharray': [3.2, 2.6], 'line-opacity': 0.9}
       },
       {
         id: 'district-notice-hit', type: 'fill', source: 'district-notices',
@@ -198,7 +210,7 @@ export function createMapStyle(theme, baseUrl) {
           'text-size': 12, 'text-max-width': 10, 'text-padding': 2,
           'symbol-sort-key': ['case', ['get', 'selected'], 0, 1],
           'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.4},
-        paint: {'text-color': themed('#903c29', '#ffb099'), 'text-halo-color': land, 'text-halo-width': 2}
+        paint: {'text-color': themed('#9f1b2f', '#ff9aa8'), 'text-halo-color': land, 'text-halo-width': 2}
       }
     ]
   };
