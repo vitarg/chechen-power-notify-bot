@@ -101,26 +101,16 @@
 
           <section class="card" id="card" aria-label="Объявления" aria-busy="true" data-collapsed="true">
             <div class="sheet-bar" id="sheet-bar">
-              <button id="sheet-toggle" class="sheet-toggle" type="button" aria-expanded="false" aria-controls="sheet-body" aria-label="Развернуть подробности">
-                <span class="sheet-handle" aria-hidden="true"></span>
-                <span class="sheet-peek">
-                  <span id="peek-dot" class="peek-dot" aria-hidden="true"></span>
-                  <span class="sheet-peek-text">
-                    <span class="sheet-peek-top">
-                      <span id="peek-time" class="peek-time">Загружаем…</span>
-                      <span id="peek-count" class="peek-count" hidden></span>
-                    </span>
-                    <span id="peek-title" class="peek-title"></span>
-                  </span>
-                </span>
+              <button id="sheet-toggle" class="sheet-toggle" type="button" aria-expanded="false" aria-controls="sheet-body">
+                <span>Расписание</span>
+                <span id="peek-time" class="peek-time">Загружаем…</span>
+                <span id="peek-count" class="peek-count" hidden></span>
+                <span class="icon chevron-icon" aria-hidden="true"></span>
               </button>
               <div id="peek-pager" class="peek-pager" hidden>
                 <button id="peek-previous" class="peek-nav" type="button" aria-label="Предыдущее объявление"><span class="icon previous-icon"></span></button>
                 <button id="peek-next" class="peek-nav" type="button" aria-label="Следующее объявление"><span class="icon next-icon"></span></button>
               </div>
-              <button id="sheet-chevron" class="sheet-chevron" type="button" aria-expanded="false" aria-controls="sheet-body" aria-label="Развернуть подробности">
-                <span class="icon chevron-icon" aria-hidden="true"></span>
-              </button>
             </div>
 
             <div id="sheet-body" class="sheet-body">

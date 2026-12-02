@@ -76,14 +76,11 @@ const calendar = installCalendar({
 function setSheetCollapsed(next) {
   sheetCollapsed = Boolean(next);
   const card = el('card');
-  card.dataset.collapsed = String(sheetCollapsed);
-  const expanded = String(!sheetCollapsed);
-  const label = sheetCollapsed ? 'Развернуть подробности' : 'Свернуть подробности';
-  for (const id of ['sheet-toggle', 'sheet-chevron']) {
-    const btn = el(id);
-    btn.setAttribute('aria-expanded', expanded);
-    btn.setAttribute('aria-label', label);
+  if (sheetCollapsed && el('sheet-body').contains(document.activeElement)) {
+    el('sheet-toggle').focus({preventScroll: true});
   }
+  card.dataset.collapsed = String(sheetCollapsed);
+  el('sheet-toggle').setAttribute('aria-expanded', String(!sheetCollapsed));
   if (!sheetCollapsed) el('sheet-body').scrollTop = 0;
   measureMap();
   updateBackButton();
@@ -165,7 +162,7 @@ function districtScope(item) {
   return 'Проверьте в объявлении, входит ли ваш адрес в зону отключения.';
 }
 
-function setCardMessage(title, detail = '', retry = false) {
+function setCardMessage(title, detail = '', retry = false, compactTitle = title) {
   hasRetryError = retry;
   desktopSchedule.render([], 0);
   noticeSubscriptions.show(null);
@@ -177,9 +174,7 @@ function setCardMessage(title, detail = '', retry = false) {
   el('message-detail').hidden = !detail;
   el('retry').hidden = !retry;
   el('calendar-source').hidden = !retry;
-  el('peek-dot').dataset.kind = 'empty';
-  el('peek-time').textContent = title;
-  el('peek-title').textContent = detail;
+  el('peek-time').textContent = compactTitle;
   el('peek-count').hidden = true;
   el('peek-pager').hidden = true;
   el('announcement').textContent = [title, detail].filter(Boolean).join('. ');
@@ -249,10 +244,7 @@ function renderNotice(refreshSubscriptions = false) {
   el('previous-notice').disabled = index === 0;
   el('next-notice').disabled = index === notices.length - 1;
 
-  // Sync compact collapsed sheet peek bar
-  el('peek-dot').dataset.kind = meta.kind;
-  el('peek-time').textContent = intervalLabel;
-  el('peek-title').textContent = hasList ? parts[0].trim() + ' · ' + names.length + ' сёл' : meta.title;
+  el('peek-time').textContent = el('interval').textContent;
   el('peek-count').textContent = (index + 1) + '/' + notices.length;
   el('peek-count').hidden = !multiple;
   el('peek-pager').hidden = !multiple;
@@ -308,7 +300,7 @@ async function refreshSchedule() {
       let detail = 'Выберите другой день или проверьте карту позже.';
       if (demo) detail = 'Выберите «Сегодня», чтобы посмотреть примеры отключений.';
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
-      setCardMessage('На ' + formatDate(date, true) + ' объявлений нет', detail);
+      setCardMessage('На ' + formatDate(date, true) + ' объявлений нет', detail, false, 'Объявлений пока нет');
     }
   } catch {
     if (request !== current) return;
@@ -359,10 +351,10 @@ el('next-notice').addEventListener('click', () => selectNotice(index + 1));
 el('peek-previous').addEventListener('click', () => selectNotice(index - 1));
 el('peek-next').addEventListener('click', () => selectNotice(index + 1));
 el('sheet-toggle').addEventListener('click', () => setSheetCollapsed(!sheetCollapsed));
-el('sheet-chevron').addEventListener('click', () => setSheetCollapsed(!sheetCollapsed));
 el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
 el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
 el('focus-zone').addEventListener('click', () => {
+  if (!desktopLayout.matches) setSheetCollapsed(true);
   if (camera.focused) map?.showOverview();
   else map?.focusNotice();
 });
