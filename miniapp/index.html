@@ -10,29 +10,33 @@
   <body>
     <div class="app" id="map-screen" hidden>
       <header class="header">
-        <div class="heading">
-          <img class="desktop-only brand-mark" src="./src/assets/brand-mark.svg" alt="" width="44" height="44">
-          <div>
-            <h1>Карта отключений</h1>
-            <p id="context">Чечня</p>
-          </div>
-          <p class="desktop-only region-name">Чеченская Республика</p>
-          <button id="calendar-open" class="soft-button date-button" type="button" aria-haspopup="dialog" aria-controls="calendar">
-            <span id="short-date">Дата</span><span class="icon calendar-icon" aria-hidden="true"></span>
-          </button>
-        </div>
+        <h1 class="sr-only">Карта отключений в Чечне</h1>
         <div class="map-tools">
           <nav class="day-switch" aria-label="День отключения">
             <button id="today" type="button" aria-pressed="true">Сегодня</button>
             <button id="tomorrow" type="button" aria-pressed="false">Завтра</button>
           </nav>
-          <button id="subscriptions-open" class="subscriptions-link" type="button" aria-controls="subscriptions">Подписки</button>
+          <button id="calendar-open" class="soft-button date-button" type="button" aria-haspopup="dialog" aria-controls="calendar">
+            <span id="short-date">Дата</span><span class="icon calendar-icon" aria-hidden="true"></span>
+          </button>
+          <button id="subscriptions-open" class="subscriptions-link" type="button" aria-controls="subscriptions" aria-label="Подписки" title="Подписки">
+            <span class="icon bell-icon" aria-hidden="true"></span><span class="subscriptions-label">Подписки</span>
+          </button>
         </div>
       </header>
 
       <aside id="schedule-panel" class="desktop-only" aria-labelledby="schedule-heading">
-        <h2 id="schedule-heading">Расписание</h2>
-        <p id="schedule-date"></p>
+        <div class="panel-brand">
+          <img class="brand-mark" src="./src/assets/brand-mark.svg" alt="" width="26" height="26">
+          <h2 id="schedule-heading">Отключения</h2>
+          <button id="sidebar-collapse" class="icon-button panel-toggle" type="button" aria-label="Свернуть панель расписания" title="Свернуть панель">
+            <span class="icon panel-icon" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="panel-meta">
+          <p id="schedule-date"></p>
+          <div id="panel-brand-actions" class="panel-brand-actions"></div>
+        </div>
         <div id="schedule-tools"></div>
         <div class="schedule-heading">
           <h3>Объявления</h3><span id="schedule-count"></span>
@@ -42,8 +46,12 @@
           <div id="later-notices"></div>
         </div>
         <footer class="schedule-footer">
-          <p id="schedule-source">Расписание Чеченэнерго</p>
-          <p>Время московское · UTC+3</p>
+          <p id="schedule-source">Расписание Чеченэнерго · UTC+3</p>
+          <p class="footer-credits">
+            <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
+            <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+          </p>
         </footer>
       </aside>
 
@@ -52,70 +60,119 @@
         <select id="place-picker" size="5" aria-label="Показать населённый пункт на карте" hidden>
           <option value="" disabled selected>Показать населённый пункт на карте</option>
         </select>
-        <aside class="map-legend" aria-label="Условные обозначения отключений">
-          <strong class="desktop-only">Охват отключения</strong>
-          <span class="legend-full">Весь район</span>
-          <span class="legend-partial">Часть района</span>
-          <span class="legend-street" id="street-legend" hidden>Улица из объявления</span>
-          <span>Охват не уточнён</span>
-        </aside>
+
+        <button id="sidebar-expand" class="desktop-only floating-panel-restore" type="button" hidden aria-label="Открыть панель расписания">
+          <span class="icon panel-icon" aria-hidden="true"></span>
+          <span>Расписание</span>
+          <span id="sidebar-restore-count" class="restore-count" hidden></span>
+        </button>
+
         <div id="map-message" class="map-message" role="status" hidden></div>
+
         <div class="map-hud">
-          <div class="zoom" aria-label="Масштаб карты" role="group">
-            <button id="zoom-in" aria-label="Приблизить карту" type="button" disabled><span class="icon plus-icon"></span></button>
-            <button id="zoom-out" aria-label="Отдалить карту" type="button" disabled><span class="icon minus-icon"></span></button>
-          </div>
-          <section class="card" id="card" aria-label="Объявления" aria-busy="true">
-            <div id="message" class="message-card">
-              <h2 id="message-title">Загружаем объявления…</h2>
-              <p id="message-detail" hidden></p>
-              <button id="retry" class="soft-button" type="button" hidden>Загрузить снова</button>
-              <a id="calendar-source" class="source" href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer" hidden>Календарь Чеченэнерго</a>
+          <div class="map-controls">
+            <div class="zoom" aria-label="Масштаб карты" role="group">
+              <button id="zoom-in" aria-label="Приблизить карту" type="button" disabled><span class="icon plus-icon"></span></button>
+              <button id="zoom-out" aria-label="Отдалить карту" type="button" disabled><span class="icon minus-icon"></span></button>
             </div>
-            <div id="notice" hidden>
-              <span class="event-kind">Плановое отключение света</span>
-              <div class="notice-time"><p class="interval" id="interval"></p><span class="desktop-only" id="notice-duration"></span></div>
-              <h2 id="notice-title" tabindex="-1"></h2>
-              <details id="notice-streets" hidden>
-                <summary>Улицы в объявлении</summary>
-                <div></div>
-              </details>
-              <details id="notice-original" hidden>
-                <summary>Текст объявления</summary>
-                <p></p>
-              </details>
-              <details id="notice-villages" hidden>
-                <summary id="villages-summary"></summary>
-                <ul id="villages-list"></ul>
-              </details>
-              <p id="district-scope" class="district-scope" hidden></p>
-              <p class="desktop-only" id="notice-coverage"></p>
-              <div class="notice-controls">
-                <div class="notice-actions">
-                  <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
-                  <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Читать объявление</a>
+            <div class="map-info-wrap">
+              <button id="map-info-open" class="map-info-button" type="button" aria-expanded="false" aria-controls="map-info-popover" aria-label="Условные обозначения и источники карты" title="Обозначения и источники">
+                <span class="icon info-icon" aria-hidden="true"></span>
+              </button>
+              <aside id="map-info-popover" class="map-info-popover" aria-label="Условные обозначения и источники карты" hidden>
+                <div class="map-legend">
+                  <strong>Охват отключения</strong>
+                  <span class="legend-full">Весь район</span>
+                  <span class="legend-partial">Часть района</span>
+                  <span class="legend-street" id="street-legend" hidden>Улица из объявления</span>
+                  <span class="legend-unknown">Охват не уточнён</span>
                 </div>
-                <div id="notice-subscriptions" class="notice-subscriptions" aria-live="polite" hidden></div>
-              </div>
-              <p id="partial-schedule" class="partial-schedule" hidden>
-                Расписание за этот день неполное.
-                <a href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer">Календарь Чеченэнерго</a>
-              </p>
+                <footer class="credits" aria-label="Источники карты">
+                  <span id="context" class="credits-context">Чечня · Чеченэнерго</span>
+                  <span class="credits-links">
+                    <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
+                    <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
+                    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+                  </span>
+                </footer>
+              </aside>
             </div>
-            <div id="pager" class="pager" hidden>
-              <button id="previous-notice" class="soft-button icon-button" type="button" aria-label="Предыдущее объявление"><span class="icon previous-icon"></span></button>
-              <span id="notice-count"></span>
-              <button id="next-notice" class="soft-button icon-button" type="button" aria-label="Следующее объявление"><span class="icon next-icon"></span></button>
+          </div>
+
+          <section class="card" id="card" aria-label="Объявления" aria-busy="true" data-collapsed="true">
+            <div class="sheet-bar" id="sheet-bar">
+              <button id="sheet-toggle" class="sheet-toggle" type="button" aria-expanded="false" aria-controls="sheet-body" aria-label="Развернуть подробности">
+                <span class="sheet-handle" aria-hidden="true"></span>
+                <span class="sheet-peek">
+                  <span id="peek-dot" class="peek-dot" aria-hidden="true"></span>
+                  <span class="sheet-peek-text">
+                    <span class="sheet-peek-top">
+                      <span id="peek-time" class="peek-time">Загружаем…</span>
+                      <span id="peek-count" class="peek-count" hidden></span>
+                    </span>
+                    <span id="peek-title" class="peek-title"></span>
+                  </span>
+                </span>
+              </button>
+              <div id="peek-pager" class="peek-pager" hidden>
+                <button id="peek-previous" class="peek-nav" type="button" aria-label="Предыдущее объявление"><span class="icon previous-icon"></span></button>
+                <button id="peek-next" class="peek-nav" type="button" aria-label="Следующее объявление"><span class="icon next-icon"></span></button>
+              </div>
+              <button id="sheet-chevron" class="sheet-chevron" type="button" aria-expanded="false" aria-controls="sheet-body" aria-label="Развернуть подробности">
+                <span class="icon chevron-icon" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div id="sheet-body" class="sheet-body">
+              <div id="message" class="message-card">
+                <h2 id="message-title">Загружаем объявления…</h2>
+                <p id="message-detail" hidden></p>
+                <div class="message-actions">
+                  <button id="retry" class="soft-button" type="button" hidden>Загрузить снова</button>
+                  <a id="calendar-source" class="source" href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer" hidden>Календарь Чеченэнерго</a>
+                </div>
+              </div>
+              <div id="notice" hidden>
+                <div class="notice-time">
+                  <p class="interval" id="interval"></p>
+                  <span id="notice-duration"></span>
+                </div>
+                <h2 id="notice-title" tabindex="-1"></h2>
+                <p id="notice-coverage" class="notice-coverage" hidden></p>
+                <details id="notice-streets" hidden>
+                  <summary>Улицы в объявлении</summary>
+                  <div></div>
+                </details>
+                <details id="notice-original" hidden>
+                  <summary>Текст объявления</summary>
+                  <p></p>
+                </details>
+                <details id="notice-villages" hidden>
+                  <summary id="villages-summary"></summary>
+                  <ul id="villages-list"></ul>
+                </details>
+                <p id="district-scope" class="district-scope" hidden></p>
+                <div class="notice-controls">
+                  <div class="notice-actions">
+                    <button id="focus-zone" class="soft-button" type="button" hidden>К району</button>
+                    <a id="source" class="source" target="_blank" rel="noopener noreferrer" hidden>Читать объявление</a>
+                  </div>
+                  <div id="notice-subscriptions" class="notice-subscriptions" aria-live="polite" hidden></div>
+                </div>
+                <p id="partial-schedule" class="partial-schedule" hidden>
+                  Расписание за этот день неполное.
+                  <a href="https://chechenenergo.ru/events/mesyacz/" target="_blank" rel="noopener noreferrer">Календарь Чеченэнерго</a>
+                </p>
+              </div>
+              <div id="pager" class="pager" hidden>
+                <button id="previous-notice" class="soft-button icon-button" type="button" aria-label="Предыдущее объявление"><span class="icon previous-icon"></span></button>
+                <span id="notice-count"></span>
+                <button id="next-notice" class="soft-button icon-button" type="button" aria-label="Следующее объявление"><span class="icon next-icon"></span></button>
+              </div>
             </div>
           </section>
         </div>
       </main>
-
-      <footer class="credits" aria-label="Источники карты">
-        <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
-        <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
-      </footer>
     </div>
 
     <section id="subscriptions" aria-label="Подписки на зоны" hidden></section>

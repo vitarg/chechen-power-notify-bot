@@ -34,16 +34,20 @@ function waitForLoad(map) {
 }
 
 function visiblePadding(container) {
-  const sheet = parseFloat(getComputedStyle(container).getPropertyValue('--map-covered-bottom')) || 0;
+  const styles = getComputedStyle(container);
+  const topSheet = parseFloat(styles.getPropertyValue('--map-covered-top')) || 0;
+  const bottomSheet = parseFloat(styles.getPropertyValue('--map-covered-bottom')) || 0;
   const edge = Math.min(22, Math.round(container.clientWidth * 0.055), Math.floor(container.clientHeight / 8));
   return {
-    top: edge, left: edge, right: edge,
-    bottom: Math.min(Math.max(0, sheet) + edge, Math.floor(container.clientHeight * 0.78))
+    top: Math.min(Math.max(0, topSheet) + edge, Math.floor(container.clientHeight * 0.45)),
+    left: edge,
+    right: edge,
+    bottom: Math.min(Math.max(0, bottomSheet) + edge, Math.floor(container.clientHeight * 0.78))
   };
 }
 
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
-export async function createOutageMap(container, {theme = 'light', outageStyle, desktopLayout, onSelect, onMove} = {}) {
+export async function createOutageMap(container, {theme = 'light', outageStyle, desktopLayout, onSelect, onMove, onInteract} = {}) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
@@ -243,7 +247,7 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     syncGlow();
     if (!container.clientWidth || !container.clientHeight) return;
     const padding = visiblePadding(container);
-    const size = [container.clientWidth, container.clientHeight, padding.bottom].join('/');
+    const size = [container.clientWidth, container.clientHeight, padding.top, padding.bottom].join('/');
     if (lastSize === size) return;
     lastSize = size;
     map.resize();
@@ -288,7 +292,10 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
   }
 
   map.on('movestart', event => {
-    if (event.originalEvent) autoFrame = false;
+    if (event.originalEvent) {
+      autoFrame = false;
+      onInteract?.();
+    }
   });
   map.on('moveend', () => {
     zoomTarget = null;
@@ -306,6 +313,7 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
     const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
     if (hit) onSelect?.(hit.properties.id);
+    else onInteract?.();
   });
   const hitLayers = ['district-notice-hit'];
   map.on('mouseenter', hitLayers, () => { map.getCanvas().style.cursor = 'pointer'; });

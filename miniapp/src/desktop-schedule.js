@@ -6,8 +6,8 @@ const dayLabel = new Intl.DateTimeFormat('ru-RU', {
 
 export const desktopLayout = window.matchMedia('(min-width: 960px)');
 
-function coverage(item) {
-  const ids = item.districtIds || [];
+export function coverage(item) {
+  const ids = item?.districtIds || [];
   if (ids.length && ids.every(id => item.fullDistrictIds?.includes(id) || item.zoneId === id)) {
     return [ids.length === 1 ? 'Весь район' : 'Все указанные районы', 'full'];
   }
@@ -15,7 +15,7 @@ function coverage(item) {
   return ['Охват не уточнён', 'unknown'];
 }
 
-function noticeText(item) {
+export function noticeText(item) {
   const [scope, kind] = coverage(item);
   const title = kind === 'full' ? item.title.replace(/^Весь\s+(?=.+район$)/u, '') : item.title;
   const parts = /^([^:]+район):\s*(.+)$/iu.exec(title);
@@ -59,11 +59,10 @@ export function installDesktopSchedule(selectNotice) {
     placeControls() {
       if (desktopLayout.matches) {
         el('schedule-tools').append(days, calendar);
-        document.querySelector('.header').append(subscriptions);
+        el('panel-brand-actions').append(subscriptions);
         later.before(card);
       } else if (card.parentElement === el('schedule-list')) {
-        document.querySelector('.heading').append(calendar);
-        document.querySelector('.map-tools').append(days, subscriptions);
+        document.querySelector('.map-tools').append(days, calendar, subscriptions);
         document.querySelector('.map-hud').append(card);
         earlier.replaceChildren();
         later.replaceChildren();
@@ -73,19 +72,15 @@ export function installDesktopSchedule(selectNotice) {
       el('schedule-date').textContent = dayLabel.format(new Date(date + 'T00:00:00Z'));
     },
     render(items, index) {
+      const restoreCount = el('sidebar-restore-count');
+      if (restoreCount) {
+        restoreCount.textContent = String(items.length);
+        restoreCount.hidden = !items.length;
+      }
       if (!desktopLayout.matches) return;
       el('schedule-count').textContent = items.length;
       earlier.replaceChildren(...items.slice(0, index).map(row));
       later.replaceChildren(...items.slice(index + 1).map((item, i) => row(item, index + 1 + i)));
-      const item = items[index];
-      if (!item) return;
-      const {title, scope, kind} = noticeText(item);
-      if (el('notice-villages').hidden && el('notice-original').hidden) el('notice-title').textContent = title;
-      const time = outageTime(item.startsAt, item.endsAt, item.durationText, ' — ');
-      el('interval').textContent = time?.interval || 'Время не указано';
-      el('notice-duration').textContent = time?.duration || '';
-      el('notice-coverage').textContent = scope;
-      el('notice-coverage').dataset.kind = kind;
     }
   };
 }

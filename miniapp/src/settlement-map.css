@@ -1,40 +1,29 @@
 .settlement-popup .maplibregl-popup-content {
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-float, var(--surface));
   box-shadow: var(--shadow);
   border-radius: 10px;
-  font: 600 14px/1.35 'Inter Variable', sans-serif;
-  padding: 8px 12px;
+  font: 600 13.5px/1.35 'Inter Variable', sans-serif;
+  padding: 7px 11px;
 }
-.settlement-popup:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip { border-bottom-color: var(--surface); }
-.settlement-popup:is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip { border-top-color: var(--surface); }
-.settlement-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--surface); }
-.settlement-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--surface); }
+.settlement-popup:is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip { border-bottom-color: var(--surface-float, var(--surface)); }
+.settlement-popup:is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip { border-top-color: var(--surface-float, var(--surface)); }
+.settlement-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--surface-float, var(--surface)); }
+.settlement-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--surface-float, var(--surface)); }
 #place-picker {
   position: absolute;
-  inset: 10px auto auto 12px;
-  z-index: 2;
+  inset: calc(max(10px, env(safe-area-inset-top), var(--tg-content-safe-area-inset-top, 0px)) + 50px) auto auto 12px;
+  z-index: 4;
   max-width: calc(100% - 24px);
   min-height: 44px;
   font: inherit;
   color: var(--ink);
-  background: var(--surface);
+  background: var(--surface-float, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
 }
 #place-picker:not(:focus) { clip-path: inset(50%); pointer-events: none; }
-@media (width < 620px) {
-  #map-screen:has(#place-picker:focus, .settlement-popup) {
-    grid-template-areas: "header header" "picker picker" "map map" "card card" "credits zoom";
-    grid-template-rows: auto auto minmax(14rem, 1fr) auto auto;
-    overflow-y: auto;
-  }
-  #place-picker:focus {
-    grid-area: picker;
-    position: relative;
-    inset: auto;
-    margin: 0 12px 4px;
-  }
-  #map-screen:has(#place-picker:focus, .settlement-popup) .card {
-    grid-area: card;
-    margin-block: 8px;
-  }
+@media (min-width: 960px) {
+  #place-picker { inset: 16px auto auto 16px; }
 }

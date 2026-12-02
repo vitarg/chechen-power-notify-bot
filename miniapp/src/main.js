@@ -1,6 +1,6 @@
 import './style.css';
 import './desktop.css';
-import {desktopLayout, installDesktopSchedule} from './desktop-schedule.js';
+import {desktopLayout, installDesktopSchedule, noticeText} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
@@ -16,7 +16,6 @@ const demo = query.get('demo') === '1';
 const tunerEnabled = query.get('tuner') === '1';
 const themePreview = demo && ['dark', 'light'].includes(query.get('theme')) ? query.get('theme') : null;
 const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
-const narrowLayout = window.matchMedia('(width < 620px)');
 let today = todayInGrozny();
 let date = today;
 let lastDay = addDays(today, 30);
@@ -33,6 +32,11 @@ let theme;
 let manualTheme = null;
 let dotTuner = null;
 let telegram;
+let sheetCollapsed = true;
+let mapInfoOpen = false;
+let sidebarCollapsed = false;
+let hasRetryError = false;
+
 const launchData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || '';
 const initData = () => telegram?.initData || launchData;
 const zoneApi = createZoneApi({demo, initData});
@@ -54,19 +58,50 @@ const subscriptions = installSubscriptions({
   onNavigate: updateBackButton
 });
 function openSubscriptions() {
+  setMapInfoOpen(false);
   el('map-screen').hidden = true;
   subscriptions.open();
 }
 el('subscriptions-open').addEventListener('click', openSubscriptions);
 
 el('context').textContent = demo ? 'Чечня · демоданные' : 'Чечня · Чеченэнерго';
-if (demo) el('schedule-source').textContent = 'Демонстрационное расписание';
+if (demo) el('schedule-source').textContent = 'Демонстрационное расписание · UTC+3';
 const calendar = installCalendar({
   range: () => ({first: today, last: lastDay}),
   selected: () => date,
   select: chooseDate,
   onToggle: updateBackButton
 });
+
+function setSheetCollapsed(next) {
+  sheetCollapsed = Boolean(next);
+  const card = el('card');
+  card.dataset.collapsed = String(sheetCollapsed);
+  const expanded = String(!sheetCollapsed);
+  const label = sheetCollapsed ? 'Развернуть подробности' : 'Свернуть подробности';
+  for (const id of ['sheet-toggle', 'sheet-chevron']) {
+    const btn = el(id);
+    btn.setAttribute('aria-expanded', expanded);
+    btn.setAttribute('aria-label', label);
+  }
+  if (!sheetCollapsed) el('sheet-body').scrollTop = 0;
+  measureMap();
+  updateBackButton();
+}
+
+function setMapInfoOpen(next) {
+  mapInfoOpen = Boolean(next);
+  el('map-info-popover').hidden = !mapInfoOpen;
+  el('map-info-open').setAttribute('aria-expanded', String(mapInfoOpen));
+  updateBackButton();
+}
+
+function setSidebarCollapsed(next) {
+  sidebarCollapsed = Boolean(next);
+  el('map-screen').dataset.sidebarCollapsed = String(sidebarCollapsed);
+  el('sidebar-expand').hidden = !sidebarCollapsed;
+  measureMap();
+}
 
 function applyTheme() {
   theme = manualTheme || themePreview || telegram?.colorScheme || (desktopLayout.matches || colorScheme.matches ? 'dark' : 'light');
@@ -115,10 +150,8 @@ function syncMap() {
 
 function focusStreet(feature) {
   if (!desktopLayout.matches) {
-    const list = el('notice-streets');
-    list.open = false;
-    list.querySelector('summary').focus({preventScroll: true});
-    measureMap();
+    setSheetCollapsed(true);
+    el('sheet-toggle').focus({preventScroll: true});
   }
   map.focusNotice('streets', feature);
 }
@@ -133,6 +166,7 @@ function districtScope(item) {
 }
 
 function setCardMessage(title, detail = '', retry = false) {
+  hasRetryError = retry;
   desktopSchedule.render([], 0);
   noticeSubscriptions.show(null);
   el('notice').hidden = true;
@@ -143,10 +177,17 @@ function setCardMessage(title, detail = '', retry = false) {
   el('message-detail').hidden = !detail;
   el('retry').hidden = !retry;
   el('calendar-source').hidden = !retry;
+  el('peek-dot').dataset.kind = 'empty';
+  el('peek-time').textContent = title;
+  el('peek-title').textContent = detail;
+  el('peek-count').hidden = true;
+  el('peek-pager').hidden = true;
   el('announcement').textContent = [title, detail].filter(Boolean).join('. ');
+  if (retry) setSheetCollapsed(false);
 }
 
 function renderNotice(refreshSubscriptions = false) {
+  hasRetryError = false;
   const item = notices[index];
   el('message').hidden = true;
   el('notice').hidden = false;
@@ -159,14 +200,16 @@ function renderNotice(refreshSubscriptions = false) {
     ? parts[1].split(',').map(part => /^с\.\s*([\p{Lu}][\p{L}\d -]*)$/u.exec(part.trim())?.[1])
     : [];
   const hasList = names.length >= 3 && names.every(Boolean);
+  const meta = noticeText(item);
   const original = el('notice-original');
   const shortStreetTitle = item.streets?.length && item.title.length > 200 && parts.length > 1 &&
     parts[0].trim().length > 0 && parts[0].length < 100;
+  const displayTitle = hasList || shortStreetTitle ? parts[0].trim() : meta.title;
   if (original.dataset.noticeId !== item.id) original.open = false;
   original.dataset.noticeId = item.id;
   original.hidden = !shortStreetTitle;
   original.querySelector('p').textContent = shortStreetTitle ? item.title : '';
-  el('notice-title').textContent = hasList || shortStreetTitle ? parts[0].trim() : item.title;
+  el('notice-title').textContent = displayTitle;
   villages.hidden = !hasList;
   if (hasList) {
     el('villages-summary').textContent = 'Список сёл (' + names.length + ')';
@@ -177,22 +220,46 @@ function renderNotice(refreshSubscriptions = false) {
     }));
   }
   noticeSubscriptions.show(item, refreshSubscriptions);
-  el('interval').textContent = outageTime(item.startsAt, item.endsAt, item.durationText)?.label || 'Время не указано';
+  const time = outageTime(item.startsAt, item.endsAt, item.durationText, desktopLayout.matches ? ' — ' : '–');
+  const intervalLabel = time?.label || 'Время не указано';
+  el('interval').textContent = time?.interval || intervalLabel;
+  el('notice-duration').textContent = time?.duration || '';
+  el('notice-duration').hidden = !time?.duration;
+
+  const coverageEl = el('notice-coverage');
+  coverageEl.textContent = meta.scope;
+  coverageEl.dataset.kind = meta.kind;
+  coverageEl.hidden = false;
+
   const scope = districtScope(item);
   const scopeNote = el('district-scope');
   scopeNote.textContent = scope;
   scopeNote.hidden = !scope;
   if (hasList) villages.append(scopeNote);
   else villages.after(scopeNote);
+
   const source = el('source');
   source.hidden = !/^https?:\/\//i.test(item.sourceUrl || '');
   if (source.hidden) source.removeAttribute('href');
   else source.href = item.sourceUrl;
-  el('pager').hidden = notices.length < 2;
+
+  const multiple = notices.length >= 2;
+  el('pager').hidden = !multiple;
   el('notice-count').textContent = (index + 1) + ' из ' + notices.length;
   el('previous-notice').disabled = index === 0;
   el('next-notice').disabled = index === notices.length - 1;
-  el('announcement').textContent = item.title + ', ' + el('interval').textContent;
+
+  // Sync compact collapsed sheet peek bar
+  el('peek-dot').dataset.kind = meta.kind;
+  el('peek-time').textContent = intervalLabel;
+  el('peek-title').textContent = hasList ? parts[0].trim() + ' · ' + names.length + ' сёл' : meta.title;
+  el('peek-count').textContent = (index + 1) + '/' + notices.length;
+  el('peek-count').hidden = !multiple;
+  el('peek-pager').hidden = !multiple;
+  el('peek-previous').disabled = index === 0;
+  el('peek-next').disabled = index === notices.length - 1;
+
+  el('announcement').textContent = item.title + ', ' + intervalLabel;
   desktopSchedule.render(notices, index);
   syncMap();
 }
@@ -241,7 +308,7 @@ async function refreshSchedule() {
       let detail = 'Выберите другой день или проверьте карту позже.';
       if (demo) detail = 'Выберите «Сегодня», чтобы посмотреть примеры отключений.';
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
-      setCardMessage('На ' + formatDate(date, true) + ' объявлений пока нет', detail);
+      setCardMessage('На ' + formatDate(date, true) + ' объявлений нет', detail);
     }
   } catch {
     if (request !== current) return;
@@ -281,7 +348,7 @@ function selectNotice(next) {
   index = next;
   renderNotice();
   map?.focusNotice();
-  el('card').scrollTop = 0;
+  el('sheet-body').scrollTop = 0;
 }
 
 el('today').addEventListener('click', () => chooseDate(today));
@@ -289,12 +356,59 @@ el('tomorrow').addEventListener('click', () => chooseDate(addDays(today, 1)));
 el('retry').addEventListener('click', refreshSchedule);
 el('previous-notice').addEventListener('click', () => selectNotice(index - 1));
 el('next-notice').addEventListener('click', () => selectNotice(index + 1));
+el('peek-previous').addEventListener('click', () => selectNotice(index - 1));
+el('peek-next').addEventListener('click', () => selectNotice(index + 1));
+el('sheet-toggle').addEventListener('click', () => setSheetCollapsed(!sheetCollapsed));
+el('sheet-chevron').addEventListener('click', () => setSheetCollapsed(!sheetCollapsed));
 el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
 el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
 el('focus-zone').addEventListener('click', () => {
   if (camera.focused) map?.showOverview();
   else map?.focusNotice();
 });
+el('map-info-open').addEventListener('click', event => {
+  event.stopPropagation();
+  setMapInfoOpen(!mapInfoOpen);
+});
+document.addEventListener('click', event => {
+  if (mapInfoOpen && !event.target.closest('.map-info-wrap')) setMapInfoOpen(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && mapInfoOpen) {
+    setMapInfoOpen(false);
+    el('map-info-open').focus();
+  }
+});
+el('sidebar-collapse').addEventListener('click', () => setSidebarCollapsed(true));
+el('sidebar-expand').addEventListener('click', () => setSidebarCollapsed(false));
+
+// Touch gestures for mobile sheet: swipe up/down to expand/collapse, swipe left/right on peek bar to switch notice.
+let touchStart = null;
+el('card').addEventListener('touchstart', event => {
+  if (desktopLayout.matches || event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  touchStart = {
+    x: touch.clientX,
+    y: touch.clientY,
+    onBar: Boolean(event.target.closest('.sheet-bar')),
+    scrolledTop: el('sheet-body').scrollTop <= 0
+  };
+}, {passive: true});
+el('card').addEventListener('touchend', event => {
+  if (!touchStart || desktopLayout.matches) return;
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - touchStart.x;
+  const dy = touch.clientY - touchStart.y;
+  const absX = Math.abs(dx);
+  const absY = Math.abs(dy);
+  if (absY > 32 && absY > absX) {
+    if (dy < 0 && sheetCollapsed) setSheetCollapsed(false);
+    else if (dy > 0 && !sheetCollapsed && (touchStart.onBar || touchStart.scrolledTop)) setSheetCollapsed(true);
+  } else if (sheetCollapsed && touchStart.onBar && absX > 42 && absX > absY * 1.3 && notices.length > 1) {
+    selectNotice(dx < 0 ? index + 1 : index - 1);
+  }
+  touchStart = null;
+}, {passive: true});
 
 applyTheme();
 desktopLayout.addEventListener('change', () => {
@@ -314,6 +428,8 @@ connectTelegram(webApp => {
     telegram.BackButton.onClick(() => {
       if (subscriptions.active) subscriptions.back();
       else if (calendar.open) calendar.close();
+      else if (mapInfoOpen) setMapInfoOpen(false);
+      else if (!desktopLayout.matches && !sheetCollapsed) setSheetCollapsed(true);
       else if (camera.focused) map?.showOverview();
       else openSubscriptions();
     });
@@ -329,10 +445,17 @@ setInterval(refreshAfterResume, 60000);
 function measureMap() {
   if (el('map-screen').hidden) return;
   const container = el('map');
-  const covered = narrowLayout.matches
-    ? container.getBoundingClientRect().bottom - el('card').getBoundingClientRect().top + 10
-    : 0;
-  container.style.setProperty('--map-covered-bottom', Math.max(0, covered) + 'px');
+  const rect = container.getBoundingClientRect();
+  let coveredTop = 0;
+  let coveredBottom = 0;
+  if (!desktopLayout.matches) {
+    const tools = document.querySelector('.map-tools');
+    if (tools) coveredTop = Math.max(0, tools.getBoundingClientRect().bottom - rect.top + 8);
+    const cardRect = el('card').getBoundingClientRect();
+    if (cardRect.height > 0) coveredBottom = Math.max(0, rect.bottom - cardRect.top + 8);
+  }
+  container.style.setProperty('--map-covered-top', Math.round(coveredTop) + 'px');
+  container.style.setProperty('--map-covered-bottom', Math.round(coveredBottom) + 'px');
   map?.resize();
 }
 const observer = new ResizeObserver(measureMap);
@@ -352,7 +475,12 @@ async function startMap() {
     const outageStyle = tunerMod?.loadSavedOutageStyle();
     map = await createOutageMap(el('map'), {
       theme, outageStyle, desktopLayout, onMove: updateCamera,
+      onInteract() {
+        if (mapInfoOpen) setMapInfoOpen(false);
+        if (!desktopLayout.matches && !sheetCollapsed && !hasRetryError) setSheetCollapsed(true);
+      },
       onSelect(id) {
+        if (mapInfoOpen) setMapInfoOpen(false);
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
         if (!notices[index] || !covers(notices[index])) {
           const next = notices.findIndex(covers);
@@ -361,6 +489,8 @@ async function startMap() {
           renderNotice();
           if (desktopLayout.matches) el('card').scrollIntoView({block: 'nearest'});
         }
+        if (desktopLayout.matches && sidebarCollapsed) setSidebarCollapsed(false);
+        if (!desktopLayout.matches) setSheetCollapsed(false);
         map.focusNotice('districts');
       }
     });
@@ -383,6 +513,7 @@ async function startMap() {
     el('map-message').hidden = false;
     el('map-message').textContent = 'Не удалось открыть карту. Расписание остаётся доступным.';
     document.querySelector('.zoom').hidden = true;
+    if (!desktopLayout.matches) setSheetCollapsed(false);
   }
 }
 const view = query.get('view');
