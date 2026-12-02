@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from urllib.parse import urlencode
+
+import pytest
+from aiogram.enums import ChatType
+from aiohttp.test_utils import TestClient, TestServer
+
+from app.admin import service as admin_service
+from app.admin.logging_hub import AdminLogHub
+from app.bot.handlers import admin_panel
+from app.config import Settings
+from app.miniapp.web import MOSCOW, create_app
+from app.services.container import AppContainer
+
+BOT_TOKEN = "123456:test-admin-token"
+ADMIN_ID = 777001
+USER_ID = 888002
+
+
+def make_settings(**overrides) -> Settings:
+    base = {
+        "BOT_TOKEN": BOT_TOKEN,
+        "DATABASE_URL": "postgresql+asyncpg://u:p@127.0.0.1:5432/db",
+        "ADMIN_IDS": [ADMIN_ID],
+        "ADMIN_TOKEN": "super-secret-admin-key",
+        "CHANNEL_ID": "@chechen_power_channel",
+        "MINIAPP_URL": "https://power.example.org/miniapp/",
+    }
+    base.update(overrides)
+    return Settings(**base)
+
+
+def make_tma_header(user_id: int, first_name: str = "Admin") -> dict[str, str]:
+    auth_date = str(int(datetime.now(MOSCOW).timestamp()))
+    user_json = json.dumps({"id": user_id, "first_name": first_name, "username": "owner"})
+    params = {"auth_date": auth_date, "user": user_json}
+    data_check = "\n".join(f"{k}={v}" for k, v in sorted(params.items()))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    sig = hmac.new(secret, data_check.encode(), hashlib.sha256).hexdigest()
+    init_data = urlencode({**params, "hash": sig})
+    return {"Authorization": f"tma {init_data}"}
+
+
+@pytest.fixture
+def fake_session_factory():
+    session = AsyncMock()
+    cm = AsyncMock()
+    cm.__aenter__.return_value = session
+    cm.__aexit__.return_value = False
+    factory = Mock(return_value=cm)
+    return factory, session
+
+
+@pytest.mark.asyncio
+async def test_admin_auth_modes_and_static_assets(fake_session_factory):
+    factory, _ = fake_session_factory
+    settings = make_settings()
+    bot = AsyncMock()
+    log_hub = AdminLogHub(settings=settings, session_factory=None, bot=bot)
+    container = AppContainer(settings=settings, session_factory=factory, bot=bot, log_hub=log_hub)
+    app = create_app(factory, container=container)
+
+    async with TestClient(TestServer(app)) as client:
+        # Без авторизации
+        assert (await client.get("/admin/api/me")).status == 401
+        # Неверный токен
+        assert (await client.get("/admin/api/me", headers={"Authorization": "Bearer wrong"})).status == 401
+        # Верный Bearer-токен
+        resp = await client.get("/admin/api/me", headers={"Authorization": "Bearer super-secret-admin-key"})
+        assert resp.status == 200
+        body = await resp.json()
+        assert body["authMode"] == "token"
+
+        # TMA от обычного пользователя -> 403
+        resp_user = await client.get("/admin/api/me", headers=make_tma_header(USER_ID, "User"))
+        assert resp_user.status == 403
+
+        # TMA от админа -> 200
+        resp_admin = await client.get("/admin/api/me", headers=make_tma_header(ADMIN_ID, "Mansur"))
+        assert resp_admin.status == 200
+        body_admin = await resp_admin.json()
+        assert body_admin["authMode"] == "tma"
+        assert body_admin["telegramId"] == ADMIN_ID
+
+        # Статика админки
+        html = await client.get("/admin/")
+        assert html.status == 200
+        assert "Панель управления" in await html.text()
+        assert (await client.get("/admin/admin.css")).status == 200
+        assert (await client.get("/admin/admin.js")).status == 200
+
+
+@pytest.mark.asyncio
+async def test_overview_stats_calculates_channel_popular_zones_and_multi_zone_users():
+    admin_service.clear_channel_cache()
+    settings = make_settings()
+    now = datetime.now(settings.tz)
+
+    def make_sub(display_name: str, normalized_name: str):
+        return SimpleNamespace(display_name=display_name, normalized_name=normalized_name)
+
+    def make_user(uid: int, *, active: bool = True, created_at=None, subs=None, addrs=None):
+        return SimpleNamespace(
+            id=uid,
+            telegram_id=1000 + uid,
+            first_name=f"User{uid}",
+            username=f"user{uid}",
+            is_active=active,
+            created_at=created_at or now,
+            updated_at=now,
+            zone_subscriptions=subs or [],
+            addresses=addrs or [],
+        )
+
+    users = [
+        # 0 зон
+        make_user(1, created_at=now - timedelta(days=40)),
+        # 1 зона: Ахматовский
+        make_user(2, created_at=now - timedelta(days=2), subs=[make_sub("Ахматовский район", "ахматовский район")]),
+        # 2 зоны: Ахматовский + Байсангуровский
+        make_user(
+            3,
+            created_at=now - timedelta(hours=3),
+            subs=[
+                make_sub("Ахматовский район", "ахматовский район"),
+                make_sub("Байсангуровский район", "байсангуровский район"),
+            ],
+            addrs=[SimpleNamespace(id=1)],
+        ),
+        # 3 зоны: Ахматовский + Байсангуровский + г. Аргун (неактивный)
+        make_user(
+            4,
+            active=False,
+            created_at=now - timedelta(days=10),
+            subs=[
+                make_sub("Ахматовский район", "ахматовский район"),
+                make_sub("Байсангуровский район", "байсангуровский район"),
+                make_sub("г. Аргун", "аргун"),
+            ],
+        ),
+    ]
+
+    snap_24h = SimpleNamespace(channel_subscribers=1450)
+    snap_7d = SimpleNamespace(channel_subscribers=1300)
+    last_check = SimpleNamespace(
+        status="success",
+        checked_at=now,
+        last_success_at=now,
+        consecutive_errors=0,
+        error_message=None,
+    )
+
+    session = AsyncMock()
+    session.scalars = AsyncMock(return_value=users)
+    session.scalar = AsyncMock(
+        side_effect=[
+            42,       # total_notifications
+            5,        # notifications_24h
+            18,       # notifications_7d
+            12,       # outages_total
+            35,       # active_segments
+            last_check,  # repo.last_source_check
+            snap_24h, # snap_24h
+            snap_7d,  # snap_7d
+        ]
+    )
+    exec_result = Mock()
+    exec_result.all.return_value = [("initial", 20), ("reminder", 22)]
+    session.execute = AsyncMock(return_value=exec_result)
+
+    bot = AsyncMock()
+    bot.get_chat_member_count = AsyncMock(return_value=1500)
+    bot.get_chat = AsyncMock(return_value=SimpleNamespace(title="Отключения ЧР", username="chechen_power_channel"))
+
+    overview = await admin_service.get_overview_stats(session, bot=bot, settings=settings)
+
+    assert overview["bot"]["totalUsers"] == 4
+    assert overview["bot"]["activeUsers"] == 3
+    assert overview["bot"]["inactiveUsers"] == 1
+    assert overview["bot"]["subscribedUsers"] == 3
+    assert overview["bot"]["withoutSubscriptions"] == 1
+    assert overview["bot"]["newLast24h"] == 1
+    assert overview["bot"]["newLast7d"] == 2
+
+    assert overview["channel"]["subscribers"] == 1500
+    assert overview["channel"]["delta24h"] == 50
+    assert overview["channel"]["delta7d"] == 200
+    assert overview["channel"]["title"] == "Отключения ЧР"
+
+    subs = overview["subscriptions"]
+    assert subs["totalSubscriptions"] == 6
+    assert subs["multiZoneUsers"] == 2
+    assert subs["multiZoneSharePct"] == 66.7
+    assert subs["topZones"][0]["name"] == "Ахматовский район"
+    assert subs["topZones"][0]["subscribers"] == 3
+    assert subs["popularPairs"][0]["users"] == 2
+
+    dist = {item["bucket"]: item["count"] for item in subs["distribution"]}
+    assert dist == {"0": 1, "1": 1, "2": 1, "3": 1, "4+": 0}
+
+
+@pytest.mark.asyncio
+async def test_log_hub_captures_logs_and_sends_telegram_alerts_with_dedup():
+    settings = make_settings(ADMIN_LOG_CHAT_ID=-100999888)
+    bot = AsyncMock()
+    hub = AdminLogHub(settings=settings, session_factory=None, bot=bot)
+
+    await hub.record_event("INFO", "bot", "Новый пользователь", notify_telegram=True)
+    # Дубль того же сообщения в пределах 60 сек не должен спамить в Telegram
+    await hub.record_event("INFO", "bot", "Новый пользователь", notify_telegram=True)
+    assert bot.send_message.await_count == 1
+    assert bot.send_message.await_args.args[0] == -100999888
+
+    # Проверка фильтрации memory-буфера
+    record = logging.LogRecord("app.services.sync", logging.WARNING, __file__, 1, "Медленный ответ источника", (), None)
+    hub.push_from_logging(record)
+    warnings_only = hub.recent_memory_logs(level="WARNING")
+    assert len(warnings_only) == 1
+    assert warnings_only[0]["category"] == "sync"
+
+    sent = await hub.send_test_alert()
+    assert sent == 1
+    assert bot.send_message.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_admin_command_in_bot_sends_webapp_button_only_to_admin(fake_session_factory, monkeypatch):
+    factory, _ = fake_session_factory
+    settings = make_settings()
+    bot = AsyncMock()
+    container = AppContainer(settings=settings, session_factory=factory, bot=bot)
+
+    sample_overview = {
+        "bot": {"totalUsers": 10, "activeUsers": 9, "newLast7d": 3, "subscribedUsers": 7},
+        "channel": {"configured": True, "subscribers": 500, "delta24h": 12, "error": None},
+        "subscriptions": {
+            "totalSubscriptions": 14,
+            "multiZoneUsers": 4,
+            "multiZoneSharePct": 57.1,
+            "topZones": [{"name": "Ахматовский район", "subscribers": 5, "sharePct": 71.4}],
+        },
+        "notifications": {"total": 100, "last7d": 20},
+    }
+    monkeypatch.setattr(admin_service, "get_overview_stats", AsyncMock(return_value=sample_overview))
+
+    # Не-админ не получает ответ
+    msg_user = AsyncMock()
+    msg_user.from_user = SimpleNamespace(id=USER_ID)
+    msg_user.chat = SimpleNamespace(type=ChatType.PRIVATE)
+    await admin_panel(msg_user, container)
+    msg_user.answer.assert_not_awaited()
+
+    # Админ получает сводку + кнопку WebApp на /admin/
+    msg_admin = AsyncMock()
+    msg_admin.from_user = SimpleNamespace(id=ADMIN_ID)
+    msg_admin.chat = SimpleNamespace(type=ChatType.PRIVATE)
+    await admin_panel(msg_admin, container)
+    msg_admin.answer.assert_awaited_once()
+    text = msg_admin.answer.await_args.args[0]
+    markup = msg_admin.answer.await_args.kwargs["reply_markup"]
+    assert "Канал: 500 подписчиков (+12 за 24ч)" in text
+    assert "Несколько районов (2+): 4 чел." in text
+    assert markup.inline_keyboard[0][0].web_app.url == "https://power.example.org/admin/"

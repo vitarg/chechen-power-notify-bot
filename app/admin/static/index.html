@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Админка · Отключения света</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+  <div id="auth-screen" class="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="auth-badge">Личная админка</div>
+      <h1>Вход в панель управления</h1>
+      <p class="muted" id="auth-subtitle">
+        Откройте эту страницу внутри Telegram-бота командой <code>/admin</code> или введите секретный <code>ADMIN_TOKEN</code> для входа из браузера.
+      </p>
+      <form id="token-form" class="token-form">
+        <label for="token-input">Секретный токен</label>
+        <input id="token-input" type="password" autocomplete="current-password" placeholder="Введите ADMIN_TOKEN" required>
+        <button type="submit" class="btn btn-primary">Войти</button>
+      </form>
+      <p id="auth-error" class="error-text" hidden></p>
+    </div>
+  </div>
+
+  <div id="app" class="shell" hidden>
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot" id="source-dot"></span>
+          <div>
+            <h1>Панель управления</h1>
+            <div class="subline" id="identity-line">Загрузка…</div>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refresh-btn" class="btn btn-ghost" title="Обновить данные">↻ Обновить</button>
+        <button id="theme-btn" class="btn btn-ghost" title="Сменить тему">◐</button>
+        <button id="logout-btn" class="btn btn-ghost" hidden title="Выйти">Выйти</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" data-tab="overview">Обзор</button>
+      <button class="tab" data-tab="charts">Графики</button>
+      <button class="tab" data-tab="users">Пользователи</button>
+      <button class="tab" data-tab="logs">Логи</button>
+      <button class="tab" data-tab="ops">Синхронизация и рассылка</button>
+    </nav>
+
+    <main class="content">
+      <!-- ОБЗОР -->
+      <section class="panel is-active" data-panel="overview">
+        <div class="kpi-grid" id="kpi-grid"></div>
+
+        <div class="two-col">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Популярные районы и зоны</h2>
+                <p class="muted">Топ зон по количеству подписчиков</p>
+              </div>
+              <span class="pill" id="unique-zones-pill">—</span>
+            </div>
+            <div id="top-zones-list" class="bar-list"></div>
+          </article>
+
+          <div class="stack">
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Сколько зон у одного пользователя</h2>
+                  <p class="muted">Охват и одновременные подписки в нескольких районах</p>
+                </div>
+                <span class="pill pill-accent" id="multi-zone-pill">—</span>
+              </div>
+              <div id="distribution-list" class="bar-list"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <h2>Частые комбинации районов</h2>
+                  <p class="muted">Какие зоны чаще всего выбирают вместе</p>
+                </div>
+              </div>
+              <div id="pairs-list" class="pairs-list"></div>
+            </article>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Уведомления и отключения</h2>
+                <p class="muted">Сводка по отправкам и публикациям</p>
+              </div>
+            </div>
+            <div id="notifications-summary" class="mini-stats"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Источник данных</h2>
+                <p class="muted">Статус парсинга Чеченэнерго</p>
+              </div>
+              <button id="snapshot-btn" class="btn btn-sm">Снять снимок метрик</button>
+            </div>
+            <div id="source-summary" class="source-summary"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ГРАФИКИ -->
+      <section class="panel" data-panel="charts">
+        <div class="toolbar">
+          <div class="seg-group" id="period-group">
+            <button class="seg" data-days="7">7 дней</button>
+            <button class="seg" data-days="14">14 дней</button>
+            <button class="seg is-active" data-days="30">30 дней</button>
+            <button class="seg" data-days="90">90 дней</button>
+          </div>
+          <span class="muted" id="charts-hint">Динамика по дням</span>
+        </div>
+
+        <div class="charts-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Пользователи бота</h2>
+                <p class="muted">Общее число пользователей по дням</p>
+              </div>
+              <span class="pill" id="chart-bot-latest">—</span>
+            </div>
+            <div id="chart-bot-total" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Новые пользователи в день</h2>
+                <p class="muted">Ежедневный приток в бот</p>
+              </div>
+              <span class="pill" id="chart-bot-new-sum">—</span>
+            </div>
+            <div id="chart-bot-new" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Подписчики канала</h2>
+                <p class="muted">Динамика по почасовым снимкам</p>
+              </div>
+              <span class="pill" id="chart-channel-latest">—</span>
+            </div>
+            <div id="chart-channel" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Отправленные уведомления</h2>
+                <p class="muted">Количество доставок по дням</p>
+              </div>
+              <span class="pill" id="chart-notif-sum">—</span>
+            </div>
+            <div id="chart-notif" class="chart-box"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ПОЛЬЗОВАТЕЛИ -->
+      <section class="panel" data-panel="users">
+        <div class="toolbar wrap">
+          <input id="users-search" class="input" type="search" placeholder="Поиск по имени, @username, ID или району…">
+          <select id="users-filter" class="select">
+            <option value="all">Все пользователи</option>
+            <option value="subscribed">С подписками (1+)</option>
+            <option value="multi_zone">Несколько районов (2+)</option>
+            <option value="no_subs">Без подписок</option>
+            <option value="inactive">Неактивные / заблокировали</option>
+          </select>
+          <span class="muted" id="users-count">—</span>
+        </div>
+        <div id="users-list" class="users-list"></div>
+        <div class="pager" id="users-pager"></div>
+      </section>
+
+      <!-- ЛОГИ -->
+      <section class="panel" data-panel="logs">
+        <div class="toolbar wrap">
+          <select id="logs-level" class="select">
+            <option value="ALL">Все уровни</option>
+            <option value="ERROR">ERROR</option>
+            <option value="WARNING">WARNING</option>
+            <option value="INFO">INFO</option>
+          </select>
+          <select id="logs-category" class="select">
+            <option value="all">Все категории</option>
+            <option value="sync">sync</option>
+            <option value="bot">bot</option>
+            <option value="miniapp">miniapp</option>
+            <option value="broadcast">broadcast</option>
+            <option value="admin">admin</option>
+            <option value="system">system</option>
+          </select>
+          <input id="logs-search" class="input" type="search" placeholder="Поиск по тексту лога…">
+          <label class="toggle">
+            <input id="logs-autorefresh" type="checkbox" checked>
+            <span>Автообновление (5с)</span>
+          </label>
+          <button id="test-alert-btn" class="btn btn-sm">Тест алерта в Telegram</button>
+        </div>
+        <div id="logs-list" class="logs-list"></div>
+      </section>
+
+      <!-- СИНХРОНИЗАЦИЯ И РАССЫЛКА -->
+      <section class="panel" data-panel="ops">
+        <div class="two-col">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Синхронизация с Чеченэнерго</h2>
+                <p class="muted">Ручной запуск и последние проверки</p>
+              </div>
+            </div>
+            <div class="actions-row">
+              <button id="sync-run-btn" class="btn btn-primary">Запустить синхронизацию</button>
+              <button id="sync-dry-btn" class="btn">Dry-run (без отправки)</button>
+            </div>
+            <div id="sync-result" class="notice" hidden></div>
+            <div id="checks-list" class="checks-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Рассылка пользователям</h2>
+                <p class="muted">Сообщение уйдёт всем активным пользователям бота</p>
+              </div>
+            </div>
+            <form id="broadcast-form" class="broadcast-form">
+              <textarea id="broadcast-text" rows="5" placeholder="Введите текст рассылки…" required></textarea>
+              <div class="actions-row">
+                <button type="submit" class="btn btn-primary" id="broadcast-send-btn">Отправить рассылку</button>
+                <span class="muted" id="broadcast-audience"></span>
+              </div>
+            </form>
+            <div id="broadcast-result" class="notice" hidden></div>
+            <h3 class="section-sub">История рассылок</h3>
+            <div id="broadcasts-list" class="checks-list"></div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/admin/admin.js"></script>
+</body>
+</html>

@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+from urllib.parse import urlsplit, urlunsplit
+
 from aiogram import Dispatcher, F, Router
 from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from app.admin import service as admin_service
+from app.admin.logging_hub import AdminLogHub
 from app.bot.keyboards import (
     address_confirm_keyboard,
     addresses_keyboard,
+    admin_panel_keyboard,
     broadcast_confirm_keyboard,
     miniapp_keyboard,
     zone_catalog_keyboard,
@@ -37,9 +43,17 @@ def _is_admin(container: AppContainer, telegram_id: int) -> bool:
     return telegram_id in container.settings.admin_ids
 
 
+def _get_log_hub(container: AppContainer) -> AdminLogHub | None:
+    hub = getattr(container, "log_hub", None)
+    return hub if isinstance(hub, AdminLogHub) else None
+
+
 @user_router.message(Command("start"))
 async def start(message: Message, state: FSMContext, container: AppContainer) -> None:
+    is_new_user = False
     async with container.session_factory() as session:
+        existing = await repo.get_user_by_telegram_id(session, message.from_user.id)
+        is_new_user = existing is None
         await repo.upsert_user(
             session,
             telegram_id=message.from_user.id,
@@ -47,6 +61,16 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
             username=message.from_user.username,
         )
         await session.commit()
+    if is_new_user and (hub := _get_log_hub(container)) is not None:
+        who = message.from_user.first_name or "Без имени"
+        uname = f" (@{message.from_user.username})" if message.from_user.username else ""
+        await hub.record_event(
+            "INFO",
+            "bot",
+            f"Новый пользователь бота: {who}{uname} [ID {message.from_user.id}]",
+            details={"telegram_id": message.from_user.id, "username": message.from_user.username},
+            notify_telegram=True,
+        )
     await state.set_state(AddAddress.waiting_for_title)
     map_url = container.settings.miniapp_url
     if map_url and message.chat.type == ChatType.PRIVATE:
@@ -284,10 +308,18 @@ async def add_zone_subscription(
         )
         await session.commit()
     if created:
+        if (hub := _get_log_hub(container)) is not None:
+            await hub.record_event(
+                "INFO",
+                "bot",
+                f"Подписка на зону «{entry.display_name}» (бот) · ID {callback.from_user.id}",
+                details={"telegram_id": callback.from_user.id, "zone": entry.display_name},
+            )
         sent = await SyncService(
             settings=container.settings,
             session_factory=container.session_factory,
             bot=container.bot,
+            log_hub=_get_log_hub(container),
         ).notify_known_segments_for_user(callback.from_user.id)
         suffix = f" Уже известных уведомлений: {sent}." if sent else ""
         status = f"Подписка добавлена: {entry.display_name}.{suffix}"
@@ -355,6 +387,31 @@ async def delete_me(message: Message, container: AppContainer) -> None:
     await message.answer("Ваши данные удалены." if deleted else "Данных для удаления не найдено.")
 
 
+@admin_router.message(Command("admin"))
+async def admin_panel(message: Message, container: AppContainer) -> None:
+    if not _is_admin(container, message.from_user.id):
+        return
+    async with container.session_factory() as session:
+        overview = await admin_service.get_overview_stats(
+            session,
+            bot=container.bot,
+            settings=container.settings,
+        )
+    text = _format_admin_overview(overview)
+    admin_url = _admin_webapp_url(container.settings.miniapp_url)
+    reply_markup = (
+        admin_panel_keyboard(admin_url)
+        if admin_url and message.chat.type == ChatType.PRIVATE
+        else None
+    )
+    if not admin_url:
+        text += (
+            "\n\nДля открытия веб-админки внутри Telegram задайте MINIAPP_URL в .env "
+            "(или откройте /admin/ в браузере по ADMIN_TOKEN)."
+        )
+    await message.answer(text, reply_markup=reply_markup)
+
+
 @admin_router.message(Command("sync"))
 async def sync(message: Message, container: AppContainer) -> None:
     if not _is_admin(container, message.from_user.id):
@@ -363,6 +420,7 @@ async def sync(message: Message, container: AppContainer) -> None:
         settings=container.settings,
         session_factory=container.session_factory,
         bot=container.bot,
+        log_hub=container.log_hub,
     ).sync(dry_run=False)
     await message.answer(_format_sync_result(result))
 
@@ -375,6 +433,7 @@ async def sync_dry_run(message: Message, container: AppContainer) -> None:
         settings=container.settings,
         session_factory=container.session_factory,
         bot=container.bot,
+        log_hub=container.log_hub,
     ).sync(dry_run=True)
     await message.answer(_format_sync_result(result))
 
@@ -399,10 +458,12 @@ async def stats(message: Message, container: AppContainer) -> None:
     if not _is_admin(container, message.from_user.id):
         return
     async with container.session_factory() as session:
-        values = await repo.stats(session)
-    labels = {"users": "Пользователи", "addresses": "Адреса", "outages": "Отключения",
-              "segments": "Участки отключений", "notifications": "Уведомления"}
-    await message.answer("\n".join(f"{labels[key]}: {value}" for key, value in values.items()))
+        overview = await admin_service.get_overview_stats(
+            session,
+            bot=container.bot,
+            settings=container.settings,
+        )
+    await message.answer(_format_admin_overview(overview))
 
 
 @admin_router.message(Command("sources"))
@@ -481,14 +542,70 @@ async def broadcast_send(callback: CallbackQuery, container: AppContainer) -> No
             return
         users = await repo.get_all_active_users(session)
         sent = 0
+        failed = 0
         for user in users:
-            await container.bot.send_message(user.telegram_id, broadcast.text)
-            sent += 1
+            try:
+                await container.bot.send_message(user.telegram_id, broadcast.text)
+                sent += 1
+            except TelegramForbiddenError:
+                user.is_active = False
+                failed += 1
+            except TelegramAPIError:
+                failed += 1
         broadcast.status = "sent"
         broadcast.sent_count = sent
         await session.commit()
+    if (hub := _get_log_hub(container)) is not None:
+        await hub.record_event(
+            "INFO",
+            "broadcast",
+            f"Рассылка #{broadcast_id} (из бота): доставлено {sent}, ошибок {failed}.",
+        )
     await callback.answer("Отправлено")
-    await callback.message.answer(f"Рассылка отправлена. Получателей: {sent}")
+    suffix = f", ошибок: {failed}" if failed else ""
+    await callback.message.answer(f"Рассылка отправлена. Получателей: {sent}{suffix}")
+
+
+def _admin_webapp_url(miniapp_url: str | None) -> str | None:
+    if not miniapp_url:
+        return None
+    parsed = urlsplit(miniapp_url)
+    return urlunsplit((parsed.scheme, parsed.netloc, "/admin/", "", ""))
+
+
+def _format_admin_overview(overview: dict) -> str:
+    bot_info = overview["bot"]
+    ch = overview["channel"]
+    subs = overview["subscriptions"]
+    notif = overview["notifications"]
+
+    lines = ["Сводка проекта"]
+    if ch["configured"] and ch["subscribers"] is not None:
+        delta = f" ({ch['delta24h']:+d} за 24ч)" if ch.get("delta24h") is not None else ""
+        lines.append(f"Канал: {ch['subscribers']} подписчиков{delta}")
+    elif ch["configured"]:
+        lines.append(f"Канал: ошибка ({ch.get('error') or 'нет доступа'})")
+    else:
+        lines.append("Канал: не настроен (укажите CHANNEL_ID в .env)")
+
+    lines.append(
+        f"Бот: {bot_info['totalUsers']} всего · {bot_info['activeUsers']} активных · +{bot_info['newLast7d']} за 7д"
+    )
+    lines.append(
+        f"Подписки на зоны: {bot_info['subscribedUsers']} чел. ({subs['totalSubscriptions']} подписок)"
+    )
+    lines.append(
+        f"Несколько районов (2+): {subs['multiZoneUsers']} чел. ({subs['multiZoneSharePct']}% от подписчиков)"
+    )
+    lines.append(f"Уведомлений: {notif['total']} всего · {notif['last7d']} за 7д")
+
+    top_zones = subs.get("topZones", [])[:5]
+    if top_zones:
+        lines.append("")
+        lines.append("Топ районов/зон:")
+        for idx, z in enumerate(top_zones, 1):
+            lines.append(f"{idx}. {z['name']} — {z['subscribers']} ({z['sharePct']}%)")
+    return "\n".join(lines)
 
 
 def _format_sync_result(result) -> str:

@@ -14,6 +14,8 @@ from asyncpg import PostgresError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.admin.logging_hub import AdminLogHub
+from app.admin.routes import register_admin_routes
 from app.db import repositories as repo
 from app.domain import SourceCheckStatus
 from app.jobs.scheduler import source_sync_trigger
@@ -157,7 +159,7 @@ def create_app(
                     session, telegram_id=telegram_user.id, first_name=telegram_user.first_name,
                     username=telegram_user.username,
                 )
-                saved_zone, _ = await repo.add_user_zone_subscription(
+                saved_zone, created = await repo.add_user_zone_subscription(
                     session, user=user, display_name=entry.display_name
                 )
                 subscription = {"name": saved_zone.display_name, "key": key}
@@ -165,7 +167,20 @@ def create_app(
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot complete mini app subscription request", exc_info=True)
             return _json({"error": "source_unavailable"}, status=503)
-        sync = SyncService(settings=container.settings, session_factory=container.session_factory, bot=container.bot)
+        log_hub = container.log_hub if isinstance(getattr(container, "log_hub", None), AdminLogHub) else None
+        if created and log_hub is not None:
+            await log_hub.record_event(
+                "INFO",
+                "miniapp",
+                f"Подписка на зону «{saved_zone.display_name}» (Mini App) · ID {telegram_user.id}",
+                details={"telegram_id": telegram_user.id, "zone": saved_zone.display_name},
+            )
+        sync = SyncService(
+            settings=container.settings,
+            session_factory=container.session_factory,
+            bot=container.bot,
+            log_hub=log_hub,
+        )
         try:
             await sync.notify_known_segments_for_user(telegram_user.id)
         except (OSError, PostgresError, SQLAlchemyError, TelegramAPIError):
@@ -195,6 +210,7 @@ def create_app(
     app.router.add_delete("/miniapp/api/zones", zones)
     app.router.add_get("/miniapp", index_redirect)
     app.router.add_get("/miniapp/{path:.*}", static)
+    register_admin_routes(app, container)
     return app
 
 

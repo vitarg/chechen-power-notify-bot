@@ -29,6 +29,25 @@ class Settings(BaseSettings):
     miniapp_url: str | None = Field(default=None, alias="MINIAPP_URL")
     miniapp_host: str = Field(default="127.0.0.1", alias="MINIAPP_HOST")
     miniapp_port: int = Field(default=8080, ge=1, le=65535, alias="MINIAPP_PORT")
+    admin_token: str | None = Field(default=None, alias="ADMIN_TOKEN")
+    channel_id: str | None = Field(default=None, alias="CHANNEL_ID")
+    admin_log_chat_id: int | None = Field(default=None, alias="ADMIN_LOG_CHAT_ID")
+    admin_notify_events: bool = Field(default=True, alias="ADMIN_NOTIFY_EVENTS")
+
+    @field_validator("admin_token", "channel_id", mode="before")
+    @classmethod
+    def parse_optional_str(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        text = str(value).strip()
+        return text or None
+
+    @field_validator("admin_log_chat_id", mode="before")
+    @classmethod
+    def parse_optional_int(cls, value: object) -> int | None:
+        if value is None or str(value).strip() == "":
+            return None
+        return int(str(value).strip())
 
     @field_validator("miniapp_url", mode="before")
     @classmethod

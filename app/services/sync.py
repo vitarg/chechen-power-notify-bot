@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramForbiddenError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.admin.logging_hub import AdminLogHub
 from app.config import Settings
 from app.db import repositories as repo
 from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
@@ -35,10 +37,12 @@ class SyncService:
         settings: Settings,
         session_factory: async_sessionmaker[AsyncSession],
         bot: Bot,
+        log_hub: AdminLogHub | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
         self.bot = bot
+        self.log_hub = log_hub
         self.source = ChechenenergoClient(settings.source_api_url)
 
     async def sync(self, *, dry_run: bool = False) -> SyncResult:
@@ -55,6 +59,13 @@ class SyncService:
                 await session.commit()
             if check.consecutive_errors >= self.settings.error_alert_threshold:
                 await self._notify_admins_about_source_error(str(exc), check.consecutive_errors)
+            if self.log_hub is not None:
+                await self.log_hub.record_event(
+                    "ERROR",
+                    "sync",
+                    f"Ошибка синхронизации с источником (подряд: {check.consecutive_errors}): {exc}",
+                    notify_telegram=False,
+                )
             return SyncResult(0, 0, 0, dry_run=dry_run, error=str(exc))
 
         if dry_run:
@@ -84,11 +95,28 @@ class SyncService:
             )
             await session.commit()
 
-        return SyncResult(
+        result = SyncResult(
             events_found=len(events),
             segments_found=sum(len(event.segments) for event in events),
             notifications_sent=sent,
         )
+        if self.log_hub is not None:
+            msg = (
+                f"Синхронизация завершена: объявлений {result.events_found}, "
+                f"участков {result.segments_found}, уведомлений {result.notifications_sent}."
+            )
+            await self.log_hub.record_event(
+                "INFO",
+                "sync",
+                msg,
+                details={
+                    "events": result.events_found,
+                    "segments": result.segments_found,
+                    "notifications": result.notifications_sent,
+                },
+                notify_telegram=result.notifications_sent > 0,
+            )
+        return result
 
     async def send_today_reminders(self) -> int:
         today = datetime.now(self.settings.tz).date()
@@ -160,10 +188,15 @@ class SyncService:
         if notification is None:
             return 0
         kind = NOTIFICATION_LABELS[notification_type]
-        await self.bot.send_message(
-            user.telegram_id,
-            format_segment_message(segment, titles, zone_names, kind=kind),
-        )
+        try:
+            await self.bot.send_message(
+                user.telegram_id,
+                format_segment_message(segment, titles, zone_names, kind=kind),
+            )
+        except TelegramForbiddenError:
+            user.is_active = False
+            logger.info("User telegram_id=%s blocked the bot; marked inactive", user.telegram_id)
+            return 0
         return 1
 
     async def _find_notification_targets(

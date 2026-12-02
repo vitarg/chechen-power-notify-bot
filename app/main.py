@@ -26,6 +26,8 @@ async def main() -> None:
     session = AiohttpSession(proxy=settings.telegram_proxy_url) if settings.telegram_proxy_url else None
     bot = Bot(token=settings.bot_token, session=session)
     container = AppContainer(settings=settings, session_factory=session_factory, bot=bot)
+    container.log_hub.bind(settings=settings, session_factory=session_factory, bot=bot)
+    container.log_hub.install_logging_handler(logging.INFO)
 
     dispatcher = Dispatcher()
     dispatcher["container"] = container
@@ -33,13 +35,14 @@ async def main() -> None:
     scheduler = create_scheduler(container)
     runner = None
     try:
-        if settings.miniapp_url:
-            if not (DIST / "index.html").is_file():
-                raise RuntimeError("Missing miniapp/dist/index.html. Build miniapp before enabling MINIAPP_URL.")
+        if settings.miniapp_url and not (DIST / "index.html").is_file():
+            raise RuntimeError("Missing miniapp/dist/index.html. Build miniapp before enabling MINIAPP_URL.")
+        if settings.miniapp_url or settings.admin_token:
             runner = web.AppRunner(create_app(session_factory, source_timezone=settings.timezone, container=container))
             await runner.setup()
             await web.TCPSite(runner, host=settings.miniapp_host, port=settings.miniapp_port).start()
         scheduler.start()
+        await container.log_hub.record_event("INFO", "system", "Бот и админ-панель запущены.")
         while True:
             try:
                 await setup_bot_commands(bot, settings.admin_ids, settings.miniapp_url)

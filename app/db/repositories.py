@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db.models import (
+    AdminLog,
     Broadcast,
     Notification,
     Outage,
@@ -400,10 +401,12 @@ async def last_source_check(session: AsyncSession, *, source: str | None = None)
 
 async def cleanup_old_data(session: AsyncSession, older_than_days: int = 90) -> None:
     cutoff = datetime.now().astimezone() - timedelta(days=older_than_days)
+    log_cutoff = datetime.now().astimezone() - timedelta(days=min(older_than_days, 30))
     await session.execute(delete(Notification).where(Notification.created_at < cutoff))
     await session.execute(delete(OutageVersion).where(OutageVersion.created_at < cutoff))
     await session.execute(delete(SourceCheck).where(SourceCheck.created_at < cutoff))
     await session.execute(delete(Outage).where(Outage.created_at < cutoff))
+    await session.execute(delete(AdminLog).where(AdminLog.created_at < log_cutoff))
 
 
 async def create_broadcast(session: AsyncSession, admin_telegram_id: int, text: str) -> Broadcast:

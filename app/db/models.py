@@ -195,3 +195,28 @@ class Broadcast(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
     sent_count: Mapped[int] = mapped_column(default=0, server_default="0")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MetricSnapshot(Base):
+    __tablename__ = "metric_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    total_users: Mapped[int] = mapped_column(default=0, server_default="0")
+    active_users: Mapped[int] = mapped_column(default=0, server_default="0")
+    subscribed_users: Mapped[int] = mapped_column(default=0, server_default="0")
+    multi_zone_users: Mapped[int] = mapped_column(default=0, server_default="0")
+    total_subscriptions: Mapped[int] = mapped_column(default=0, server_default="0")
+    channel_subscribers: Mapped[int | None] = mapped_column(nullable=True)
+
+
+class AdminLog(Base):
+    __tablename__ = "admin_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    level: Mapped[str] = mapped_column(String(16), index=True)
+    category: Mapped[str] = mapped_column(String(64), default="system", server_default="system", index=True)
+    logger_name: Mapped[str] = mapped_column(String(128), default="app", server_default="app")
+    message: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))

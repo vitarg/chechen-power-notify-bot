@@ -14,6 +14,12 @@ def miniapp_keyboard(url: str) -> InlineKeyboardMarkup:
     )
 
 
+def admin_panel_keyboard(url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="Открыть админку", web_app=WebAppInfo(url=url))]]
+    )
+
+
 def address_confirm_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[

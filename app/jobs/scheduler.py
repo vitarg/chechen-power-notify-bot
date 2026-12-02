@@ -21,6 +21,7 @@ def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
         settings=container.settings,
         session_factory=container.session_factory,
         bot=container.bot,
+        log_hub=container.log_hub,
     )
     scheduler.add_job(
         sync_service.sync,
@@ -38,6 +39,14 @@ def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
         max_instances=1,
     )
     scheduler.add_job(
+        _record_metrics,
+        CronTrigger(minute=5, timezone=container.settings.timezone),
+        args=[container],
+        id="metrics_snapshot",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
         _cleanup,
         CronTrigger(hour=3, minute=15, timezone=container.settings.timezone),
         args=[container],
@@ -46,6 +55,16 @@ def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
         max_instances=1,
     )
     return scheduler
+
+
+async def _record_metrics(container: AppContainer) -> None:
+    from app.admin.service import record_metrics_snapshot
+
+    try:
+        async with container.session_factory() as session:
+            await record_metrics_snapshot(session, bot=container.bot, settings=container.settings)
+    except Exception:
+        logger.warning("Failed to record hourly metrics snapshot", exc_info=True)
 
 
 async def _cleanup(container: AppContainer) -> None:

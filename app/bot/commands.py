@@ -28,6 +28,7 @@ USER_COMMANDS = [
 ]
 
 ADMIN_COMMANDS = [
+    BotCommand(command="admin", description="Панель администратора"),
     BotCommand(command="sync", description="Запустить синхронизацию"),
     BotCommand(command="sync_dry_run", description="Проверить синхронизацию без рассылки"),
     BotCommand(command="latest", description="Последние отключения"),
