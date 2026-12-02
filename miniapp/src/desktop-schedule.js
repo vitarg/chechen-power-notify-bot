@@ -80,7 +80,7 @@ export function installDesktopSchedule(selectNotice) {
       const item = items[index];
       if (!item) return;
       const {title, scope, kind} = noticeText(item);
-      if (el('notice-villages').hidden) el('notice-title').textContent = title;
+      if (el('notice-villages').hidden && el('notice-original').hidden) el('notice-title').textContent = title;
       const time = outageTime(item.startsAt, item.endsAt, item.durationText, ' — ');
       el('interval').textContent = time?.interval || 'Время не указано';
       el('notice-duration').textContent = time?.duration || '';

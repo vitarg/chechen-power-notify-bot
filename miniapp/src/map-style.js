@@ -73,6 +73,7 @@ export function createMapStyle(theme, baseUrl) {
       'city-districts': {type: 'geojson', data: districts},
       'district-notices': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'district-notice-labels': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
+      'notice-streets': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'city-coverage': {type: 'geojson', data: {
         type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]]
       }},
@@ -176,6 +177,22 @@ export function createMapStyle(theme, baseUrl) {
       {
         id: 'district-notice-hit', type: 'fill', source: 'district-notices',
         paint: {'fill-opacity': 0}
+      },
+      {
+        id: 'notice-street-casing', type: 'line', source: 'notice-streets',
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': land, 'line-width': scale(3, 5, 7)}
+      },
+      {
+        id: 'notice-street-lines', type: 'line', source: 'notice-streets',
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': noticeColor, 'line-width': scale(1.5, 3, 4.5)}
+      },
+      {
+        id: 'notice-street-names', type: 'symbol', source: 'notice-streets', minzoom: 13,
+        layout: {'text-field': ['get', 'name'], 'symbol-placement': 'line', 'text-font': ['Arial', 'sans-serif'],
+          'text-size': 12, 'text-offset': [0, -0.75]},
+        paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.6}
       },
       label('road-label', 11, themed('#716951', '#a9ada6'), {
         minzoom: 12.4,

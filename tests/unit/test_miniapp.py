@@ -350,6 +350,22 @@ async def test_old_region_wide_snapshot_recovers_mentions_without_assuming_whole
     assert "districtIds" not in row
 
 
+async def test_street_map_works_with_snapshot_saved_before_street_matching(client, session):
+    row = {
+        "id": "existing", "title": "Часть г. Грозного: Ахматовский район: улицы: Попова, Фасадная",
+        "startsAt": "09:00", "endsAt": "16:00", "partialDistrictIds": ["akhmatovsky"], "subscriptionZones": [],
+    }
+    snapshot = {"scope": "all-territories", "from": str(DAY), "through": str(DAY), "days": {str(DAY): [row]}}
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    assert response.status == 200
+    [item] = (await response.json())["outages"]
+    popova, fasadnaya = item["streets"]
+    assert popova["name"] == "Попова" and popova["geometry"]["type"] == "MultiLineString"
+    assert fasadnaya["name"] == "Фасадная" and "geometry" not in fasadnaya
+    assert "streets" not in row
+
+
 async def test_subscription_options_only_from_the_exact_snapshot_segment(client, session):
     release = event(
         "<p>с 08:00 до 10:00 Часть г. Грозного: ул. Мира, п. Алхан-Чурт</p>"

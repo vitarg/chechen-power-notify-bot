@@ -6,17 +6,13 @@ from datetime import date, timedelta
 from pydantic import HttpUrl, ValidationError
 
 from app.domain import ParsedEvent
+from app.miniapp.streets import with_notice_streets
+from app.sources.notice_streets import CITY_DISTRICT_IDS
 from app.subscriptions.catalog import segment_zone_options
 
 _GROZNY = r"грозн(?:ый|ого|ом|ому|ым)"
 _CITY = rf"(?:г\.\s*|г\s+|город(?:а|е|у|ом)?\s+){_GROZNY}"
-_DISTRICT_IDS = {
-    "ахматовск": "akhmatovsky",
-    "байсангуровск": "baysangurovsky",
-    "висаитовск": "visaitovsky",
-    "путинск": "putinsky",
-    "шейх-мансуровск": "sheikh-mansurovsky",
-}
+_DISTRICT_IDS = CITY_DISTRICT_IDS
 _DISTRICT_STEM = "(?:" + "|".join(stem.replace("-", "[ -]") for stem in _DISTRICT_IDS) + ")"
 _DISTRICT_NAME = re.compile(_DISTRICT_STEM)
 _NAMED_DISTRICT = rf"{_DISTRICT_STEM}ий\s+(?:район|р-н)(?:\s+{_CITY})?"
@@ -202,4 +198,4 @@ def _event_rows(event: ParsedEvent) -> list[dict]:
                 "sourceUrl": _source_url(event.url),
             }
         )
-    return rows
+    return [with_notice_streets(row) for row in rows]

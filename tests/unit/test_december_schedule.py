@@ -33,6 +33,13 @@ def test_two_notices_on_one_calendar_day(notices):
     morning = snapshot["days"][str(DEC_3)]
     assert [(row["startsAt"], row["endsAt"]) for row in morning] == [("09:00", "16:00")] * 2
     assert any("Арбатская" in row["title"] for row in morning)
+    city_row = next(row for row in morning if "Фасадная" in row["title"])
+    by_name = {s["name"]: s for s in city_row["streets"]}
+    assert by_name["Попова"]["geometry"]["type"] == "MultiLineString"
+    assert by_name["Фасадная"]["districtId"] == "akhmatovsky"
+    assert "geometry" not in by_name["Фасадная"]
+    assert by_name["Библиотечная"]["restricted"] and "geometry" not in by_name["Библиотечная"]
+    assert all("streets" not in row for row in morning if row is not city_row)
     city, districts = third.segments
     terms = ["новые алды", "арбатская", "моздокская"]
     assert matching_subscription_terms(terms, city) == ["новые алды"]

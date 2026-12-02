@@ -108,6 +108,10 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
     radial-gradient(circle, var(--outage-full-dot) 0.9px, transparent 1px) 0 0 / 3.4px 3.4px,
     var(--outage-full-tint);
 }
+.map-legend .legend-street::before {
+  height: 3px;
+  background: var(--outage-full-line);
+}
 .map-legend .legend-partial::before {
   border-color: var(--outage-partial-line);
   border-style: dashed;
@@ -145,6 +149,12 @@ h1 { font-size: 20px; font-weight: 700; letter-spacing: -.5px; }
 .card details[open] > summary::after { transform: rotate(-90deg); }
 .card summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 #villages-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 8px 12px; }
+#notice-streets h3 { margin: 8px 0 2px; color: var(--muted); font-size: 13px; }
+#notice-streets ul { margin: 0 0 12px; padding: 0; list-style: none; }
+#notice-streets li { padding: 5px 0; overflow-wrap: anywhere; }
+#notice-streets small { display: block; color: var(--muted); font-size: 12px; }
+#notice-streets button { text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+#notice-original p { margin: 0 0 10px; font-size: 13px; overflow-wrap: anywhere; }
 .event-kind::before { content: ''; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--accent); }
 .source { color: var(--ink); margin-left: auto; text-underline-offset: 3px; }
 .partial-schedule { margin-top: 10px; color: var(--muted); }

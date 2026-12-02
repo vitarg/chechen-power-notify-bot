@@ -1,4 +1,5 @@
 import {isDateKey, outageTime} from './dates.js';
+import {readNoticeStreets} from './notice-streets.js';
 
 export const DEMO_ZONE = 'sheikh-mansurovsky';
 export const DEMO_DISTRICT_SUBSCRIPTION = {key: 'demo-sheikh-mansurovsky', name: 'Шейх-Мансуровский район'};
@@ -33,6 +34,9 @@ export async function loadSchedule(date, {today, demo, signal}) {
       item[key] == null || (Array.isArray(item[key]) && item[key].every(id => typeof id === 'string'))));
   const complete = data.complete !== false && outages.length === data.outages.length &&
     outages.every(item => outageTime(item.startsAt, item.endsAt, item.durationText));
+  for (const item of outages) {
+    if ('streets' in item) item.streets = readNoticeStreets(item.streets);
+  }
   if (!outages.length && !complete) throw new Error('Incomplete schedule');
   return {...data, outages, complete, availableThrough:
     isDateKey(data.availableThrough) && data.availableThrough >= date ? data.availableThrough : undefined};

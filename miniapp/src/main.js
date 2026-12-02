@@ -4,6 +4,7 @@ import {desktopLayout, installDesktopSchedule} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
+import {renderStreetList} from './notice-streets.js';
 import {connectTelegram, isTelegramLaunch} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
 import {createZoneApi} from './zone-api.js';
@@ -98,14 +99,28 @@ function updateFocusButton() {
   const button = el('focus-zone');
   button.hidden = !selectedAreaCount;
   if (camera.focused) button.textContent = camera.regionalFocus ? 'Вся Чечня' : 'Весь город';
+  else if (map?.selectedStreetCount) button.textContent = 'Показать улицы';
   else if (map?.selectedPlaceCount) button.textContent = 'К местам';
   else if (desktopLayout.matches) button.textContent = selectedAreaCount > 1 ? 'Показать районы' : 'Показать район';
   else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
 }
 
 function syncMap() {
-  selectedAreaCount = map?.setNotices(notices, notices[index]) ?? 0;
+  const item = notices[index];
+  selectedAreaCount = map?.setNotices(notices, item) ?? 0;
+  el('street-legend').hidden = !map?.selectedStreetCount;
+  if (item) renderStreetList(el('notice-streets'), item, map && focusStreet);
   updateFocusButton();
+}
+
+function focusStreet(feature) {
+  if (!desktopLayout.matches) {
+    const list = el('notice-streets');
+    list.open = false;
+    list.querySelector('summary').focus({preventScroll: true});
+    measureMap();
+  }
+  map.focusNotice('streets', feature);
 }
 
 function districtScope(item) {
@@ -144,7 +159,14 @@ function renderNotice(refreshSubscriptions = false) {
     ? parts[1].split(',').map(part => /^с\.\s*([\p{Lu}][\p{L}\d -]*)$/u.exec(part.trim())?.[1])
     : [];
   const hasList = names.length >= 3 && names.every(Boolean);
-  el('notice-title').textContent = hasList ? parts[0].trim() : item.title;
+  const original = el('notice-original');
+  const shortStreetTitle = item.streets?.length && item.title.length > 200 && parts.length > 1 &&
+    parts[0].trim().length > 0 && parts[0].length < 100;
+  if (original.dataset.noticeId !== item.id) original.open = false;
+  original.dataset.noticeId = item.id;
+  original.hidden = !shortStreetTitle;
+  original.querySelector('p').textContent = shortStreetTitle ? item.title : '';
+  el('notice-title').textContent = hasList || shortStreetTitle ? parts[0].trim() : item.title;
   villages.hidden = !hasList;
   if (hasList) {
     el('villages-summary').textContent = 'Список сёл (' + names.length + ')';

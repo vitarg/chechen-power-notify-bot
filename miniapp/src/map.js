@@ -1,4 +1,4 @@
-import {LngLatBounds, Map as LibreMap, Marker, ScaleControl, setWorkerUrl} from 'maplibre-gl';
+import {LngLatBounds, Map as LibreMap, Marker, Popup, ScaleControl, setWorkerUrl} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import districts from './geo/districts.json';
@@ -125,6 +125,9 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
   let selectedAreas = [];
   const updatePlaces = installSettlementMap(map);
   let selectedPlaces = [];
+  let streetRows;
+  let selectedStreets = [];
+  let streetPopup;
   let glowAreas = [];
   let focused = null;
   let overview = cityBounds;
@@ -221,7 +224,7 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
       box.extend(feature.geometry.type === 'Point' ? feature.geometry.coordinates : feature.bbox), new LngLatBounds()) : overview;
     const camera = map.cameraForBounds(bounds, {
       padding: visiblePadding(container), absolutePadding: true,
-      maxZoom: focused?.places ? 12 : map.getMaxZoom()
+      maxZoom: focused?.target === 'places' ? 12 : map.getMaxZoom()
     });
     if (camera) {
       if (bounds === cityBounds) {
@@ -255,16 +258,31 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     return left.length === right.length && left.every((feature, i) => feature === right[i]);
   }
 
-  function focusNotice(target) {
-    const places = target !== 'districts' && selectedPlaces.length > 0;
-    const features = places ? selectedPlaces : selectedAreas;
-    if (!features.length || (autoFrame && focused?.places === places && sameTargets(focused.features, features))) return;
-    focused = {features, places};
-    overview = places || selectedAreas.some(area => municipalities.features.includes(area)) ? republicBounds : cityBounds;
+  function showStreetName(position, name) {
+    streetPopup?.remove();
+    streetPopup = new Popup({closeButton: false, className: 'settlement-popup', offset: 5})
+      .setLngLat(position).setText(name).addTo(map);
+  }
+
+  function focusNotice(target, street) {
+    target ??= selectedStreets.length ? 'streets' : selectedPlaces.length ? 'places' : 'districts';
+    const features = street ? [street] : target === 'streets' ? selectedStreets : target === 'places' ? selectedPlaces : selectedAreas;
+    if (street) {
+      const line = street.geometry.coordinates.reduce((a, b) => a.length >= b.length ? a : b);
+      const middle = Math.floor(line.length / 2);
+      const [x, y] = line[middle - 1];
+      showStreetName([(x + line[middle][0]) / 2, (y + line[middle][1]) / 2], street.properties.name);
+    } else {
+      streetPopup?.remove();
+    }
+    if (!features.length || (autoFrame && focused?.target === target && sameTargets(focused.features, features))) return;
+    focused = {features, target};
+    overview = target === 'places' || (target === 'districts' && selectedAreas.some(area => municipalities.features.includes(area))) ? republicBounds : cityBounds;
     frame(360);
   }
 
   function showOverview() {
+    streetPopup?.remove();
     focused = null;
     frame(320);
   }
@@ -279,6 +297,11 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
   map.on('click', event => {
     if (map.queryRenderedFeatures(event.point, {layers: ['selected-place-dots', 'settlement-dots', 'town-centres']}).length) return;
     const {x, y} = event.point;
+    const [street] = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers: ['notice-street-lines']});
+    if (street) {
+      showStreetName(event.lngLat, street.properties.name);
+      return;
+    }
     const layers = ['district-notice-outline', 'district-notice-outline-partial', 'district-notice-hit'];
     const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
     const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
@@ -344,14 +367,27 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
       glowAreas = marks.filter(({properties: p}) => p.full || p.partial);
       syncGlow();
       selectedPlaces = updatePlaces(current);
-      if (focused && !sameTargets(focused.features, focused.places ? selectedPlaces : selectedAreas)) {
+      if (streetRows !== current?.streets) {
+        streetPopup?.remove();
+        streetRows = current?.streets;
+        selectedStreets = (streetRows ?? []).map(row => row.feature).filter(Boolean);
+        map.getSource('notice-streets').setData({type: 'FeatureCollection', features: selectedStreets});
+        if (focused?.target === 'streets') {
+          focused = null;
+          autoFrame = false;
+          notifyMove();
+        }
+      }
+      if (focused && focused.target !== 'streets' && !sameTargets(focused.features,
+        focused.target === 'places' ? selectedPlaces : selectedAreas)) {
         focused = null;
         autoFrame = false;
         notifyMove();
       }
-      return selectedAreas.length || selectedPlaces.length;
+      return selectedAreas.length || selectedStreets.length || selectedPlaces.length;
     },
     get selectedPlaceCount() { return selectedPlaces.length; },
+    get selectedStreetCount() { return selectedStreets.length; },
     focusNotice,
     showOverview,
     zoomBy(delta) {
