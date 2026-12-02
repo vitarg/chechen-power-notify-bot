@@ -57,13 +57,15 @@ class ParsedEvent:
     content_hash: str
     segments: list[ParsedOutageSegment] = field(default_factory=list)
     last_event_date: date | None = None
+    schedule_complete: bool = False
+    schedule_preamble: str = ""
 
 
 @dataclass(frozen=True)
 class ParsedOutageSegment:
     event_date: date
     starts_at: time
-    ends_at: time
+    ends_at: time | None
     raw_zone: str
     normalized_zone: str
     district: str | None
@@ -71,6 +73,7 @@ class ParsedOutageSegment:
     streets: list[str]
     landmarks: list[str]
     segment_hash: str
+    duration_text: str | None = None
 
 
 @dataclass(frozen=True)

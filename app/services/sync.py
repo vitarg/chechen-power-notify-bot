@@ -73,7 +73,8 @@ class SyncService:
 
         sent = 0
         async with self.session_factory() as session:
-            for event in events:
+            # Parallel syncs acquire outage row locks in the same order.
+            for event in sorted(events, key=lambda item: item.external_id):
                 _outage, changed_segments, created = await repo.upsert_outage_event(session, event)
                 notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
                 for segment in changed_segments:

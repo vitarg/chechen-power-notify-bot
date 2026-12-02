@@ -20,7 +20,7 @@ from app.db.models import Broadcast
 from app.domain import AddressConfidence
 from app.matching.address import parse_user_address
 from app.services.container import AppContainer
-from app.services.messages import format_address_confirmation, format_history_item
+from app.services.messages import format_address_confirmation, format_history_item, format_interval, source_excerpt
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry
 
@@ -293,7 +293,7 @@ async def add_zone_subscription(
         status = f"Подписка добавлена: {entry.display_name}.{suffix}"
     else:
         status = f"Подписка на «{entry.display_name}» уже есть."
-    await callback.message.answer(f"{status}\n\n{format_zone_example(entry)}")
+    await callback.message.answer(format_zone_example(entry, status=status))
     await callback.answer()
 
 
@@ -528,12 +528,16 @@ async def _show_zone_catalog(message: Message, state: FSMContext, container: App
     )
 
 
-def format_zone_example(entry: ZoneCatalogEntry) -> str:
+def format_zone_example(entry: ZoneCatalogEntry, *, status: str = "") -> str:
     example = entry.example
-    return (
+    interval = format_interval(example.starts_at, example.ends_at, example.duration_text)
+    body = (
         "Недавний пример исходной формулировки Чеченэнерго:\n"
-        f"{example.event_date:%d.%m.%Y}, {example.starts_at:%H:%M}–{example.ends_at:%H:%M}\n"
-        f"{example.raw_zone}\n\n"
+        f"{example.event_date:%d.%m.%Y}, {interval}\n"
+        f"{example.raw_zone}"
+    )
+    return source_excerpt(
+        f"{status}\n\n{body}" if status else body,
         "Пример показывает только формулировку публикации и не подтверждает "
-        "территориальную связь адреса с зоной."
+        "территориальную связь адреса с зоной.",
     )

@@ -12,18 +12,23 @@ from app.domain import ParsedEvent, ParsedOutageSegment
 from app.utils.text import comparable_name, normalize_text, split_csv_like, stable_hash
 
 TIME_RE = re.compile(
-    r"(?:с|c)\s*(?P<start>\d{1,2})[.:](?P<start_min>\d{2})\s*"
-    r"(?:до|-)\s*(?P<end>\d{1,2})[.:](?P<end_min>\d{2})",
+    r"\b[сc]\s*(?P<start>[01]?\d|2[0-3])[.:](?P<start_min>[0-5]\d)\s*"
+    r"(?:(?:до|-)\s*(?P<end>[01]?\d|2[0-3])[.:](?P<end_min>[0-5]\d)(?!\d)"
+    r"|на\s+(?P<duration>(?:полтора|1[,.]5)\s*[-–—]\s*(?:два|2)\s+часа)\b)",
     re.IGNORECASE,
 )
+_TIME_HINT = re.compile(r"(?<![\w.])\d{1,2}[:.]\d{2}(?![\d.])")
+_EXCEPTION = re.compile(r"\b(?:кроме|исключая|за исключением)\b", re.I)
+_ADDRESS_LIST = re.compile(r"\b(?:улицы|переулки|дома|мкд)\s*:[^;]*", re.I)
 DISTRICT_RE = re.compile(r"(?P<district>[А-Яа-яЁё\-\s]+?район)\b")
 LOCALITY_RE = re.compile(
     r"(?:част(?:ь|ично)\s+)?(?:г\.|с\.|пос\.)\s*(?P<locality>[А-Яа-яЁё\-\s]+?)(?=[:;,)]|$)"
 )
 SETTLEMENT_RE = re.compile(
-    r"(?:част(?:ь|ично)\s+)?(?:г\.|с\.|пос\.|п\.)\s*(?P<locality>[А-Яа-яЁё\-\s]+?)(?=[:;,)]|$)"
+    r"\b(?:г|с|пос|п|ст|х)\.\s*(?P<locality>[А-Яа-яЁё\- ]+?)(?=\s*[:;,()]|$)"
 )
 STREET_MARKER_RE = re.compile(r"(?:улицы|ул\.|пер-ки|пер\.|пр\.|б-р)", re.IGNORECASE)
+NOTICE_TITLE_DATE = re.compile(r"ограничени[ея]\s+(?:на\s+)?(\d{1,2}\.\d{1,2}\.\d{4})", re.IGNORECASE)
 
 
 class ChechenenergoClient:
@@ -108,8 +113,16 @@ def parse_event_payload(payload: dict[str, Any]) -> ParsedEvent:
     raw_description = str(payload.get("description") or "")
     raw_text = html_to_text(raw_description)
     event_date = _parse_event_date(payload)
+    last_event_date = _last_event_date(payload, event_date)
+    if last_event_date == event_date and (match := NOTICE_TITLE_DATE.fullmatch(unescape(title).strip())):
+        try:
+            event_date = last_event_date = datetime.strptime(match[1], "%d.%m.%Y").date()
+        except ValueError:
+            pass  # An invalid title date cannot override the calendar.
     content_hash = stable_hash(title, raw_text, event_date.isoformat())
-    segments = parse_segments(event_date, raw_text)
+    segments, complete, preamble = _parse_schedule(event_date, raw_text)
+    if last_event_date != event_date:
+        segments, complete = [], False
     return ParsedEvent(
         external_id=external_id,
         title=title,
@@ -121,7 +134,9 @@ def parse_event_payload(payload: dict[str, Any]) -> ParsedEvent:
         raw_text=raw_text,
         content_hash=content_hash,
         segments=segments,
-        last_event_date=_last_event_date(payload, event_date),
+        last_event_date=last_event_date,
+        schedule_complete=complete,
+        schedule_preamble=preamble,
     )
 
 
@@ -144,49 +159,84 @@ def html_to_text(html: str) -> str:
 
 
 def parse_segments(event_date: date, text: str) -> list[ParsedOutageSegment]:
-    pieces: list[str] = []
-    for paragraph in [part.strip() for part in text.splitlines() if part.strip()]:
-        matches = list(TIME_RE.finditer(paragraph))
-        if len(matches) <= 1:
-            pieces.append(paragraph)
-            continue
-        for index, match in enumerate(matches):
-            end = matches[index + 1].start() if index + 1 < len(matches) else len(paragraph)
-            pieces.append(paragraph[match.start() : end].strip(" ;"))
+    segments, _, _ = _parse_schedule(event_date, text)
+    return segments
+
+
+def _parse_schedule(event_date: date, text: str) -> tuple[list[ParsedOutageSegment], bool, str]:
+    matches = list(TIME_RE.finditer(text))
+    if not matches:
+        return [], False, ""
+    preamble = text[:matches[0].start()]
+    complete = not _TIME_HINT.search(preamble)
+    starts = []
+    headings = []
+    for match in matches:
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        prefix = text[line_start:match.start()].strip()
+        heading = prefix.endswith(":") and not _TIME_HINT.search(prefix)
+        starts.append(line_start if heading or prefix.casefold() == "а также" else match.start())
+        headings.append(prefix if heading else "")
 
     segments = []
-    for piece in pieces:
-        match = TIME_RE.search(piece)
-        if not match:
+    for index, match in enumerate(matches):
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        lines = []
+        for line in text[match.end():end].strip().splitlines():
+            if _TIME_HINT.search(line):
+                complete = False
+                break
+            lines.append(line)
+        zone_text = " ".join(" ".join(lines).split()).strip(" -–—:;")
+        if headings[index]:
+            zone_text = f"{headings[index]} {zone_text}".strip().rstrip(":")
+        if not normalize_text(zone_text):
+            complete = False
             continue
         starts_at = time(int(match.group("start")), int(match.group("start_min")))
-        ends_at = time(int(match.group("end")), int(match.group("end_min")))
-        zone_text = piece[match.end() :].strip(" -–—:;")
-        district = _extract_district(zone_text)
-        locality = _extract_locality(zone_text)
-        streets = _extract_streets(zone_text)
-        landmarks = _extract_landmarks(zone_text, locality)
+        ends_at = None
+        duration_text = None
+        if match["duration"]:
+            duration_text = "1,5–2 часа"
+        else:
+            ends_at = time(int(match["end"]), int(match["end_min"]))
+
+        # Preserve the source's full area for display. Only affirmative mentions
+        # can become subscription terms. Continuations may contain bare street
+        # names and house numbers, so accept only labelled settlements there.
+        included = _EXCEPTION.split("\n".join(lines), maxsplit=1)[0].splitlines()
+        first = included[0].lstrip(" -–—:;") if included else ""
+        if headings[index]:
+            first = f"{headings[index]} {first}".strip()
+        district = _extract_district(first)
+        locality = _extract_locality(first)
+        streets = _extract_streets(first)
+        landmarks = _extract_landmarks(first, locality)
+        for line in included[1:]:
+            streets.extend(_extract_streets(line))
+            landmarks.extend(_explicit_settlements(line, locality))
         normalized_zone = normalize_text(zone_text)
         segments.append(
             ParsedOutageSegment(
                 event_date=event_date,
                 starts_at=starts_at,
                 ends_at=ends_at,
+                duration_text=duration_text,
                 raw_zone=zone_text,
                 normalized_zone=normalized_zone,
                 district=comparable_name(district),
                 locality=comparable_name(locality),
                 streets=streets,
-                landmarks=landmarks,
+                landmarks=list(dict.fromkeys(landmarks)),
                 segment_hash=stable_hash(
                     event_date.isoformat(),
                     starts_at.isoformat(timespec="minutes"),
-                    ends_at.isoformat(timespec="minutes"),
+                    ends_at.isoformat(timespec="minutes") if ends_at else duration_text,
                     normalized_zone,
                 ),
             )
         )
-    return segments
+    return segments, complete, preamble
 
 
 def _extract_district(text: str) -> str | None:
@@ -231,15 +281,22 @@ def _extract_streets(text: str) -> list[str]:
     return candidates
 
 
-def _extract_landmarks(text: str, primary_locality: str | None) -> list[str]:
+def _explicit_settlements(text: str, primary_locality: str | None) -> list[str]:
     primary = comparable_name(primary_locality)
     landmarks = []
     for match in SETTLEMENT_RE.finditer(text):
-        locality = comparable_name(_normalize_locality_form(match.group("locality").strip()))
+        locality = comparable_name(_normalize_locality_form(match[0].strip()))
         if locality and locality != primary:
             landmarks.append(locality)
+    return landmarks
 
-    for piece in split_csv_like(re.sub(r"^.*?:", "", text, count=1)):
+
+def _extract_landmarks(text: str, primary_locality: str | None) -> list[str]:
+    primary = comparable_name(primary_locality)
+    landmarks = _explicit_settlements(text, primary_locality)
+
+    landmark_text = _ADDRESS_LIST.sub("", text)
+    for piece in split_csv_like(re.sub(r"^.*?:", "", landmark_text, count=1)):
         if STREET_MARKER_RE.search(piece):
             continue
         cleaned = piece.strip(" .;:-")
@@ -251,7 +308,7 @@ def _extract_landmarks(text: str, primary_locality: str | None) -> list[str]:
         parenthesized = re.findall(r"\(([^)]+)\)", cleaned)
         for value in [base_name, *parenthesized]:
             value = re.sub(r"^част(?:ь|ично)\s+", "", value.strip(), count=1, flags=re.I)
-            normalized_value = comparable_name(value)
+            normalized_value = comparable_name(_normalize_locality_form(value))
             if normalized_value and normalized_value not in {primary, "частично"}:
                 landmarks.append(normalized_value)
 

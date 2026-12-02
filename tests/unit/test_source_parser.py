@@ -88,6 +88,20 @@ def test_split_multiple_times_in_one_paragraph() -> None:
     assert segments[1].locality == "гудермес"
 
 
+def test_continuations_stop_at_exclusions_and_unknown_time():
+    text = (
+        "с 09:00 до 16:00 — Часть г.Грозного:\n"
+        "пос.Новые Алды, кроме с.Самашки;\n"
+        "13:00–15:00 — с.Валерик\n"
+        "с 15:30 на 1,5-2 часа — с.Янди"
+    )
+    first, second = parse_segments(date(2026, 12, 2), text)
+    assert "кроме с.Самашки" in first.raw_zone
+    assert "Валерик" not in first.raw_zone
+    assert first.landmarks == ["новые алды"]
+    assert second.locality == "янди" and second.duration_text == "1,5–2 часа"
+
+
 def _calendar_event(event_id: int) -> dict:
     return {"id": event_id, "start_date": "2026-11-30", "description": "с 09:00 до 12:00 г. Грозный: ул. Мира"}
 

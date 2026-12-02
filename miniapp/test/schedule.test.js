@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {addDays, calendarPage, formatCheckTime, todayInGrozny} from '../src/dates.js';
+import {addDays, calendarPage, formatCheckTime, outageTime, todayInGrozny} from '../src/dates.js';
 import {loadSchedule} from '../src/schedule.js';
 
 test('the selected date rolls over at midnight in Grozny', () => {
@@ -59,4 +59,21 @@ test('a damaged schedule preserves usable notices and never reports a false empt
   await assert.rejects(loadSchedule(date, {}), /Incomplete schedule/);
   payload.outages = [];
   assert.equal((await loadSchedule(date, {})).complete, true);
+});
+
+test('an estimated duration is a complete notice and never implies an exact end', async t => {
+  const date = '2026-12-02';
+  const notice = {id: '10205', title: 'Ачхой-Мартан', startsAt: '15:30', endsAt: null, durationText: '1,5–2 часа'};
+  globalThis.document = {baseURI: 'https://example.org/miniapp/'};
+  t.after(() => { delete globalThis.document; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({date, outages: [notice]}));
+  assert.equal((await loadSchedule(date, {})).complete, true);
+  assert.deepEqual(outageTime(notice.startsAt, notice.endsAt, notice.durationText, ' — '), {
+    interval: 'с 15:30', duration: 'ориентировочно на 1,5–2 часа', label: 'с 15:30, ориентировочно на 1,5–2 часа'
+  });
+  assert.equal(outageTime('15:30', null, ' '), null);
+  assert.equal(outageTime('25:30', null, notice.durationText), null);
+  assert.deepEqual(outageTime('09:00:00', '16:00:00'), {
+    interval: '09:00–16:00', duration: '7 часов', label: '09:00–16:00'
+  });
 });

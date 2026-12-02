@@ -1,9 +1,8 @@
-import {timeInterval} from './dates.js';
+import {outageTime} from './dates.js';
 
 const dayLabel = new Intl.DateTimeFormat('ru-RU', {
   weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC'
 });
-const hourLabel = new Intl.NumberFormat('ru-RU', {style: 'unit', unit: 'hour', unitDisplay: 'long'});
 
 export const desktopLayout = window.matchMedia('(min-width: 960px)');
 
@@ -14,15 +13,6 @@ function coverage(item) {
   }
   if (ids.length && ids.every(id => item.partialDistrictIds?.includes(id))) return ['Часть района', 'partial'];
   return ['Охват не уточнён', 'unknown'];
-}
-
-function duration(interval) {
-  if (!interval) return '';
-  const [start, end] = interval.split('–').map(time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3)));
-  const minutes = end - start;
-  if (minutes <= 0) return '';
-  return [minutes >= 60 && hourLabel.format(Math.floor(minutes / 60)), minutes % 60 && minutes % 60 + ' мин']
-    .filter(Boolean).join(' ');
 }
 
 function noticeText(item) {
@@ -54,8 +44,8 @@ export function installDesktopSchedule(selectNotice) {
     button.className = 'notice-row';
     button.dataset.index = index;
     const {heading, detail} = noticeText(item);
-    const time = timeInterval(item.startsAt, item.endsAt);
-    for (const [cls, value] of [['row-time', time.replace('–', ' — ') || 'Время не указано'],
+    const time = outageTime(item.startsAt, item.endsAt, item.durationText, ' — ');
+    for (const [cls, value] of [['row-time', time?.label || 'Время не указано'],
       ['row-title', heading], ['row-detail', detail]]) {
       const span = document.createElement('span');
       span.className = cls;
@@ -91,9 +81,9 @@ export function installDesktopSchedule(selectNotice) {
       if (!item) return;
       const {title, scope, kind} = noticeText(item);
       if (el('notice-villages').hidden) el('notice-title').textContent = title;
-      const interval = timeInterval(item.startsAt, item.endsAt);
-      el('interval').textContent = interval.replace('–', ' — ') || 'Время не указано';
-      el('notice-duration').textContent = duration(interval);
+      const time = outageTime(item.startsAt, item.endsAt, item.durationText, ' — ');
+      el('interval').textContent = time?.interval || 'Время не указано';
+      el('notice-duration').textContent = time?.duration || '';
       el('notice-coverage').textContent = scope;
       el('notice-coverage').dataset.kind = kind;
     }

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
 
 from app.db.models import Notification, OutageSegment, UserAddress
 from app.domain import NotificationType
@@ -28,6 +28,19 @@ MONTHS = {
 }
 
 
+def format_interval(start: time, end: time | None, duration_text: str | None) -> str:
+    if end is None:
+        return f"с {start:%H:%M}, ориентировочно на {duration_text}"
+    return f"{start:%H:%M}–{end:%H:%M}"
+
+
+def source_excerpt(body: str, footer: str) -> str:
+    limit = 4096 - len(footer) - 2
+    if len(body) > limit:
+        body = body[:limit - 1].rstrip() + "…"
+    return f"{body}\n\n{footer}"
+
+
 def format_segment_message(
     segment: OutageSegment,
     address_titles: list[str],
@@ -44,9 +57,10 @@ def format_segment_message(
         zones = ", ".join(zone_names)
         zone_line = "Подписки на зоны" if len(zone_names) > 1 else "Подписка на зону"
         targets.append(f"{zone_line}: {zones}")
-    when = f"{format_date(segment.event_date)} · {segment.starts_at:%H:%M}–{segment.ends_at:%H:%M}"
+    interval = format_interval(segment.starts_at, segment.ends_at, segment.duration_text)
+    when = f"{format_date(segment.event_date)} · {interval}"
     area = "\n".join([*targets, f"Зона: {segment.raw_zone}"])
-    return f"{kind}\n{when}\n\n{area}\n\nИсточник: Чеченэнерго"
+    return source_excerpt(f"{kind}\n{when}\n\n{area}", "Источник: Чеченэнерго")
 
 
 def format_address_confirmation(address: UserAddress | None, parsed_text: str, fields: dict[str, str | None]) -> str:

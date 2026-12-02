@@ -143,7 +143,8 @@ def create_app(
                             "example": {
                                 "date": entry.example.event_date.isoformat(),
                                 "start": entry.example.starts_at.strftime("%H:%M"),
-                                "end": entry.example.ends_at.strftime("%H:%M"),
+                                "end": entry.example.ends_at.strftime("%H:%M") if entry.example.ends_at else None,
+                                **({"durationText": duration} if (duration := entry.example.duration_text) else {}),
                                 "text": entry.example.raw_zone,
                             },
                         } for entry in catalog.entries],

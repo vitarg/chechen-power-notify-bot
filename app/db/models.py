@@ -2,7 +2,19 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, String, Text, Time, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -99,7 +111,8 @@ class OutageSegment(TimestampMixin, Base):
     outage_id: Mapped[int] = mapped_column(ForeignKey("outages.id", ondelete="CASCADE"), index=True)
     event_date: Mapped[date] = mapped_column(Date, index=True)
     starts_at: Mapped[time] = mapped_column(Time)
-    ends_at: Mapped[time] = mapped_column(Time)
+    ends_at: Mapped[time | None] = mapped_column(Time)
+    duration_text: Mapped[str | None] = mapped_column(Text)
     raw_zone: Mapped[str] = mapped_column(Text)
     normalized_zone: Mapped[str] = mapped_column(Text)
     district: Mapped[str | None] = mapped_column(String(255), index=True)
@@ -114,6 +127,7 @@ class OutageSegment(TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_outage_segments_outage_hash", "outage_id", "segment_hash", unique=True),
+        CheckConstraint("(ends_at IS NULL) <> (duration_text IS NULL)", name="ck_segment_end_or_duration"),
     )
 
 

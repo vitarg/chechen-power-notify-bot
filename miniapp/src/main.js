@@ -2,7 +2,7 @@ import './style.css';
 import './desktop.css';
 import {desktopLayout, installDesktopSchedule} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
-import {addDays, formatCheckTime, formatDate, timeInterval, todayInGrozny} from './dates.js';
+import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
 import {connectTelegram, isTelegramLaunch} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
@@ -155,7 +155,7 @@ function renderNotice(refreshSubscriptions = false) {
     }));
   }
   noticeSubscriptions.show(item, refreshSubscriptions);
-  el('interval').textContent = timeInterval(item.startsAt, item.endsAt) || 'Время не указано';
+  el('interval').textContent = outageTime(item.startsAt, item.endsAt, item.durationText)?.label || 'Время не указано';
   const scope = districtScope(item);
   const scopeNote = el('district-scope');
   scopeNote.textContent = scope;

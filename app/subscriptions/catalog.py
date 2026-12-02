@@ -14,14 +14,16 @@ from app.subscriptions.zones import normalize_zone_term
 class ZonePublicationExample:
     event_date: date
     starts_at: time
-    ends_at: time
+    ends_at: time | None
     raw_zone: str
+    duration_text: str | None = None
 
-    def to_payload(self) -> dict[str, str]:
+    def to_payload(self) -> dict[str, str | None]:
         return {
             "event_date": self.event_date.isoformat(),
             "starts_at": self.starts_at.isoformat(),
-            "ends_at": self.ends_at.isoformat(),
+            "ends_at": self.ends_at.isoformat() if self.ends_at else None,
+            "duration_text": self.duration_text,
             "raw_zone": self.raw_zone,
         }
 
@@ -30,7 +32,8 @@ class ZonePublicationExample:
         return cls(
             event_date=date.fromisoformat(str(payload["event_date"])),
             starts_at=time.fromisoformat(str(payload["starts_at"])),
-            ends_at=time.fromisoformat(str(payload["ends_at"])),
+            ends_at=time.fromisoformat(str(payload["ends_at"])) if payload["ends_at"] else None,
+            duration_text=payload.get("duration_text"),
             raw_zone=str(payload["raw_zone"]),
         )
 
@@ -101,6 +104,7 @@ class ZoneCatalog:
                         event_date=segment.event_date,
                         starts_at=segment.starts_at,
                         ends_at=segment.ends_at,
+                        duration_text=segment.duration_text,
                         raw_zone=segment.raw_zone,
                     ),
                 )
@@ -145,5 +149,6 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
     ]
 
 
-def _example_order(example: ZonePublicationExample) -> tuple[date, time, time, str]:
-    return (example.event_date, example.starts_at, example.ends_at, example.raw_zone)
+def _example_order(example: ZonePublicationExample) -> tuple[date, time, str, str]:
+    end = example.ends_at.isoformat() if example.ends_at else example.duration_text or ""
+    return (example.event_date, example.starts_at, end, example.raw_zone)

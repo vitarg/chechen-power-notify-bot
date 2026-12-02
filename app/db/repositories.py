@@ -165,14 +165,17 @@ async def get_all_active_users(session: AsyncSession) -> list[User]:
 
 
 async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tuple[Outage, list[OutageSegment], bool]:
-    outage = await session.scalar(
+    lookup = (
         select(Outage)
         .where(Outage.external_id == event.external_id)
         .options(selectinload(Outage.segments))
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    created = outage is None
+    outage = await session.scalar(lookup)
+    created = False
     if outage is None:
-        outage = Outage(
+        statement = insert(Outage).values(
             external_id=event.external_id,
             title=event.title,
             source_url=event.url,
@@ -184,18 +187,16 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
             content_hash=event.content_hash,
             current_version=1,
         )
-        session.add(outage)
-        await session.flush()
-        session.add(
-            OutageVersion(
-                outage_id=outage.id,
-                version=1,
-                content_hash=event.content_hash,
-                raw_text=event.raw_text,
-                payload={"title": event.title, "url": event.url},
-            )
+        inserted = await session.scalar(
+            statement.on_conflict_do_nothing(index_elements=[Outage.external_id]).returning(Outage.id)
         )
-    elif outage.content_hash != event.content_hash:
+        created = inserted is not None
+        outage = (await session.scalars(lookup)).one()
+
+    existing_by_hash = {segment.segment_hash: segment for segment in outage.segments}
+    incoming = {segment.segment_hash: segment for segment in event.segments}
+    changed = outage.content_hash != event.content_hash
+    if not created and changed:
         outage.current_version += 1
         outage.title = event.title
         outage.source_url = event.url
@@ -204,6 +205,7 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
         outage.modified_at = event.modified_at
         outage.raw_text = event.raw_text
         outage.content_hash = event.content_hash
+    if created or changed:
         session.add(
             OutageVersion(
                 outage_id=outage.id,
@@ -214,18 +216,31 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
             )
         )
 
-    existing_by_hash = {} if created else {segment.segment_hash: segment for segment in outage.segments}
+    multiday = event.last_event_date is not None and event.last_event_date != event.event_date
+    for key, segment in existing_by_hash.items():
+        if key not in incoming and (event.schedule_complete or segment.event_date != event.event_date or multiday):
+            segment.status = "superseded"
+
     new_or_changed_segments = []
-    for parsed_segment in event.segments:
-        segment = existing_by_hash.get(parsed_segment.segment_hash)
+    for key, parsed_segment in incoming.items():
+        segment = existing_by_hash.get(key)
         if segment is None:
             segment = _build_segment(outage.id, parsed_segment, outage.current_version)
             session.add(segment)
-            await session.flush()
             new_or_changed_segments.append(segment)
-        elif created:
+            continue
+        # A parser update can refine the matched places without changing the source text.
+        segment.raw_zone = parsed_segment.raw_zone
+        segment.district = parsed_segment.district
+        segment.locality = parsed_segment.locality
+        segment.streets = parsed_segment.streets
+        segment.landmarks = parsed_segment.landmarks
+        if segment.status != "active":
+            segment.status = "active"
+            segment.version = max(segment.version + 1, outage.current_version)
             new_or_changed_segments.append(segment)
 
+    await session.flush()
     return outage, new_or_changed_segments, created
 
 
@@ -408,6 +423,7 @@ def _build_segment(
         event_date=parsed_segment.event_date,
         starts_at=parsed_segment.starts_at,
         ends_at=parsed_segment.ends_at,
+        duration_text=parsed_segment.duration_text,
         raw_zone=parsed_segment.raw_zone,
         normalized_zone=parsed_segment.normalized_zone,
         district=parsed_segment.district,
@@ -426,6 +442,7 @@ def _segment_to_domain(segment: OutageSegment | ParsedOutageSegment) -> ParsedOu
         event_date=segment.event_date,
         starts_at=segment.starts_at,
         ends_at=segment.ends_at,
+        duration_text=segment.duration_text,
         raw_zone=segment.raw_zone,
         normalized_zone=segment.normalized_zone,
         district=segment.district,

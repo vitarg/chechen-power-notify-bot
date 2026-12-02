@@ -4,6 +4,7 @@ const moscowDate = new Intl.DateTimeFormat('sv-SE', {
 const shortDate = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 const longDate = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'long', timeZone: 'UTC'});
 const monthTitle = new Intl.DateTimeFormat('ru-RU', {year: 'numeric', month: 'long', timeZone: 'UTC'});
+const hourLabel = new Intl.NumberFormat('ru-RU', {style: 'unit', unit: 'hour', unitDisplay: 'long'});
 const checkTime = new Intl.DateTimeFormat('ru-RU', {
   day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow'
 });
@@ -23,10 +24,22 @@ export function isDateKey(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-export function timeInterval(start, end) {
+export function outageTime(start, end, durationText, separator = '–') {
   const clock = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
-  if (typeof start !== 'string' || typeof end !== 'string' || !clock.test(start) || !clock.test(end)) return '';
-  return start.slice(0, 5) + '–' + end.slice(0, 5);
+  if (typeof start !== 'string' || !clock.test(start)) return null;
+  if (end === null && typeof durationText === 'string' && durationText.trim()) {
+    const interval = 'с ' + start.slice(0, 5);
+    const duration = 'ориентировочно на ' + durationText.trim();
+    return {interval, duration, label: interval + ', ' + duration};
+  }
+  if (typeof end !== 'string' || !clock.test(end)) return null;
+  const interval = start.slice(0, 5) + separator + end.slice(0, 5);
+  const minutesOfDay = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const minutes = minutesOfDay(end) - minutesOfDay(start);
+  const duration = minutes > 0 ? [
+    minutes >= 60 && hourLabel.format(Math.floor(minutes / 60)), minutes % 60 && minutes % 60 + ' мин'
+  ].filter(Boolean).join(' ') : '';
+  return {interval, duration, label: interval};
 }
 
 export function addDays(key, offset) {

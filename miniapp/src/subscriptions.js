@@ -1,5 +1,5 @@
 import './subscriptions.css';
-import {formatDate, isDateKey, timeInterval} from './dates.js';
+import {formatDate, isDateKey, outageTime} from './dates.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -74,7 +74,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     const heading = element('h2', '', zone.name);
     heading.id = 'zone-example-heading';
     const date = isDateKey(example.date) ? formatDate(example.date, true) + ' ' + example.date.slice(0, 4) : '';
-    const when = [date, timeInterval(example.start, example.end)].filter(Boolean).join(' · ');
+    const when = [date, outageTime(example.start, example.end, example.durationText)?.label].filter(Boolean).join(' · ');
     dialog.replaceChildren(element('p', 'subscriptions-muted', 'Пример из объявления'), heading);
     if (when) dialog.append(element('p', 'subscriptions-example-date', when));
     dialog.append(element('blockquote', '', example.text),

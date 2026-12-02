@@ -67,6 +67,20 @@ async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatc
     saved.assert_awaited_once_with(session, 123)
 
 
+async def test_catalog_preserves_approximate_duration_in_publication_example(api, monkeypatch):
+    client, _, catalog = api
+    entry = ZoneCatalogEntry(
+        "Валерик", "валерик", date(2026, 12, 2),
+        ZonePublicationExample(date(2026, 12, 2), local_time(15, 30), None, "с.Валерик", "1,5–2 часа"),
+    )
+    catalog.return_value = ZoneCatalog([entry])
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", AsyncMock(return_value=[]))
+    response = await client.get(URL, headers=headers())
+    assert response.status == 200
+    example = (await response.json())["zones"][0]["example"]
+    assert (example["start"], example["end"], example["durationText"]) == ("15:30", None, "1,5–2 часа")
+
+
 async def test_remove_uses_only_signed_users_saved_zones_and_is_idempotent(api, monkeypatch):
     client, session, catalog = api
     selected = Mock(normalized_name=ENTRY.normalized_name)

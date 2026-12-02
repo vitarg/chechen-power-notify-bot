@@ -113,9 +113,21 @@ def test_zone_notification_explains_personal_subscription_without_address() -> N
         event_date=date(2026, 7, 29),
         starts_at=time(9, 0),
         ends_at=time(16, 0),
+        duration_text=None,
     )
 
     text = format_segment_message(outage_segment, [], ["Алхан-Чурт"])
 
     assert "Подписка на зону: Алхан-Чурт" in text
     assert "Адрес:" not in text
+
+
+def test_approximate_duration_survives_catalog_round_trip_and_bot_formatting() -> None:
+    outage = segment(starts_at=time(15, 30), ends_at=None, duration_text="1,5–2 часа", raw_zone="с. Валерик; " * 400)
+    catalog = ZoneCatalog.from_segments([outage])
+    entry = ZoneCatalog.from_payloads(catalog.to_payloads()).entries[0]
+    expected = "с 15:30, ориентировочно на 1,5–2 часа"
+    assert entry.example.ends_at is None
+    for text in [format_zone_example(entry, status="Подписка добавлена"), format_segment_message(outage, [], [])]:
+        assert expected in text
+        assert len(text) <= 4096 and "…" in text
