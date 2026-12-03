@@ -8,9 +8,11 @@ from app.sources.district_coverage import district_coverage
 from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import (
+    DISTRICT_FULL_PREFIX,
     DISTRICT_PREFIX,
     PLACE_PREFIX,
     STREET_PREFIX,
+    district_full_term,
     district_term,
     parse_street_term,
     reference_registry,
@@ -19,7 +21,7 @@ from app.subscriptions.reference import (
 )
 from app.utils.text import comparable_name
 
-_STRUCTURED_PREFIXES = (DISTRICT_PREFIX, PLACE_PREFIX, STREET_PREFIX)
+_STRUCTURED_PREFIXES = (DISTRICT_FULL_PREFIX, DISTRICT_PREFIX, PLACE_PREFIX, STREET_PREFIX)
 
 
 def normalize_zone_term(value: str | None) -> str | None:
@@ -86,6 +88,9 @@ def segment_subscription_match(segment: ParsedOutageSegment) -> SegmentSubscript
         exact_terms.add(term)
         if district_id in whole_districts:
             reasons[term] = "весь район"
+            full_term = district_full_term(district_id)
+            exact_terms.add(full_term)
+            reasons[full_term] = "весь район"
         elif district_id in partial_districts:
             reasons[term] = "частично в районе"
         else:

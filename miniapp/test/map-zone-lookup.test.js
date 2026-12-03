@@ -70,7 +70,14 @@ test('zoneApi notifies subscribers in sync when subscribing or unsubscribing fro
 
   await api.subscribe(vedeno.key);
   assert.deepEqual(api.getCached().subscriptions.map(item => item.key), [vedeno.key]);
+  assert.equal(api.getCached().subscriptions[0].districtMode, 'all');
   assert.deepEqual(snapshots.at(-1), [vedeno.key]);
+
+  await api.setDistrictMode(vedeno.key, 'full');
+  assert.equal(api.getCached().subscriptions[0].districtMode, 'full');
+
+  await api.setDistrictMode(vedeno.key, 'all');
+  assert.equal(api.getCached().subscriptions[0].districtMode, 'all');
 
   await api.unsubscribe(vedeno.key);
   assert.deepEqual(api.getCached().subscriptions, []);

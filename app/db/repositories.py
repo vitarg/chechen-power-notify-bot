@@ -23,8 +23,15 @@ from app.db.models import (
 from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, SourceCheckStatus
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
-from app.subscriptions.catalog import ZoneCatalog, segment_zone_options
-from app.subscriptions.reference import STREET_PREFIX
+from app.subscriptions.catalog import ZoneCatalog, segment_zone_options, zone_selection_key
+from app.subscriptions.reference import (
+    STREET_PREFIX,
+    canonical_subscription_term,
+    district_equivalent_terms,
+    district_subscription_mode,
+    district_term_for_mode,
+    parse_district_term,
+)
 from app.subscriptions.zones import normalize_zone_term, segment_subscription_match
 
 
@@ -101,10 +108,11 @@ async def add_user_zone_subscription(
     resolved_name = normalize_zone_term(normalized_name if normalized_name is not None else display_name)
     if resolved_name is None:
         raise ValueError("zone subscription cannot be empty")
+    equivalent = district_equivalent_terms(resolved_name)
     existing = await session.scalar(
         select(UserZoneSubscription).where(
             UserZoneSubscription.user_id == user.id,
-            UserZoneSubscription.normalized_name == resolved_name,
+            UserZoneSubscription.normalized_name.in_(equivalent),
         )
     )
     if existing is not None:
@@ -117,6 +125,53 @@ async def add_user_zone_subscription(
     session.add(subscription)
     await session.flush()
     return subscription, True
+
+
+async def toggle_user_district_subscription_mode(
+    session: AsyncSession,
+    telegram_id: int,
+    subscription_id: int,
+) -> tuple[UserZoneSubscription, str, bool] | None:
+    subscription = await session.scalar(
+        select(UserZoneSubscription)
+        .join(User)
+        .where(User.telegram_id == telegram_id, UserZoneSubscription.id == subscription_id)
+    )
+    if subscription is None:
+        return None
+    district_id = parse_district_term(subscription.normalized_name)
+    current_mode = district_subscription_mode(subscription.normalized_name)
+    if district_id is None or current_mode is None:
+        return None
+    next_mode = "full" if current_mode == "all" else "all"
+    subscription.normalized_name = district_term_for_mode(district_id, next_mode)
+    await session.flush()
+    return subscription, next_mode, current_mode == "full" and next_mode == "all"
+
+
+async def set_user_district_subscription_mode_by_key(
+    session: AsyncSession,
+    telegram_id: int,
+    selection_key: str,
+    mode: str,
+) -> tuple[UserZoneSubscription, bool] | None:
+    if mode not in {"all", "full"}:
+        raise ValueError("invalid district mode")
+    saved = await list_user_zone_subscriptions(session, telegram_id)
+    for subscription in saved:
+        district_id = parse_district_term(subscription.normalized_name)
+        current_mode = district_subscription_mode(subscription.normalized_name)
+        if district_id is None or current_mode is None:
+            continue
+        canonical = canonical_subscription_term(subscription.normalized_name)
+        if zone_selection_key(canonical) != selection_key:
+            continue
+        broadened = current_mode == "full" and mode == "all"
+        if current_mode != mode:
+            subscription.normalized_name = district_term_for_mode(district_id, mode)
+            await session.flush()
+        return subscription, broadened
+    return None
 
 
 async def list_user_zone_subscriptions(session: AsyncSession, telegram_id: int) -> list[UserZoneSubscription]:

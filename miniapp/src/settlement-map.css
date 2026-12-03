@@ -63,6 +63,30 @@
   font-weight: 600;
   color: var(--ink);
 }
+.map-place-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.map-place-mode-btn {
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: 600 11.5px/1.2 'Inter Variable', sans-serif;
+  cursor: pointer;
+}
+.map-place-mode-btn.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+.map-place-mode-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
 .map-place-btn {
   width: 100%;
   min-height: 36px;

@@ -26,6 +26,7 @@ from app.db.models import (
     SourceCheck,
     User,
 )
+from app.subscriptions.reference import DISTRICT_FULL_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +168,10 @@ async def get_overview_stats(
 
     def best_label(norm: str) -> str:
         counter = zone_display_names.get(norm)
-        return counter.most_common(1)[0][0] if counter else norm
+        label = counter.most_common(1)[0][0] if counter else norm
+        if norm.startswith(DISTRICT_FULL_PREFIX):
+            return f"{label} (только весь)"
+        return label
 
     top_zones = [
         {

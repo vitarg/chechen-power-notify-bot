@@ -123,6 +123,27 @@ button.subscriptions-row strong::after {
   min-width: 0; padding: 8px 10px; font-size: 13px; border-radius: 10px;
 }
 .subscriptions-lists .subscriptions-row + .subscriptions-primary { width: 110px; }
+.subscriptions-mode-toggle {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.subscriptions-mode-btn {
+  min-height: 34px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.subscriptions-mode-btn.is-active {
+  background: var(--ink);
+  color: var(--surface);
+}
 .subscriptions-primary { min-width: 140px; background: var(--ink); color: var(--surface); }
 .subscriptions-secondary { min-width: 120px; border: 1px solid var(--ink); }
 .subscriptions-primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

@@ -82,13 +82,13 @@ export function createZoneApi({demo, initData}) {
     for (const listener of listeners) listener(snapshot);
   }
 
-  async function request(key, method = 'POST') {
+  async function request(key, method = 'POST', extra = null) {
     const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
     const options = {headers, cache: 'no-store', redirect: 'error'};
     if (key !== undefined) {
       headers['Content-Type'] = 'application/json';
       options.method = method;
-      options.body = JSON.stringify({key});
+      options.body = JSON.stringify(extra ? {key, ...extra} : {key});
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
@@ -143,7 +143,7 @@ export function createZoneApi({demo, initData}) {
         demoZones ??= await buildDemoZones();
         const zone = demoZones.find(item => item.key === key);
         if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
-        const subscription = {key, name: zone.name};
+        const subscription = {key, name: zone.name, ...(zone.kind === 'district' ? {districtMode: 'all'} : {})};
         if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
         cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
         notify();
@@ -152,6 +152,27 @@ export function createZoneApi({demo, initData}) {
       const data = await request(key);
       if (cached && !cached.subscriptions.some(item => item.key === key)) {
         cached = {zones: cached.zones, subscriptions: [...cached.subscriptions, data.subscription]};
+        notify();
+      }
+      return data;
+    },
+    async setDistrictMode(key, districtMode) {
+      if (demo) {
+        demoZones ??= await buildDemoZones();
+        const existing = demoSubscriptions.find(item => item.key === key);
+        if (!existing) throw Object.assign(new Error('Unknown demo subscription'), {status: 404});
+        const updated = {...existing, districtMode};
+        demoSubscriptions = demoSubscriptions.map(item => item.key === key ? updated : item);
+        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        notify();
+        return {subscription: updated};
+      }
+      const data = await request(key, 'PATCH', {districtMode});
+      if (cached) {
+        cached = {
+          zones: cached.zones,
+          subscriptions: cached.subscriptions.map(item => item.key === key ? data.subscription : item),
+        };
         notify();
       }
       return data;

@@ -24,6 +24,12 @@ from app.miniapp.streets import with_notice_streets
 from app.services.container import AppContainer
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
+from app.subscriptions.reference import (
+    canonical_subscription_term,
+    district_subscription_mode,
+    district_term_for_mode,
+    parse_district_term,
+)
 
 logger = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[2] / "miniapp" / "dist"
@@ -114,7 +120,8 @@ def create_app(
             return _json({"error": "unauthorized"}, status=401)
         telegram_user = launch.user
         key = None
-        if request.method in {"POST", "DELETE"}:
+        requested_mode = None
+        if request.method in {"POST", "DELETE", "PATCH"}:
             try:
                 payload = await request.json()
             except ValueError:
@@ -122,24 +129,54 @@ def create_app(
             key = payload.get("key") if isinstance(payload, dict) else None
             if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key):
                 return _json({"error": "invalid_zone"}, status=400)
+            if request.method == "PATCH":
+                requested_mode = payload.get("districtMode") if isinstance(payload, dict) else None
+                if requested_mode not in {"all", "full"}:
+                    return _json({"error": "invalid_mode"}, status=400)
+            elif request.method == "POST" and isinstance(payload, dict) and "districtMode" in payload:
+                requested_mode = payload.get("districtMode")
+                if requested_mode not in {"all", "full"}:
+                    return _json({"error": "invalid_mode"}, status=400)
         try:
             async with container.session_factory() as session:
                 if request.method == "DELETE":
                     saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
                     for subscription in saved:
-                        if zone_selection_key(subscription.normalized_name) == key:
+                        canonical = canonical_subscription_term(subscription.normalized_name)
+                        if zone_selection_key(canonical) == key:
                             await session.delete(subscription)
                             await session.commit()
                             break
                     return _json({"removedKey": key})
+                if request.method == "PATCH":
+                    updated = await repo.set_user_district_subscription_mode_by_key(
+                        session, telegram_user.id, key, requested_mode
+                    )
+                    if updated is None:
+                        return _json({"error": "zone_unavailable"}, status=404)
+                    saved_zone, broadened = updated
+                    subscription = _serialize_subscription(saved_zone)
+                    await session.commit()
+                    if broadened:
+                        raw_hub = getattr(container, "log_hub", None)
+                        log_hub = raw_hub if isinstance(raw_hub, AdminLogHub) else None
+                        sync = SyncService(
+                            settings=container.settings,
+                            session_factory=container.session_factory,
+                            bot=container.bot,
+                            log_hub=log_hub,
+                        )
+                        try:
+                            await sync.notify_known_segments_for_user(telegram_user.id)
+                        except (OSError, PostgresError, SQLAlchemyError, TelegramAPIError):
+                            logger.warning("Mode updated but known outages could not be delivered", exc_info=True)
+                            return _json({"subscription": subscription, "backfillPending": True})
+                    return _json({"subscription": subscription})
                 catalog = await repo.get_available_zone_catalog(session)
                 if key is None:
                     saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
                     return _json({
-                        "subscriptions": [
-                            {"name": item.display_name, "key": zone_selection_key(item.normalized_name)}
-                            for item in saved
-                        ],
+                        "subscriptions": [_serialize_subscription(item) for item in saved],
                         "zones": [_serialize_zone_entry(entry) for entry in catalog.entries],
                     })
                 entry = catalog.get_by_selection_key(key)
@@ -149,13 +186,16 @@ def create_app(
                     session, telegram_id=telegram_user.id, first_name=telegram_user.first_name,
                     username=telegram_user.username,
                 )
+                target_norm = entry.normalized_name
+                if requested_mode and (district_id := parse_district_term(entry.normalized_name)):
+                    target_norm = district_term_for_mode(district_id, requested_mode)
                 saved_zone, created = await repo.add_user_zone_subscription(
                     session,
                     user=user,
                     display_name=entry.display_name,
-                    normalized_name=entry.normalized_name,
+                    normalized_name=target_norm,
                 )
-                subscription = {"name": saved_zone.display_name, "key": key}
+                subscription = _serialize_subscription(saved_zone, fallback_normalized_name=target_norm)
                 await session.commit()
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot complete mini app subscription request", exc_info=True)
@@ -200,11 +240,25 @@ def create_app(
     app.router.add_get("/miniapp/api/outages", outages)
     app.router.add_get("/miniapp/api/zones", zones, allow_head=False)
     app.router.add_post("/miniapp/api/zones", zones)
+    app.router.add_patch("/miniapp/api/zones", zones)
     app.router.add_delete("/miniapp/api/zones", zones)
     app.router.add_get("/miniapp", index_redirect)
     app.router.add_get("/miniapp/{path:.*}", static)
     register_admin_routes(app, container)
     return app
+
+
+def _serialize_subscription(item, *, fallback_normalized_name: str | None = None) -> dict:
+    raw_norm = (
+        item.normalized_name
+        if isinstance(getattr(item, "normalized_name", None), str)
+        else fallback_normalized_name
+    )
+    canonical = canonical_subscription_term(raw_norm or "")
+    payload = {"name": item.display_name, "key": zone_selection_key(canonical)}
+    if raw_norm and (mode := district_subscription_mode(raw_norm)):
+        payload["districtMode"] = mode
+    return payload
 
 
 def _serialize_zone_entry(entry: ZoneCatalogEntry) -> dict:

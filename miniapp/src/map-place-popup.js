@@ -60,6 +60,30 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
     }
   }
 
+  async function switchDistrictMode(zone, nextMode) {
+    if (saving || !zoneApi?.setDistrictMode) return;
+    saving = true;
+    noticeText = '';
+    render();
+    try {
+      const result = await zoneApi.setDistrictMode(zone.key, nextMode);
+      if (result?.backfillPending) {
+        noticeText = 'Режим обновлён, но прошлые объявления не удалось отправить в чат.';
+      }
+    } catch (error) {
+      if (error?.status === 409 || error?.status === 404) {
+        ensureCatalog(true);
+      } else if (error?.status === 401) {
+        noticeText = 'Заново откройте карту из чата с ботом в Telegram.';
+      } else {
+        noticeText = 'Не удалось изменить режим. Попробуйте ещё раз.';
+      }
+    } finally {
+      saving = false;
+      if (popup && activeTarget) render();
+    }
+  }
+
   function render() {
     if (!popup || !activeTarget) return;
     const root = document.createElement('div');
@@ -85,7 +109,8 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
 
     if (zoneApi && authenticated?.()) {
       const zone = catalog ? findCatalogZoneForMapTarget(activeTarget, catalog.zones) : null;
-      const subscribed = Boolean(zone && catalog?.subscriptions.some(item => item.key === zone.key));
+      const saved = zone ? catalog?.subscriptions.find(item => item.key === zone.key) : null;
+      const subscribed = Boolean(saved);
 
       if (loading && !catalog) {
         const state = document.createElement('p');
@@ -104,10 +129,35 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
         actions.className = 'map-place-actions';
 
         if (subscribed) {
+          const mode = saved.districtMode || (zone.kind === 'district' ? 'all' : null);
           const badge = document.createElement('span');
           badge.className = 'map-place-subscribed';
-          badge.textContent = '✓ Уведомления включены';
+          badge.textContent = mode === 'full'
+            ? '✓ Только весь район'
+            : mode === 'all'
+              ? '✓ Все упоминания района'
+              : '✓ Уведомления включены';
           actions.append(badge);
+
+          if (mode && zoneApi.setDistrictMode) {
+            const toggle = document.createElement('div');
+            toggle.className = 'map-place-mode-toggle';
+            toggle.setAttribute('role', 'group');
+            toggle.setAttribute('aria-label', 'Режим уведомлений');
+            for (const [value, label] of [['all', 'Все'], ['full', 'Весь район']]) {
+              const modeBtn = document.createElement('button');
+              modeBtn.type = 'button';
+              modeBtn.className = 'map-place-mode-btn' + (mode === value ? ' is-active' : '');
+              modeBtn.disabled = saving;
+              modeBtn.setAttribute('aria-pressed', String(mode === value));
+              modeBtn.textContent = label;
+              modeBtn.addEventListener('click', () => {
+                if (mode !== value) switchDistrictMode(zone, value);
+              });
+              toggle.append(modeBtn);
+            }
+            actions.append(toggle);
+          }
         }
 
         const btn = document.createElement('button');

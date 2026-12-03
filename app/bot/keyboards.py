@@ -6,6 +6,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from app.bot.commands import MINIAPP_BUTTON_TEXT
 from app.subscriptions.catalog import ZoneCatalogEntry
+from app.subscriptions.reference import district_subscription_mode
 
 
 def miniapp_keyboard(url: str) -> InlineKeyboardMarkup:
@@ -110,20 +111,40 @@ def _zone_button_text(entry: ZoneCatalogEntry) -> str:
     return f"➕ {name}{suffix}"
 
 
-def zone_subscriptions_keyboard(subscription_ids: list[int]) -> InlineKeyboardMarkup | None:
-    if not subscription_ids:
+def zone_subscriptions_keyboard(subscriptions: Sequence) -> InlineKeyboardMarkup | None:
+    if not subscriptions:
         return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=f"Отменить подписку #{subscription_id}",
-                    callback_data=f"zone:delete:{subscription_id}",
-                )
-            ]
-            for subscription_id in subscription_ids
-        ]
-    )
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in subscriptions:
+        if isinstance(item, int):
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"Отменить подписку #{item}",
+                        callback_data=f"zone:delete:{item}",
+                    )
+                ]
+            )
+            continue
+        mode = district_subscription_mode(item.normalized_name)
+        if mode is not None:
+            next_label = f"#{item.id}: только весь" if mode == "all" else f"#{item.id}: все упоминания"
+            rows.append(
+                [
+                    InlineKeyboardButton(text=next_label, callback_data=f"zone:mode:{item.id}"),
+                    InlineKeyboardButton(text=f"Удалить #{item.id}", callback_data=f"zone:delete:{item.id}"),
+                ]
+            )
+        else:
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"Отменить подписку #{item.id}",
+                        callback_data=f"zone:delete:{item.id}",
+                    )
+                ]
+            )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def broadcast_confirm_keyboard(broadcast_id: int) -> InlineKeyboardMarkup:

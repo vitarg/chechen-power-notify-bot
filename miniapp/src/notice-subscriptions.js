@@ -77,14 +77,17 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
     } else root.replaceChildren();
     root.hidden = !eligible.length;
     for (const zone of eligible) {
-      const saved = catalog?.subscriptions.some(item => item.key === zone.key);
+      const saved = catalog?.subscriptions.find(item => item.key === zone.key);
       if (saved || savingKey === zone.key) {
         const status = document.createElement('p');
         status.className = 'notice-subscribed';
         status.tabIndex = -1;
         status.dataset.zoneKey = zone.key;
+        const savedLabel = saved?.districtMode === 'full'
+          ? '✓ Уведомления включены (только весь район)'
+          : '✓ Уведомления включены';
         status.textContent = (eligible.length > 1 ? zone.name + '\n' : '') +
-          (saved ? '✓ Уведомления включены' : 'Сохраняем…');
+          (saved ? savedLabel : 'Сохраняем…');
         target.append(status);
         if (focusedKey === zone.key) status.focus({preventScroll: true});
       } else {

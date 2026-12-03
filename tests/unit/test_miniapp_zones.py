@@ -181,3 +181,57 @@ async def test_backfill_keeps_successful_delivery_when_next_message_fails(monkey
     with pytest.raises(OSError):
         await service.notify_known_segments_for_user(123)
     session.commit.assert_awaited_once()
+
+
+async def test_patch_district_mode_and_delete_full_district_by_canonical_key(api, monkeypatch):
+    client, session, _ = api
+    district_entry = ZoneCatalogEntry(
+        "Ахматовский район",
+        "district:akhmatovsky",
+        None,
+        None,
+        kind="district",
+        subtitle="Грозный",
+        map_id="akhmatovsky",
+    )
+    full_sub = Mock(display_name="Ахматовский район", normalized_name="district_full:akhmatovsky")
+    all_sub = Mock(display_name="Ахматовский район", normalized_name="district:akhmatovsky")
+    set_mode = AsyncMock(side_effect=[(full_sub, False), (all_sub, True), None])
+    deliver = AsyncMock()
+    monkeypatch.setattr(web.repo, "set_user_district_subscription_mode_by_key", set_mode)
+    monkeypatch.setattr(web.SyncService, "notify_known_segments_for_user", deliver)
+
+    bad = await client.patch(URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "bad"})
+    assert bad.status == 400
+
+    # Narrowing all -> full does not trigger backfill
+    resp_full = await client.patch(
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full"}
+    )
+    assert resp_full.status == 200
+    assert await resp_full.json() == {
+        "subscription": {"name": "Ахматовский район", "key": district_entry.selection_key, "districtMode": "full"}
+    }
+    deliver.assert_not_awaited()
+
+    # Broadening full -> all triggers backfill
+    resp_all = await client.patch(
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "all"}
+    )
+    assert resp_all.status == 200
+    assert await resp_all.json() == {
+        "subscription": {"name": "Ахматовский район", "key": district_entry.selection_key, "districtMode": "all"}
+    }
+    deliver.assert_awaited_once_with(123)
+
+    # Missing district subscription returns 404
+    missing = await client.patch(
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full"}
+    )
+    assert missing.status == 404
+
+    # Deleting a district_full subscription by canonical district key works
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", AsyncMock(return_value=[full_sub]))
+    deleted = await client.delete(URL, headers=headers(), json={"key": district_entry.selection_key})
+    assert deleted.status == 200
+    session.delete.assert_awaited_once_with(full_sub)

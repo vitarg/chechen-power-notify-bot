@@ -29,6 +29,7 @@ from app.services.container import AppContainer
 from app.services.messages import format_address_confirmation, format_history_item, format_interval, source_excerpt
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry
+from app.subscriptions.reference import district_subscription_mode
 
 user_router = Router(name="user")
 admin_router = Router(name="admin")
@@ -208,6 +209,19 @@ async def open_zones(callback: CallbackQuery, state: FSMContext, container: AppC
     await callback.answer()
 
 
+def _format_user_zones_text(subscriptions: list) -> str:
+    lines = ["Ваши зоны:"]
+    for item in subscriptions:
+        mode = district_subscription_mode(item.normalized_name)
+        if mode == "full":
+            lines.append(f"#{item.id} {item.display_name} — только весь район")
+        elif mode == "all":
+            lines.append(f"#{item.id} {item.display_name} — все упоминания")
+        else:
+            lines.append(f"#{item.id} {item.display_name}")
+    return "\n".join(lines)
+
+
 async def _send_zones_menu(
     message: Message,
     telegram_id: int,
@@ -218,8 +232,8 @@ async def _send_zones_menu(
         subscriptions = await repo.list_user_zone_subscriptions(session, telegram_id)
     if subscriptions:
         await message.answer(
-            "Ваши зоны:\n" + "\n".join(f"#{item.id} {item.display_name}" for item in subscriptions),
-            reply_markup=zone_subscriptions_keyboard([item.id for item in subscriptions]),
+            _format_user_zones_text(subscriptions),
+            reply_markup=zone_subscriptions_keyboard(subscriptions),
         )
     await _show_zone_catalog(message, state, container)
 
@@ -395,6 +409,32 @@ async def finish_zone_selection(callback: CallbackQuery, state: FSMContext) -> N
     await state.clear()
     await callback.message.answer("Настройка зон завершена. Изменить их можно командой /zones.")
     await callback.answer()
+
+
+@user_router.callback_query(F.data.startswith("zone:mode:"))
+async def toggle_zone_district_mode(callback: CallbackQuery, container: AppContainer) -> None:
+    subscription_id = int(callback.data.rsplit(":", 1)[1])
+    async with container.session_factory() as session:
+        toggled = await repo.toggle_user_district_subscription_mode(session, callback.from_user.id, subscription_id)
+        if toggled is None:
+            await callback.answer("Подписка на район не найдена", show_alert=True)
+            return
+        _subscription, next_mode, broadened = toggled
+        await session.commit()
+        subscriptions = await repo.list_user_zone_subscriptions(session, callback.from_user.id)
+    if broadened:
+        await SyncService(
+            settings=container.settings,
+            session_factory=container.session_factory,
+            bot=container.bot,
+            log_hub=_get_log_hub(container),
+        ).notify_known_segments_for_user(callback.from_user.id)
+    label = "только весь район" if next_mode == "full" else "все упоминания района"
+    await callback.message.edit_text(
+        _format_user_zones_text(subscriptions),
+        reply_markup=zone_subscriptions_keyboard(subscriptions),
+    )
+    await callback.answer(f"Режим: {label}")
 
 
 @user_router.callback_query(F.data.startswith("zone:delete:"))

@@ -47,7 +47,7 @@ function matchesKind(zone, activeKind) {
   return kind === activeKind;
 }
 
-export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate, onOpenAdmin}) {
+export function installSubscriptions({root, load, subscribe, unsubscribe, setDistrictMode, onClose, onNavigate, onOpenAdmin}) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-heading');
   const actions = element('div', 'subscriptions-actions');
@@ -201,8 +201,36 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     (next || title).focus({preventScroll: true});
   }
 
-  function cardDetail(zone, active) {
-    if (active) return '✓ Уведомления включены';
+  async function changeDistrictMode(zone, nextMode) {
+    if (savingKey || !setDistrictMode) return;
+    savingKey = zone.key;
+    note.textContent = '';
+    render();
+    try {
+      const result = await setDistrictMode(zone.key, nextMode);
+      data.subscriptions = data.subscriptions.map(item => item.key === zone.key ? result.subscription : item);
+      if (result.backfillPending) {
+        note.textContent = 'Режим обновлён. Прошлые объявления не удалось отправить в чат.';
+      }
+    } catch (error) {
+      savingKey = null;
+      if (error.status === 409 || error.status === 404) {
+        await refresh();
+        return;
+      }
+      note.textContent = failure(error, 'Не удалось изменить режим уведомлений. Повторите попытку.');
+    }
+    savingKey = null;
+    render();
+  }
+
+  function cardDetail(zone, active, saved) {
+    if (active) {
+      const mode = saved?.districtMode || (zone.kind === 'district' ? 'all' : null);
+      if (mode === 'full') return '✓ Только весь район';
+      if (mode === 'all') return '✓ Все упоминания района';
+      return '✓ Уведомления включены';
+    }
     const parts = [];
     if (zone.subtitle) parts.push(zone.subtitle);
     if (isDateKey(zone.lastMentionedOn)) {
@@ -215,7 +243,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     return parts.join(' · ');
   }
 
-  function card(zone, active) {
+  function card(zone, active, saved = null) {
     const row = element('article', 'subscriptions-card');
     const hasExample = typeof zone.example?.text === 'string' && Boolean(zone.example.text.trim());
     const header = hasExample ? button('', 'subscriptions-row', () => showExample(zone)) : element('div', 'subscriptions-row');
@@ -225,7 +253,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
     }
-    const detail = cardDetail(zone, active);
+    const detail = cardDetail(zone, active, saved);
     header.append(element('span', 'subscriptions-muted', detail));
     if (hasExample) header.setAttribute('aria-description', detail);
     const caption = active ? 'Отключить' : 'Подписаться';
@@ -235,6 +263,22 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     action.dataset.zoneKey = zone.key;
     action.disabled = Boolean(savingKey);
     row.append(header, action);
+
+    const districtMode = active ? (saved?.districtMode || (zone.kind === 'district' ? 'all' : null)) : null;
+    if (districtMode && setDistrictMode) {
+      const toggle = element('div', 'subscriptions-mode-toggle');
+      toggle.setAttribute('role', 'group');
+      toggle.setAttribute('aria-label', 'Режим уведомлений · ' + zone.name);
+      for (const [mode, label] of [['all', 'Все упоминания'], ['full', 'Только весь район']]) {
+        const option = button(label, 'subscriptions-mode-btn' + (districtMode === mode ? ' is-active' : ''), () => {
+          if (districtMode !== mode) changeDistrictMode(zone, mode);
+        });
+        option.setAttribute('aria-pressed', String(districtMode === mode));
+        option.disabled = Boolean(savingKey);
+        toggle.append(option);
+      }
+      row.append(toggle);
+    }
     return row;
   }
 
@@ -251,7 +295,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     lists.classList.toggle('subscriptions-saved-list', home);
     if (home) {
       for (const saved of data.subscriptions) {
-        lists.append(card(catalog.get(saved.key) ?? saved, true));
+        lists.append(card(catalog.get(saved.key) ?? saved, true, saved));
       }
       const add = button('Добавить зону', 'subscriptions-primary subscriptions-add', () => setAdding(true));
       add.disabled = Boolean(savingKey);

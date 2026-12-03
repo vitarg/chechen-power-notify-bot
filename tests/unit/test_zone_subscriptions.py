@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from sqlalchemy.dialects import postgresql
 
 from app.bot.handlers import format_zone_example
-from app.bot.keyboards import zone_catalog_keyboard
+from app.bot.keyboards import zone_catalog_keyboard, zone_subscriptions_keyboard
 from app.db import repositories as repo
 from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
@@ -340,3 +340,31 @@ def test_reference_entry_without_example_formats_cleanly_for_bot() -> None:
     )
     text = format_zone_example(street_entry, status="Подписка добавлена: улица Попова · Ахматовский р-н.")
     assert "полном отключении её района" in text
+
+
+def test_district_full_mode_matches_only_whole_district_outages() -> None:
+    [partial] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — Веденский район: с. Зандак")
+    [excepted] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — Весь Веденский район, кроме с. Зандак")
+    [whole] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — Весь Веденский район")
+
+    terms = ["district:веденский", "district_full:веденский"]
+    assert matching_subscription_terms(terms, partial) == ["district:веденский"]
+    assert matching_subscription_terms(terms, excepted) == ["district:веденский"]
+    assert matching_subscription_terms(terms, whole) == ["district:веденский", "district_full:веденский"]
+    assert segment_subscription_match(whole).reason_for("district_full:веденский") == "весь район"
+
+
+def test_zone_subscriptions_keyboard_adds_mode_toggle_only_for_districts() -> None:
+    district_all = UserZoneSubscription(id=1, display_name="Ахматовский район", normalized_name="district:akhmatovsky")
+    district_full = UserZoneSubscription(
+        id=2, display_name="Веденский район", normalized_name="district_full:веденский"
+    )
+    settlement = UserZoneSubscription(id=3, display_name="Валерик", normalized_name="валерик")
+
+    markup = zone_subscriptions_keyboard([district_all, district_full, settlement])
+    assert markup is not None
+    assert [btn.callback_data for btn in markup.inline_keyboard[0]] == ["zone:mode:1", "zone:delete:1"]
+    assert "только весь" in markup.inline_keyboard[0][0].text
+    assert [btn.callback_data for btn in markup.inline_keyboard[1]] == ["zone:mode:2", "zone:delete:2"]
+    assert "все упоминания" in markup.inline_keyboard[1][0].text
+    assert [btn.callback_data for btn in markup.inline_keyboard[2]] == ["zone:delete:3"]

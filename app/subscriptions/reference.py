@@ -12,6 +12,7 @@ from importlib.resources import files
 from app.utils.text import comparable_name
 
 DISTRICT_PREFIX = "district:"
+DISTRICT_FULL_PREFIX = "district_full:"
 PLACE_PREFIX = "place:"
 STREET_PREFIX = "street:"
 
@@ -59,6 +60,14 @@ def district_term(district_id: str) -> str:
     return f"{DISTRICT_PREFIX}{district_id}"
 
 
+def district_full_term(district_id: str) -> str:
+    return f"{DISTRICT_FULL_PREFIX}{district_id}"
+
+
+def district_term_for_mode(district_id: str, mode: str) -> str:
+    return district_full_term(district_id) if mode == "full" else district_term(district_id)
+
+
 def homonym_place_term(slug: str, plain_name: str) -> str:
     return f"{PLACE_PREFIX}{slug}:{plain_name}"
 
@@ -77,14 +86,37 @@ def parse_street_term(normalized_name: str) -> tuple[str, str, str] | None:
 
 
 def parse_district_term(normalized_name: str) -> str | None:
-    if not normalized_name.startswith(DISTRICT_PREFIX):
-        return None
-    value = normalized_name[len(DISTRICT_PREFIX) :].strip()
-    return value or None
+    if normalized_name.startswith(DISTRICT_FULL_PREFIX):
+        value = normalized_name[len(DISTRICT_FULL_PREFIX) :].strip()
+        return value or None
+    if normalized_name.startswith(DISTRICT_PREFIX):
+        value = normalized_name[len(DISTRICT_PREFIX) :].strip()
+        return value or None
+    return None
+
+
+def district_subscription_mode(normalized_name: str) -> str | None:
+    if normalized_name.startswith(DISTRICT_FULL_PREFIX) and normalized_name[len(DISTRICT_FULL_PREFIX) :].strip():
+        return "full"
+    if normalized_name.startswith(DISTRICT_PREFIX) and normalized_name[len(DISTRICT_PREFIX) :].strip():
+        return "all"
+    return None
+
+
+def canonical_subscription_term(normalized_name: str) -> str:
+    if district_id := parse_district_term(normalized_name):
+        return district_term(district_id)
+    return normalized_name
+
+
+def district_equivalent_terms(normalized_name: str) -> tuple[str, ...]:
+    if district_id := parse_district_term(normalized_name):
+        return (district_term(district_id), district_full_term(district_id))
+    return (normalized_name,)
 
 
 def subscription_kind(normalized_name: str) -> str:
-    if normalized_name.startswith(DISTRICT_PREFIX):
+    if normalized_name.startswith((DISTRICT_PREFIX, DISTRICT_FULL_PREFIX)):
         return "district"
     if normalized_name.startswith(STREET_PREFIX):
         return "street"
