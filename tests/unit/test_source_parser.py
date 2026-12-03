@@ -121,6 +121,18 @@ def test_continuations_stop_at_exclusions_and_unknown_time():
     assert second.locality == "янди" and second.duration_text == "1,5–2 часа"
 
 
+def test_parse_filters_technical_facilities_house_numbers_and_sentence_junk_from_landmarks() -> None:
+    text = (
+        "с 09:00 до 16:00 — Часть г. Грозного: "
+        "гор.Энергетиков, гор.МЧС, 20 участок, ТП-124, КТП-45, ПС-110 кВ Южная, "
+        "ВЛ-10кВ, фидер 4, СЗО, СОШ № 15, школа № 3, детский сад № 12, больница, "
+        "котельная № 2, МКД 14, д. 5, 108, частный сектор, "
+        "без света останутся абоненты, запитанные от подстанции"
+    )
+    [parsed] = parse_segments(date(2026, 12, 3), text)
+    assert parsed.landmarks == ["энергетиков", "мчс", "20 участок"]
+
+
 def _calendar_event(event_id: int) -> dict:
     return {"id": event_id, "start_date": "2026-11-30", "description": "с 09:00 до 12:00 г. Грозный: ул. Мира"}
 

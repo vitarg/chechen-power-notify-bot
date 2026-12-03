@@ -31,26 +31,36 @@ def admin_panel_keyboard(url: str) -> InlineKeyboardMarkup:
     )
 
 
-def address_confirm_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="Сохранить так", callback_data="address:confirm"),
-                InlineKeyboardButton(text="Уточнить", callback_data="address:retry"),
-            ]
+def address_suggestions_keyboard(entries: Sequence[ZoneCatalogEntry]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text=_zone_button_text(entry),
+                callback_data=f"zone:add:{entry.selection_key}",
+            )
+        ]
+        for entry in entries
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(text="🔎 Другой адрес", callback_data="address:retry"),
+            InlineKeyboardButton(text="📋 Все зоны", callback_data="zone:open"),
         ]
     )
+    if entries:
+        rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def addresses_keyboard(address_ids: list[int]) -> InlineKeyboardMarkup | None:
     if not address_ids:
         return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=f"Удалить #{address_id}", callback_data=f"address:delete:{address_id}")]
-            for address_id in address_ids
-        ]
-    )
+    rows = [
+        [InlineKeyboardButton(text=f"Удалить #{address_id}", callback_data=f"address:delete:{address_id}")]
+        for address_id in address_ids
+    ]
+    rows.append([InlineKeyboardButton(text="🔎 Подобрать подписки по адресу", callback_data="address:retry")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 _ZONE_KIND_BUTTONS = (

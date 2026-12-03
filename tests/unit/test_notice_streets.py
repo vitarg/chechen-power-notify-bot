@@ -74,3 +74,36 @@ def test_streets_without_positive_grozny_scope_are_omitted(text):
 def test_only_the_named_street_is_extracted_from_a_restricted_address(mention, detail):
     [road] = parse_notice_streets("Ахматовский район: " + mention)
     assert (road["name"], road["restricted"], road["detail"]) == ("Мира", True, detail)
+
+
+def test_parenthetical_street_aliases_opt_in_without_breaking_default_format():
+    notices = json.loads((Path(__file__).parents[1] / "fixtures/december_2_3_events.json").read_text())
+    city, _ = parse_event_payload(notices[1]).segments
+
+    default_rows = parse_notice_streets(city.raw_zone)
+    assert all("aliases" not in row for row in default_rows)
+
+    with_aliases = {(r["name"], r["kind"]): r for r in parse_notice_streets(city.raw_zone, include_aliases=True)}
+    assert with_aliases["Дукуева", "street"]["aliases"] == ["Шахтеров"]
+    assert with_aliases["Дукуева", "street"]["restricted"] is False
+    assert with_aliases["Арбатская", "street"]["aliases"] == ["Тепсаева"]
+    assert with_aliases["Янгулбаева", "street"]["aliases"] == ["Пограничная"]
+    assert with_aliases["Янгулбаева", "street"]["restricted"] is True
+    assert with_aliases["1-й Тепсаева", "lane"]["aliases"] == ["1-й Арбатский"]
+    assert with_aliases["2-й Тепсаева", "lane"]["aliases"] == ["2-й Арбатский"]
+    assert "aliases" not in with_aliases["Фасадная", "street"]
+
+    [former] = parse_notice_streets(
+        "Висаитовский район: ул. Сулейманова (бывш. Новаторов)",
+        include_aliases=True,
+    )
+    assert former["aliases"] == ["Новаторов"]
+    assert former["restricted"] is False
+
+    [note] = parse_notice_streets(
+        "Ахматовский район: ул. Мира (верхняя часть)",
+        include_aliases=True,
+    )
+    assert "aliases" not in note
+    assert note["restricted"] is True
+    assert note["detail"] == "верхняя часть"

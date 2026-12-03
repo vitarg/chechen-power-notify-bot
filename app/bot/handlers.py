@@ -12,7 +12,7 @@ from aiogram.types import CallbackQuery, Message
 from app.admin import service as admin_service
 from app.admin.logging_hub import AdminLogHub
 from app.bot.keyboards import (
-    address_confirm_keyboard,
+    address_suggestions_keyboard,
     addresses_keyboard,
     admin_panel_keyboard,
     broadcast_confirm_keyboard,
@@ -27,11 +27,10 @@ from app.bot.keyboards import (
 from app.bot.states import AddAddress, BroadcastFlow, ZoneSubscription
 from app.db import repositories as repo
 from app.db.models import Broadcast
-from app.domain import AddressConfidence
-from app.matching.address import parse_user_address
 from app.services.container import AppContainer
-from app.services.messages import format_address_confirmation, format_history_item, format_interval, source_excerpt
+from app.services.messages import format_history_item, format_interval, source_excerpt
 from app.services.sync import SyncService
+from app.subscriptions.address_wizard import suggest_zones_for_address
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, zone_selection_key
 from app.subscriptions.reference import canonical_subscription_term, district_subscription_mode
 
@@ -98,90 +97,63 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
         )
 
 
+_KIND_LABELS = {
+    "district": "район",
+    "settlement": "населённый пункт",
+    "street": "улица Грозного",
+    "zone": "зона",
+}
+
+
+def format_address_suggestions(raw_text: str, entries: tuple[ZoneCatalogEntry, ...]) -> str:
+    if not entries:
+        return (
+            f"По адресу «{raw_text}» точных совпадений в справочнике не нашлось "
+            "(названия с опечатками бот не угадывает).\n\n"
+            "Попробуйте уточнить район или населённый пункт, либо выберите зону вручную в /zones."
+        )
+    lines = [f"По адресу «{raw_text}» нашёл в справочнике:"]
+    for entry in entries:
+        kind_label = _KIND_LABELS.get(entry.kind, "зона")
+        lines.append(f"• {entry.display_name} ({kind_label})")
+    lines.append("")
+    lines.append("Нажмите на нужные зоны ниже, чтобы оформить подписку (автоматически ничего не подключается):")
+    return "\n".join(lines)
+
+
 @user_router.message(Command("add_address"))
 async def add_address(message: Message, state: FSMContext) -> None:
-    await state.set_state(AddAddress.waiting_for_title)
+    await state.set_state(AddAddress.waiting_for_address)
     await message.answer(
-        "Как назвать адрес? Например: Дом, Работа, Родители.\n\n"
-        "Адрес сохранится как личная заметка. Уведомления настраиваются отдельно через /zones."
+        "Отправьте адрес текстом — например: «Грозный, Ахматовский район, ул. Попова» "
+        "или «Веденский район, с. Белгатой».\n\n"
+        "Я найду точные совпадения в справочнике районов, населённых пунктов и улиц Грозного "
+        "и предложу подтвердить подписки."
     )
 
 
-@user_router.message(AddAddress.waiting_for_title, F.text, ~F.text.startswith("/"))
-async def address_title(message: Message, state: FSMContext) -> None:
-    title = (message.text or "").strip()
-    if not title:
-        await message.answer("Введите короткое название адреса.")
-        return
-    await state.update_data(address_title=title[:80])
-    await state.set_state(AddAddress.waiting_for_address)
-    await message.answer("Теперь отправьте адрес свободным текстом. Например: Грозный, ул. Мира")
-
-
 @user_router.message(AddAddress.waiting_for_address, F.text, ~F.text.startswith("/"))
-async def address_text(message: Message, state: FSMContext) -> None:
+async def address_text(message: Message, state: FSMContext, container: AppContainer) -> None:
     raw_text = (message.text or "").strip()
     if not raw_text:
         await message.answer("Введите адрес текстом.")
         return
-    parsed = parse_user_address(raw_text)
-    await state.update_data(
-        raw_text=raw_text,
-        locality=parsed.locality,
-        street=parsed.street,
-        district=parsed.district,
-        confidence=parsed.confidence.value,
-    )
-    await state.set_state(AddAddress.waiting_for_confirmation)
+    catalog = await _load_zone_catalog(container)
+    suggestions = suggest_zones_for_address(raw_text, catalog)
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(zone_kind="all", zone_page=0, zone_search_query=None)
     await message.answer(
-        format_address_confirmation(
-            None,
-            raw_text,
-            {
-                "locality": parsed.locality,
-                "street": parsed.street,
-                "confidence": parsed.confidence.value,
-            },
-        ),
-        reply_markup=address_confirm_keyboard(),
+        format_address_suggestions(suggestions.raw_text, suggestions.entries),
+        reply_markup=address_suggestions_keyboard(suggestions.entries),
     )
 
 
-@user_router.callback_query(AddAddress.waiting_for_confirmation, F.data == "address:retry")
+@user_router.callback_query(F.data == "address:retry")
 async def retry_address(callback: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(AddAddress.waiting_for_address)
-    await callback.message.answer("Хорошо, отправьте адрес заново.")
-    await callback.answer()
-
-
-@user_router.callback_query(AddAddress.waiting_for_confirmation, F.data == "address:confirm")
-async def confirm_address(
-    callback: CallbackQuery,
-    state: FSMContext,
-    container: AppContainer,
-) -> None:
-    data = await state.get_data()
-    async with container.session_factory() as session:
-        user = await repo.upsert_user(
-            session,
-            telegram_id=callback.from_user.id,
-            first_name=callback.from_user.first_name,
-            username=callback.from_user.username,
-        )
-        address = await repo.add_user_address(
-            session,
-            user=user,
-            title=data["address_title"],
-            raw_text=data["raw_text"],
-        )
-        await session.commit()
-    await state.clear()
     await callback.message.answer(
-        f"Адрес сохранен: {address.title}\n\n"
-        "Теперь выберите зоны из формулировок Чеченэнерго. Я буду уведомлять "
-        "только при точном упоминании выбранной зоны, без предположений по адресу."
+        "Отправьте адрес текстом (например: «Ахматовский район, ул. Попова» или «с. Валерик»)."
     )
-    await _show_zone_catalog(callback.message, state, container)
     await callback.answer()
 
 
@@ -190,12 +162,17 @@ async def addresses(message: Message, container: AppContainer) -> None:
     async with container.session_factory() as session:
         items = await repo.list_user_addresses(session, message.from_user.id)
     if not items:
-        await message.answer("Адресов пока нет. Добавьте первый через /add_address.")
+        await message.answer(
+            "Сохранённых адресов-заметок нет.\n"
+            "Для настройки уведомлений используйте /add_address (подбор по адресу) или /zones (полный каталог)."
+        )
         return
-    lines = ["Ваши адреса:"]
-    accuracy = {AddressConfidence.HIGH: "высокая", AddressConfidence.MEDIUM: "средняя", AddressConfidence.LOW: "низкая"}
+    lines = [
+        "Ваши сохранённые ранее адреса-заметки (уведомления по ним не отправляются — "
+        "настройте подписки через /add_address или /zones):"
+    ]
     for item in items:
-        lines.append(f"#{item.id} {item.title}: {item.raw_text}\nТочность распознавания: {accuracy[item.confidence]}")
+        lines.append(f"#{item.id} {item.title}: {item.raw_text}")
     await message.answer(
         "\n".join(lines),
         reply_markup=addresses_keyboard([item.id for item in items]),
@@ -642,10 +619,9 @@ async def help_command(message: Message) -> None:
     await message.answer(
         "Уведомления\n"
         "/zones — выбрать зоны отключений\n"
+        "/add_address — подобрать подписки по адресу\n"
         "/history — посмотреть последние уведомления\n\n"
         "Личные данные\n"
-        "/addresses — посмотреть сохранённые адреса\n"
-        "/add_address — добавить адрес\n"
         "/delete_me — удалить мои данные"
     )
 

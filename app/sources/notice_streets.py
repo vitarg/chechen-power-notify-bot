@@ -41,7 +41,9 @@ _LIMIT = re.compile(
     re.I,
 )
 _PARENTHESES = re.compile(r"\s*\(([^()]*)\)\s*$")
-_ALIAS = re.compile(r"[А-ЯЁ][а-яёА-ЯЁ .-]*")
+_ALIAS_PREFIX = re.compile(r"^(?:бывш(?:ая|ий|ее)?\.?|ранее|стар(?:ая|ый|ое)?\.?)\s+", re.I)
+_ORDINAL_PREFIX = re.compile(r"^(?P<ord>\d+-[йяе])\s+", re.I)
+_ALIAS_START = re.compile(r"^(?:[А-ЯЁ]|\d+(?:-[йяе])?\s+[А-ЯЁ])")
 _NON_STREET = re.compile(
     r"\b(?:участ(?:ок|ки)|район|городок|школа|поселок|село|МКД|СНТ|СОШ|ТП|подстанция|больница)\b"
     r"|^(?:пос|п|с|гор|г|ст|мкр)\.", re.I,
@@ -80,7 +82,31 @@ def _restrict(street: dict | None, detail: str) -> None:
             street["detail"] = ", ".join(filter(None, (street.get("detail"), detail)))
 
 
-def _section_streets(text: str, district_id: str | None):
+def _extract_parenthetical_alias(raw_qualifier: str, primary_name: str) -> str | None:
+    raw = raw_qualifier.strip(" :;.,")
+    if not raw or _LIMIT.search(raw) or _HOUSE.match(raw) or _NON_STREET.search(raw):
+        return None
+    candidate = _ALIAS_PREFIX.sub("", raw).strip()
+    if marker := _TYPED.match(candidate):
+        candidate = candidate[marker.end():].lstrip(" :")
+    if suffix := _POSTFIX.search(candidate):
+        candidate = candidate[:suffix.start()].strip()
+    if (
+        not candidate
+        or _NON_STREET.search(candidate)
+        or not _ALIAS_START.match(candidate)
+        or not _NAME.fullmatch(candidate)
+    ):
+        return None
+    if not candidate[0].isdigit():
+        if ord_match := _ORDINAL_PREFIX.match(primary_name):
+            candidate = f"{ord_match.group('ord')} {candidate}"
+    if candidate.casefold().replace("ё", "е") == primary_name.casefold().replace("ё", "е"):
+        return None
+    return candidate
+
+
+def _section_streets(text: str, district_id: str | None, *, include_aliases: bool = False):
     rows = []
     # Number lists immediately before "пер." enumerate lanes, not houses.
     text = _NUMBERED_LANES.sub(_expand_lanes, text)
@@ -126,14 +152,23 @@ def _section_streets(text: str, district_id: str | None):
             limit = _LIMIT.search(name) or _HOUSE_SUFFIX.search(name)
             detail = name[limit.start():].strip(" ()") if limit else ""
             if limit:
-                name = name[:limit.start()]
+                before = name[:limit.start()]
+                if before.count("(") > before.count(")"):
+                    open_paren = before.rfind("(")
+                    detail = name[open_paren:].strip(" ()")
+                    name = name[:open_paren]
+                else:
+                    name = before
             name = name.rstrip(" :")
             # "(Шахтеров)" is an alias; "(1–10)" qualifies the affected addresses.
+            alias = None
             qualifier = _PARENTHESES.search(name)
             if qualifier:
-                if not detail and not _ALIAS.fullmatch(qualifier[1]):
+                base_name = name[:qualifier.start()].strip()
+                alias = _extract_parenthetical_alias(qualifier[1], base_name)
+                if not detail and not alias:
                     detail = qualifier[1]
-                name = name[:qualifier.start()].strip()
+                name = base_name
             suffix = _POSTFIX.search(name)
             if suffix:
                 kind = _TYPED.fullmatch(suffix[1]).lastgroup
@@ -145,20 +180,28 @@ def _section_streets(text: str, district_id: str | None):
             last = {"name": name, "kind": kind, "districtId": district_id, "restricted": bool(detail)}
             if detail:
                 last["detail"] = detail
+            if include_aliases and alias:
+                last["aliases"] = [alias]
             rows.append(last)
         if exception:
             _restrict(last, clause[exception.start():].strip())
     return rows
 
 
-def parse_notice_streets(text: str) -> list[dict]:
+def parse_notice_streets(text: str, *, include_aliases: bool = False) -> list[dict]:
     """Keep distinct streets within each explicit city/district section in source order."""
     streets = {}
     for district_id, section in _area_sections(re.sub(r"[^\S\n]+", " ", text)):
-        for street in _section_streets(section, district_id):
+        for street in _section_streets(section, district_id, include_aliases=include_aliases):
             key = (district_id, street["kind"], street["name"].casefold().replace("ё", "е"))
             if key not in streets:
                 streets[key] = street
-            elif street["restricted"]:
-                _restrict(streets[key], street.get("detail", ""))
+            else:
+                if street["restricted"]:
+                    _restrict(streets[key], street.get("detail", ""))
+                if include_aliases and street.get("aliases"):
+                    existing = streets[key].setdefault("aliases", [])
+                    for alias in street["aliases"]:
+                        if alias not in existing:
+                            existing.append(alias)
     return list(streets.values())

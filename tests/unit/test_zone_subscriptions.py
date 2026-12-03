@@ -6,8 +6,9 @@ from unittest.mock import AsyncMock, Mock
 
 from sqlalchemy.dialects import postgresql
 
-from app.bot.handlers import format_zone_example
+from app.bot.handlers import format_address_suggestions, format_zone_example
 from app.bot.keyboards import (
+    address_suggestions_keyboard,
     zone_catalog_keyboard,
     zone_city_district_keyboard,
     zone_popular_keyboard,
@@ -20,6 +21,7 @@ from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
 from app.sources.chechenenergo import parse_event_payload, parse_segments
+from app.subscriptions.address_wizard import suggest_zones_for_address
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, segment_zone_options
 from app.subscriptions.outage_stats import compute_top_outage_places, parse_stats_period, segment_duration_minutes
 from app.subscriptions.reference import reference_registry
@@ -476,3 +478,102 @@ def test_outage_stats_computes_frequency_duration_and_canonical_rankings() -> No
     streets = {item["normalizedName"]: item for item in stats["streets"]}
     assert streets["street:akhmatovsky:street:попова"]["outages"] == 1
     assert streets["street:akhmatovsky:street:попова"]["totalHours"] == 7.0
+    assert streets["street:visaitovsky:street:тепсаева"]["outages"] == 1
+    assert streets["street:visaitovsky:lane:1-й арбатский"]["outages"] == 1
+    assert streets["street:visaitovsky:street:пограничная"]["outages"] == 1
+
+
+def test_parenthetical_street_aliases_match_subscriptions_and_card_options() -> None:
+    notices = json.loads((Path(__file__).parents[1] / "fixtures/december_2_3_events.json").read_text())
+    city_segment = parse_event_payload(notices[1]).segments[0]
+
+    match = segment_subscription_match(city_segment)
+    assert match.matches("street:visaitovsky:street:тепсаева")
+    assert "Арбатская" in (match.reason_for("street:visaitovsky:street:тепсаева") or "")
+    assert match.matches("street:visaitovsky:lane:1-й арбатский")
+    assert match.matches("street:visaitovsky:lane:2-й арбатский")
+    assert match.matches("street:visaitovsky:street:пограничная")
+    assert "Янгулбаева" in (match.reason_for("street:visaitovsky:street:пограничная") or "")
+    assert "между ул. Библиотечная и Дождевая" in (
+        match.reason_for("street:visaitovsky:street:пограничная") or ""
+    )
+
+    [targeted] = parse_segments(
+        date(2026, 12, 3),
+        "с 09:00 до 16:00 — Висаитовский район: ул. Арбатская (Тепсаева)",
+    )
+    options = segment_zone_options(targeted)
+    assert any(opt["kind"] == "street" and "Тепсаева" in opt["name"] for opt in options)
+
+
+def test_catalog_and_stats_drop_legacy_junk_landmarks() -> None:
+    dirty = segment(
+        raw_zone="Часть г. Грозного: п. Алхан-Чурт, ТП-124, СОШ № 15, д. 14",
+        locality="грозный",
+        landmarks=["алхан-чурт", "тп-124", "сош no 15", "д. 14", "без света останутся абоненты"],
+    )
+    catalog = ZoneCatalog.with_reference([dirty])
+    by_norm = {entry.normalized_name: entry for entry in catalog.entries}
+    assert "алхан-чурт" in by_norm
+    for junk in ("тп-124", "сош no 15", "д. 14", "без света останутся абоненты"):
+        assert junk not in by_norm
+
+    stats = compute_top_outage_places([dirty], days=30, limit=50)
+    settlement_keys = {item["normalizedName"] for item in stats["settlements"]}
+    assert "алхан-чурт" in settlement_keys
+    assert "тп-124" not in settlement_keys
+    assert "сош no 15" not in settlement_keys
+
+
+def test_build_places_script_check_succeeds() -> None:
+    import importlib.util
+
+    script_path = Path(__file__).parents[2] / "scripts/build_places.py"
+    spec = importlib.util.spec_from_file_location("build_places", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.main(["--check"]) == 0
+
+
+def test_address_wizard_suggests_exact_catalog_entries_without_guessing() -> None:
+    catalog = ZoneCatalog.with_reference([segment(landmarks=["новые алды"])])
+
+    grozny_street = suggest_zones_for_address("Грозный, Ахматовский район, ул. Попова, 14", catalog)
+    assert [e.normalized_name for e in grozny_street.entries] == [
+        "street:akhmatovsky:street:попова",
+        "district:akhmatovsky",
+        "грозный",
+    ]
+    text = format_address_suggestions(grozny_street.raw_text, grozny_street.entries)
+    assert "автоматически ничего не подключается" in text
+    markup = address_suggestions_keyboard(grozny_street.entries)
+    assert markup.inline_keyboard[0][0].callback_data == f"zone:add:{grozny_street.entries[0].selection_key}"
+
+    alias_street = suggest_zones_for_address("Висаитовский район, ул. Арбатская (Тепсаева)", catalog)
+    assert "street:visaitovsky:street:тепсаева" in [e.normalized_name for e in alias_street.entries]
+
+    disambiguated = suggest_zones_for_address("Веденский район, с. Белгатой", catalog)
+    assert [e.normalized_name for e in disambiguated.entries] == [
+        "place:веденский:белгатой",
+        "district:веденский",
+    ]
+
+    homonym = suggest_zones_for_address("с. Белгатой", catalog)
+    assert {e.normalized_name for e in homonym.entries} == {
+        "place:веденский:белгатой",
+        "place:шалинский:белгатой",
+    }
+
+    other_city = suggest_zones_for_address("Гудермес, ул. Ленина", catalog)
+    assert [e.normalized_name for e in other_city.entries] == ["гудермес"]
+
+    bare_street = suggest_zones_for_address("ул. Попова 15", catalog)
+    assert {e.normalized_name for e in bare_street.entries} == {
+        "street:akhmatovsky:street:попова",
+        "street:visaitovsky:street:попова",
+    }
+
+    typo = suggest_zones_for_address("Алхан Чурд", catalog)
+    assert typo.entries == ()
+    assert "не угадывает" in format_address_suggestions(typo.raw_text, typo.entries)

@@ -8,6 +8,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.domain import ParsedOutageSegment
+from app.sources.chechenenergo import is_valid_landmark
 from app.sources.district_coverage import district_coverage
 from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.places import match_notice_places
@@ -221,6 +222,8 @@ class ZoneCatalog:
                 continue
             if _is_covered_by_reference_settlement(term, registry.unambiguous_settlement_terms):
                 continue
+            if not is_valid_landmark(label, term):
+                continue
             example = latest_examples.get(term)
             if example is None:
                 continue
@@ -421,24 +424,29 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
             continue
         if _is_covered_by_reference_settlement(term, registry.unambiguous_settlement_terms):
             continue
+        if not is_valid_landmark(value or "", term):
+            continue
         add_option(term, value.strip(), subscription_kind(term))
 
     street_candidates: list[tuple[str, str]] = []
     seen_streets: set[str] = set()
-    for street in parse_notice_streets(segment.raw_zone):
+    for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
         kind = street["kind"]
-        bare_name = street_name_key(street["name"])
         district_id = street["districtId"]
-        if district_id:
-            record = registry.streets_by_term.get(street_term(district_id, kind, bare_name))
-            matched_records = (record,) if record else ()
-        else:
-            records = registry.streets_by_kind_and_name.get((kind, bare_name), ())
-            matched_records = records if len(records) == 1 else ()
-        for record in matched_records:
-            if record.normalized_name not in seen_streets:
-                seen_streets.add(record.normalized_name)
-                street_candidates.append((record.normalized_name, record.display_name))
+        for raw_name in (street["name"], *street.get("aliases", ())):
+            bare_name = street_name_key(raw_name)
+            if not bare_name:
+                continue
+            if district_id:
+                record = registry.streets_by_term.get(street_term(district_id, kind, bare_name))
+                matched_records = (record,) if record else ()
+            else:
+                records = registry.streets_by_kind_and_name.get((kind, bare_name), ())
+                matched_records = records if len(records) == 1 else ()
+            for record in matched_records:
+                if record.normalized_name not in seen_streets:
+                    seen_streets.add(record.normalized_name)
+                    street_candidates.append((record.normalized_name, record.display_name))
 
     if len(street_candidates) <= _CARD_MAX_STREETS:
         for term, name in street_candidates:

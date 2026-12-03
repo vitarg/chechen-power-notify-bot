@@ -29,6 +29,41 @@ SETTLEMENT_RE = re.compile(
 )
 STREET_MARKER_RE = re.compile(r"(?:улицы|ул\.|пер-ки|пер\.|пр\.|б-р)", re.IGNORECASE)
 NOTICE_TITLE_DATE = re.compile(r"ограничени[ея]\s+(?:на\s+)?(\d{1,2}\.\d{1,2}\.\d{4})", re.IGNORECASE)
+_CYRILLIC_RE = re.compile(r"[а-яё]", re.IGNORECASE)
+_RESIDENTIAL_PREFIX_RE = re.compile(
+    r"^(?:гор\.|городок\b|жилгородок\b|мкр\.|микрорайон\b|пос\.|п\.|снт\b|днт\b)",
+    re.IGNORECASE,
+)
+_LANDMARK_HOUSE_RE = re.compile(
+    r"^(?:д|дом|дома|домов|кв|корп|стр|лит)\.?\s*(?:\d|no\b|№)"
+    r"|\b(?:мкд|частн\w*\s+сектор\w*|нечетн\w*|четн\w*|сторон[аыуе]|"
+    r"прилегающ\w*|близлежащ\w*|частично|полностью|и\s+др|и\s+т\s*\.?\s*д|"
+    r"а\s+также|кроме|исключая|весь|вся|все)\b",
+    re.IGNORECASE,
+)
+_LANDMARK_TECH_RE = re.compile(
+    r"(?<![а-яё])(?:тп|ктп|зтп|бктп|ртп|гтп|рп|црп|пс|вл|кл|лэп|ф)(?:[-\s]*\d+|\b)"
+    r"|\b(?:фидер\w*|подстанц\w*|трансформатор\w*|ячейк\w*|сзо|сзто|"
+    r"котельн\w*|водозабор\w*|водонапорн\w*|насосн\w*|очистн\w*|"
+    r"газораспред\w*|грс|агзс|азс|кв|квт)\b",
+    re.IGNORECASE,
+)
+_LANDMARK_FACILITY_RE = re.compile(
+    r"\b(?:школ\w*|сош|моу|мбоу|гимназ\w*|лице[йяю]\w*|детск\w*\s+сад\w*|"
+    r"детсад\w*|доу|мбдоу|садик\w*|больниц\w*|поликлиник\w*|црб|фап|амбулатор\w*|"
+    r"мечет\w*|администрац\w*|мчс|омвд|ровд|увд|мвд|прокуратур\w*|военкомат\w*|"
+    r"почт\w*|аптек\w*|магазин\w*|рынок|рынк\w*|баз[аыуе]|склад\w*|завод\w*|"
+    r"цех\w*|ферм\w*|тц|дк|клуб\w*|колледж\w*|училищ\w*|институт\w*|"
+    r"университет\w*|стадион\w*)\b",
+    re.IGNORECASE,
+)
+_LANDMARK_SENTENCE_RE = re.compile(
+    r"\b(?:останут\w*|запитан\w*|подключ\w*|отключен\w*|ограничен\w*|проведен\w*|"
+    r"ремонтн\w*|работ\w*|абонент\w*|потребител\w*|электроэнерг\w*|энергоснабж\w*|"
+    r"подач\w*|связи|будет|будут|возможн\w*|указан\w*|напряжен\w*|линии|кабел\w*|"
+    r"опор\w*|без\s+свет\w*)\b",
+    re.IGNORECASE,
+)
 
 
 class ChechenenergoClient:
@@ -291,6 +326,25 @@ def _explicit_settlements(text: str, primary_locality: str | None) -> list[str]:
     return landmarks
 
 
+def is_valid_landmark(raw_value: str, normalized_value: str | None = None) -> bool:
+    """Отсекает технические объекты, номера домов, учреждения и обрывки фраз."""
+    normalized = normalized_value if normalized_value is not None else comparable_name(raw_value)
+    if not normalized or len(normalized) < 2 or len(normalized) > 50:
+        return False
+    if len(normalized.split()) > 4 or not _CYRILLIC_RE.search(normalized):
+        return False
+    raw_clean = raw_value.strip()
+    if (
+        _LANDMARK_HOUSE_RE.search(normalized)
+        or _LANDMARK_TECH_RE.search(normalized)
+        or _LANDMARK_SENTENCE_RE.search(normalized)
+    ):
+        return False
+    if not _RESIDENTIAL_PREFIX_RE.match(raw_clean) and _LANDMARK_FACILITY_RE.search(normalized):
+        return False
+    return True
+
+
 def _extract_landmarks(text: str, primary_locality: str | None) -> list[str]:
     primary = comparable_name(primary_locality)
     landmarks = _explicit_settlements(text, primary_locality)
@@ -309,7 +363,11 @@ def _extract_landmarks(text: str, primary_locality: str | None) -> list[str]:
         for value in [base_name, *parenthesized]:
             value = re.sub(r"^част(?:ь|ично)\s+", "", value.strip(), count=1, flags=re.I)
             normalized_value = comparable_name(_normalize_locality_form(value))
-            if normalized_value and normalized_value not in {primary, "частично"}:
+            if (
+                normalized_value
+                and normalized_value not in {primary, "частично"}
+                and is_valid_landmark(value, normalized_value)
+            ):
                 landmarks.append(normalized_value)
 
     return list(dict.fromkeys(landmarks))
