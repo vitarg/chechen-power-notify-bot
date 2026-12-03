@@ -196,6 +196,49 @@ async def delete_user_zone_subscription(session: AsyncSession, telegram_id: int,
     return True
 
 
+async def list_popular_zone_keys(
+    session: AsyncSession,
+    *,
+    limit: int = 8,
+    min_subscribers: int = 2,
+) -> list[dict[str, int | str]]:
+    """Возвращает агрегированный топ популярных зон среди активных пользователей.
+
+    Объединяет режимы одного района (``district:`` и ``district_full:``) под единым
+    каноническим ключом и скрывает единичные личные подписки порогом ``min_subscribers``.
+    """
+    rows = await session.execute(
+        select(
+            UserZoneSubscription.normalized_name,
+            func.count(func.distinct(UserZoneSubscription.user_id)),
+        )
+        .join(UserZoneSubscription.user)
+        .where(User.is_active.is_(True))
+        .group_by(UserZoneSubscription.normalized_name)
+    )
+    counts_by_canonical: dict[str, int] = defaultdict(int)
+    for raw_name, count in rows.all():
+        if not isinstance(raw_name, str) or not raw_name:
+            continue
+        canonical = canonical_subscription_term(raw_name)
+        counts_by_canonical[canonical] += int(count)
+
+    ranked = [
+        (canonical, total)
+        for canonical, total in counts_by_canonical.items()
+        if total >= min_subscribers
+    ]
+    ranked.sort(key=lambda item: (-item[1], item[0]))
+    return [
+        {
+            "key": zone_selection_key(canonical),
+            "normalized_name": canonical,
+            "subscribers": total,
+        }
+        for canonical, total in ranked[:limit]
+    ]
+
+
 async def get_available_zone_catalog(session: AsyncSession) -> ZoneCatalog:
     """Собирает постоянный каталог из справочника мест и активных сохранённых сегментов."""
     segments = await session.scalars(

@@ -175,9 +175,16 @@ def create_app(
                 catalog = await repo.get_available_zone_catalog(session)
                 if key is None:
                     saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
+                    popular_raw = await repo.list_popular_zone_keys(session)
+                    popular = [
+                        {"key": item["key"], "subscribers": item["subscribers"]}
+                        for item in popular_raw
+                        if catalog.get_by_selection_key(str(item["key"])) is not None
+                    ]
                     return _json({
                         "subscriptions": [_serialize_subscription(item) for item in saved],
                         "zones": [_serialize_zone_entry(entry) for entry in catalog.entries],
+                        "popular": popular,
                     })
                 entry = catalog.get_by_selection_key(key)
                 if entry is None:

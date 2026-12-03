@@ -19,6 +19,7 @@ from app.bot.keyboards import (
     start_keyboard,
     zone_catalog_keyboard,
     zone_city_district_keyboard,
+    zone_popular_keyboard,
     zone_subscriptions_keyboard,
     zone_territories_keyboard,
     zone_territory_detail_keyboard,
@@ -31,8 +32,8 @@ from app.matching.address import parse_user_address
 from app.services.container import AppContainer
 from app.services.messages import format_address_confirmation, format_history_item, format_interval, source_excerpt
 from app.services.sync import SyncService
-from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry
-from app.subscriptions.reference import district_subscription_mode
+from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, zone_selection_key
+from app.subscriptions.reference import canonical_subscription_term, district_subscription_mode
 
 user_router = Router(name="user")
 admin_router = Router(name="admin")
@@ -286,6 +287,41 @@ async def zone_kind_filter(callback: CallbackQuery, state: FSMContext, container
             search_mode=bool(search_query),
             active_kind=next_kind,
         )
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:popular")
+@user_router.callback_query(ZoneSubscription.waiting_for_search, F.data == "zone:popular")
+async def zone_popular(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    async with container.session_factory() as session:
+        catalog = await repo.get_available_zone_catalog(session)
+        popular_raw = await repo.list_popular_zone_keys(session)
+        saved = await repo.list_user_zone_subscriptions(session, callback.from_user.id)
+    saved_keys = {
+        zone_selection_key(canonical_subscription_term(item.normalized_name))
+        for item in saved
+    }
+    popular_entries = [
+        entry
+        for item in popular_raw
+        if (entry := catalog.get_by_selection_key(str(item["key"]))) is not None
+        and entry.selection_key not in saved_keys
+    ]
+    if not popular_entries:
+        popular_entries = [
+            entry
+            for item in popular_raw
+            if (entry := catalog.get_by_selection_key(str(item["key"]))) is not None
+        ]
+    if not popular_entries:
+        await callback.answer("Популярные зоны появятся, когда накопится больше подписок.", show_alert=True)
+        return
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(zone_view="popular", zone_page=0)
+    await callback.message.edit_text(
+        "Часто выбирают другие пользователи — нажмите на зону, чтобы подписаться в один клик:",
+        reply_markup=zone_popular_keyboard(popular_entries),
     )
     await callback.answer()
 

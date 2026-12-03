@@ -2,7 +2,7 @@ import json
 from datetime import date, time
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from sqlalchemy.dialects import postgresql
 
@@ -10,6 +10,7 @@ from app.bot.handlers import format_zone_example
 from app.bot.keyboards import (
     zone_catalog_keyboard,
     zone_city_district_keyboard,
+    zone_popular_keyboard,
     zone_subscriptions_keyboard,
     zone_territories_keyboard,
     zone_territory_detail_keyboard,
@@ -413,3 +414,26 @@ def test_catalog_hierarchy_territories_and_bot_tree_keyboards() -> None:
     assert len(akhmat_entries) == 308  # district + 307 streets
     akhmat_markup = zone_city_district_keyboard(akhmat_entries, page=0)
     assert any(btn.callback_data == "zone:t:грозный" for row in akhmat_markup.inline_keyboard for btn in row)
+
+
+async def test_list_popular_zone_keys_merges_district_modes_and_enforces_privacy_threshold() -> None:
+    session = AsyncMock()
+    execute_result = Mock()
+    execute_result.all.return_value = [
+        ("district:akhmatovsky", 3),
+        ("district_full:akhmatovsky", 2),
+        ("грозный", 4),
+        ("street:akhmatovsky:street:попова", 1),  # single-user street must stay private
+    ]
+    session.execute.return_value = execute_result
+
+    popular = await repo.list_popular_zone_keys(session, limit=5, min_subscribers=2)
+
+    assert [(item["normalized_name"], item["subscribers"]) for item in popular] == [
+        ("district:akhmatovsky", 5),
+        ("грозный", 4),
+    ]
+    catalog = ZoneCatalog.with_reference([])
+    entries = [catalog.get_by_selection_key(str(item["key"])) for item in popular]
+    markup = zone_popular_keyboard([e for e in entries if e is not None])
+    assert markup.inline_keyboard[0][0].callback_data == f"zone:add:{popular[0]['key']}"

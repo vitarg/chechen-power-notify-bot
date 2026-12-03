@@ -98,12 +98,38 @@ def zone_catalog_keyboard(
     rows.append(
         [
             InlineKeyboardButton(text="🗺 По районам", callback_data="zone:tree"),
-            InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
+            InlineKeyboardButton(text="🔥 Популярные", callback_data="zone:popular"),
+            InlineKeyboardButton(text="🔎 Найти", callback_data="zone:search"),
         ]
     )
     if search_mode or active_kind != "all":
         rows.append([InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all")])
     rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def zone_popular_keyboard(entries: Sequence[ZoneCatalogEntry]) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=_zone_button_text(entry),
+                callback_data=f"zone:add:{entry.selection_key}",
+            )
+        ]
+        for entry in entries
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(text="🗺 По районам", callback_data="zone:tree"),
+            InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all"),
+            InlineKeyboardButton(text="Готово", callback_data="zone:done"),
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -130,11 +156,16 @@ def zone_territories_keyboard(
         rows.append(navigation)
     rows.append(
         [
+            InlineKeyboardButton(text="🔥 Популярные", callback_data="zone:popular"),
             InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
-            InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all"),
         ]
     )
-    rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    rows.append(
+        [
+            InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all"),
+            InlineKeyboardButton(text="Готово", callback_data="zone:done"),
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

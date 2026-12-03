@@ -38,6 +38,7 @@ async def api(monkeypatch):
     container.settings.bot_token = TOKEN
     catalog = AsyncMock(return_value=ZoneCatalog([ENTRY]))
     monkeypatch.setattr(web.repo, "get_available_zone_catalog", catalog)
+    monkeypatch.setattr(web.repo, "list_popular_zone_keys", AsyncMock(return_value=[]))
     async with TestClient(TestServer(web.create_app(container=container))) as client:
         yield client, session, catalog
 
@@ -64,7 +65,26 @@ async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatc
         "name": ENTRY.display_name, "key": ENTRY.selection_key, "kind": "zone", "lastMentionedOn": "2026-07-29",
         "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
     }]
+    assert body["popular"] == []
     saved.assert_awaited_once_with(session, 123)
+
+
+async def test_catalog_returns_only_valid_popular_zones(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        web.repo,
+        "list_popular_zone_keys",
+        AsyncMock(
+            return_value=[
+                {"key": ENTRY.selection_key, "normalized_name": ENTRY.normalized_name, "subscribers": 6},
+                {"key": "f" * 32, "normalized_name": "stale", "subscribers": 10},
+            ]
+        ),
+    )
+    response = await client.get(URL, headers=headers())
+    assert response.status == 200
+    assert (await response.json())["popular"] == [{"key": ENTRY.selection_key, "subscribers": 6}]
 
 
 async def test_catalog_serializes_reference_entries_without_examples(api, monkeypatch):

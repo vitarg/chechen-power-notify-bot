@@ -382,12 +382,34 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     }
   }
 
-  function renderTree(savedByKey, query) {
+  function renderPopularSection(catalogMap, savedByKey) {
+    const raw = Array.isArray(data?.popular) ? data.popular : [];
+    const items = raw
+      .map(item => catalogMap.get(item?.key))
+      .filter(zone => zone && !savedByKey.has(zone.key));
+    if (!items.length) return;
+    lists.append(element('h2', 'subscriptions-section', 'Часто выбирают'));
+    const wrap = element('div', 'subscriptions-popular');
+    for (const zone of items) {
+      const chip = button(
+        savingKey === zone.key ? 'Сохраняем…' : `+ ${zone.name}`,
+        'subscriptions-popular-chip',
+        () => change(zone, false)
+      );
+      chip.dataset.zoneKey = zone.key;
+      chip.disabled = Boolean(savingKey);
+      chip.setAttribute('aria-label', 'Подписаться · ' + zone.name);
+      wrap.append(chip);
+    }
+    lists.append(wrap);
+  }
+
+  function renderTree(catalogMap, savedByKey, query) {
     if (selectedCityDistrictId) {
       const node = tree.cityDistrictsById.get(selectedCityDistrictId);
       if (!node) {
         selectedCityDistrictId = null;
-        return renderTree(savedByKey, query);
+        return renderTree(catalogMap, savedByKey, query);
       }
       search.placeholder = `Поиск в «${node.name}»`;
       lists.append(breadcrumbBar('Грозный', node.name, () => openTerritory('грозный')));
@@ -422,7 +444,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
       const node = tree.byId.get(selectedTerritoryId);
       if (!node) {
         selectedTerritoryId = null;
-        return renderTree(savedByKey, query);
+        return renderTree(catalogMap, savedByKey, query);
       }
       search.placeholder = `Поиск в «${node.name}»`;
       lists.append(breadcrumbBar('Все территории', node.name, () => {
@@ -482,6 +504,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     }
 
     search.placeholder = 'Район, село или улица Грозного';
+    renderPopularSection(catalogMap, savedByKey);
     lists.append(element('h2', 'subscriptions-section', 'Города и районы Чечни'));
     for (const node of tree.territories) {
       lists.append(folderCard(node.name, node.detail, () => openTerritory(node.id)));
@@ -559,11 +582,14 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
 
     const query = searchText(search.value);
     if (activeKind === 'tree' && (!query || selectedTerritoryId || selectedCityDistrictId)) {
-      renderTree(savedByKey, query);
+      renderTree(catalog, savedByKey, query);
       return;
     }
 
     search.placeholder = 'Район, село или улица Грозного';
+    if (!query && activeKind === 'all') {
+      renderPopularSection(catalog, savedByKey);
+    }
     for (const saved of data.subscriptions) catalog.delete(saved.key);
     if (!catalog.size) {
       search.hidden = filters.hidden = true;

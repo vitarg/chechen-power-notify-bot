@@ -78,11 +78,21 @@ async function buildDemoZones() {
     aliases: ['попова'],
   };
 
-  return [...districtZones, example, ...settlementZones, street];
+  const zones = [...districtZones, example, ...settlementZones, street];
+  const groznyKey = settlementZones.find(item => item.name === 'Грозный')?.key;
+  const popular = [
+    {key: DEMO_DISTRICT_SUBSCRIPTION.key, subscribers: 18},
+    {key: 'demo-district-akhmatovsky', subscribers: 14},
+    ...(groznyKey ? [{key: groznyKey, subscribers: 12}] : []),
+    {key: 'demo-alkhan-churt', subscribers: 9},
+    {key: 'demo-district-веденский', subscribers: 7},
+  ];
+
+  return {zones, popular};
 }
 
 export function createZoneApi({demo, initData}) {
-  let demoZones;
+  let demoData;
   let demoSubscriptions = [];
   let cached = null;
   let inflight = null;
@@ -90,7 +100,7 @@ export function createZoneApi({demo, initData}) {
 
   function notify() {
     if (!cached) return;
-    const snapshot = {zones: cached.zones, subscriptions: cached.subscriptions};
+    const snapshot = {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular};
     for (const listener of listeners) listener(snapshot);
   }
 
@@ -125,25 +135,28 @@ export function createZoneApi({demo, initData}) {
 
   return {
     getCached() {
-      return cached ? {zones: cached.zones, subscriptions: cached.subscriptions} : null;
+      return cached ? {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular} : null;
     },
     onChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     async load({useCache = false} = {}) {
-      if (useCache && cached) return {zones: cached.zones, subscriptions: cached.subscriptions};
+      if (useCache && cached) {
+        return {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular};
+      }
       if (demo) {
-        demoZones ??= await buildDemoZones();
-        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        demoData ??= await buildDemoZones();
+        cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
-        return {zones: cached.zones, subscriptions: cached.subscriptions};
+        return {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular};
       }
       if (!inflight) {
         inflight = request().then(data => {
-          cached = {zones: data.zones, subscriptions: data.subscriptions};
+          const popular = Array.isArray(data.popular) ? data.popular : [];
+          cached = {zones: data.zones, subscriptions: data.subscriptions, popular};
           notify();
-          return {zones: cached.zones, subscriptions: cached.subscriptions};
+          return {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular};
         }).finally(() => {
           inflight = null;
         });
@@ -152,30 +165,34 @@ export function createZoneApi({demo, initData}) {
     },
     async subscribe(key) {
       if (demo) {
-        demoZones ??= await buildDemoZones();
-        const zone = demoZones.find(item => item.key === key);
+        demoData ??= await buildDemoZones();
+        const zone = demoData.zones.find(item => item.key === key);
         if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
         const subscription = {key, name: zone.name, ...(zone.kind === 'district' ? {districtMode: 'all'} : {})};
         if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
-        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
         return {subscription};
       }
       const data = await request(key);
       if (cached && !cached.subscriptions.some(item => item.key === key)) {
-        cached = {zones: cached.zones, subscriptions: [...cached.subscriptions, data.subscription]};
+        cached = {
+          zones: cached.zones,
+          subscriptions: [...cached.subscriptions, data.subscription],
+          popular: cached.popular,
+        };
         notify();
       }
       return data;
     },
     async setDistrictMode(key, districtMode) {
       if (demo) {
-        demoZones ??= await buildDemoZones();
+        demoData ??= await buildDemoZones();
         const existing = demoSubscriptions.find(item => item.key === key);
         if (!existing) throw Object.assign(new Error('Unknown demo subscription'), {status: 404});
         const updated = {...existing, districtMode};
         demoSubscriptions = demoSubscriptions.map(item => item.key === key ? updated : item);
-        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
         return {subscription: updated};
       }
@@ -184,6 +201,7 @@ export function createZoneApi({demo, initData}) {
         cached = {
           zones: cached.zones,
           subscriptions: cached.subscriptions.map(item => item.key === key ? data.subscription : item),
+          popular: cached.popular,
         };
         notify();
       }
@@ -191,15 +209,19 @@ export function createZoneApi({demo, initData}) {
     },
     async unsubscribe(key) {
       if (demo) {
-        demoZones ??= await buildDemoZones();
+        demoData ??= await buildDemoZones();
         demoSubscriptions = demoSubscriptions.filter(zone => zone.key !== key);
-        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
         return {removedKey: key};
       }
       const data = await request(key, 'DELETE');
       if (cached) {
-        cached = {zones: cached.zones, subscriptions: cached.subscriptions.filter(item => item.key !== key)};
+        cached = {
+          zones: cached.zones,
+          subscriptions: cached.subscriptions.filter(item => item.key !== key),
+          popular: cached.popular,
+        };
         notify();
       }
       return data;

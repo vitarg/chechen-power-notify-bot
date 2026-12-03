@@ -169,6 +169,32 @@ button.subscriptions-row strong::after {
   font-weight: 700;
   color: var(--ink);
 }
+.subscriptions-popular {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+.subscriptions-popular-chip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.subscriptions-popular-chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .subscriptions-popular-chip:hover:enabled {
+    border-color: var(--ink);
+  }
+}
 .subscriptions-primary { min-width: 140px; background: var(--ink); color: var(--surface); }
 .subscriptions-secondary { min-width: 120px; border: 1px solid var(--ink); }
 .subscriptions-primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

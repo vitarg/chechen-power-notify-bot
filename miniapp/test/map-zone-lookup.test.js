@@ -109,4 +109,9 @@ test('buildZoneTree organizes all 17 territories, 5 Grozny districts, 417 settle
   );
   assert.equal(totalSettlementsInTree, settlements.features.length);
   assert.equal(tree.otherZones.some(item => item.key === 'demo-alkhan-churt'), true);
+
+  const loaded = await api.load({useCache: true});
+  assert.ok(Array.isArray(loaded.popular) && loaded.popular.length >= 3);
+  const zoneKeys = new Set(loaded.zones.map(item => item.key));
+  for (const pop of loaded.popular) assert.ok(zoneKeys.has(pop.key), pop.key);
 });
