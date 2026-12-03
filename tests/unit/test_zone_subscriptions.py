@@ -1,8 +1,13 @@
 from datetime import date, time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from sqlalchemy.dialects import postgresql
 
 from app.bot.handlers import format_zone_example
 from app.bot.keyboards import zone_catalog_keyboard
+from app.db import repositories as repo
+from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
 from app.subscriptions.catalog import ZoneCatalog
@@ -55,6 +60,23 @@ def test_catalog_search_uses_current_normalization_and_exact_substring() -> None
     assert result.normalized_query == "алхан-чурт"
     assert [entry.normalized_name for entry in result.entries] == ["алхан-чурт"]
     assert [entry.normalized_name for entry in catalog.search("ХАН-Ч").entries] == ["алхан-чурт"]
+    assert [entry.normalized_name for entry in catalog.search("алхан чурт").entries] == ["алхан-чурт"]
+
+
+def test_catalog_search_matches_spaces_and_hyphens_and_ranks_prefix_first() -> None:
+    catalog = ZoneCatalog.from_segments(
+        [
+            segment(locality="Грозный", landmarks=["Старые-Атаги", "Новые Алды", "Аргун", "Урус-Мартан"]),
+        ]
+    )
+
+    assert [entry.normalized_name for entry in catalog.search("старые атаги").entries] == ["старые-атаги"]
+    assert [entry.normalized_name for entry in catalog.search("новые-алды").entries] == ["новые алды"]
+    assert [entry.normalized_name for entry in catalog.search("ар").entries] == [
+        "аргун",
+        "старые-атаги",
+        "урус-мартан",
+    ]
 
 
 def test_catalog_search_does_not_use_fuzzy_matching_or_unapproved_fields() -> None:
@@ -131,3 +153,24 @@ def test_approximate_duration_survives_catalog_round_trip_and_bot_formatting() -
     for text in [format_zone_example(entry, status="Подписка добавлена"), format_segment_message(outage, [], [])]:
         assert expected in text
         assert len(text) <= 4096 and "…" in text
+
+
+async def test_find_matching_zone_subscriptions_skips_empty_terms_and_filters_in_sql() -> None:
+    session = AsyncMock()
+    district_only = segment(locality=None, landmarks=[], district="веденский")
+    assert await repo.find_matching_zone_subscriptions(session, district_only) == {}
+    session.scalars.assert_not_awaited()
+
+    user = User(id=7, telegram_id=700)
+    sub_grozny = UserZoneSubscription(user=user, display_name="Грозный", normalized_name="грозный")
+    sub_alkhan = UserZoneSubscription(user=user, display_name="Алхан-Чурт", normalized_name="алхан-чурт")
+    session.scalars.return_value = [sub_alkhan, sub_grozny]
+
+    matched = await repo.find_matching_zone_subscriptions(session, segment(), user_id=7)
+
+    assert matched == {user: [sub_alkhan, sub_grozny]}
+    statement = session.scalars.await_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "user_zone_subscriptions.normalized_name IN ('алхан-чурт', 'грозный')" in compiled
+    assert "users.is_active IS true" in compiled
+    assert "user_zone_subscriptions.user_id = 7" in compiled

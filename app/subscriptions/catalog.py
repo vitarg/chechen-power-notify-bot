@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, time
@@ -124,11 +125,21 @@ class ZoneCatalog:
         normalized_query = normalize_zone_term(query)
         if normalized_query is None:
             return ZoneSearchResult(normalized_query=None, entries=())
+        search_query = _search_key(normalized_query)
+        matches = [
+            entry
+            for entry in self._entries
+            if search_query in _search_key(entry.normalized_name)
+        ]
+        matches.sort(
+            key=lambda entry: (
+                not _search_key(entry.normalized_name).startswith(search_query),
+                entry.normalized_name,
+            )
+        )
         return ZoneSearchResult(
             normalized_query=normalized_query,
-            entries=tuple(
-                entry for entry in self._entries if normalized_query in entry.normalized_name
-            ),
+            entries=tuple(matches),
         )
 
     def get_by_selection_key(self, selection_key: str) -> ZoneCatalogEntry | None:
@@ -147,6 +158,13 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
         {"key": entry.selection_key, "name": entry.display_name}
         for entry in ZoneCatalog.from_segments([segment]).entries
     ]
+
+
+_SEARCH_SEP_RE = re.compile(r"[\s-]+")
+
+
+def _search_key(value: str) -> str:
+    return _SEARCH_SEP_RE.sub(" ", value).strip()
 
 
 def _example_order(example: ZonePublicationExample) -> tuple[date, time, str, str]:

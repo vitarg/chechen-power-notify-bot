@@ -88,6 +88,25 @@ def test_split_multiple_times_in_one_paragraph() -> None:
     assert segments[1].locality == "гудермес"
 
 
+@pytest.mark.parametrize(
+    "zone,expected_locality,expected_landmarks",
+    [
+        ("Часть г. Аргуна: ул. Мира", "аргун", []),
+        ("Часть г. Урус-Мартана: ул. Кадырова", "урус-мартан", []),
+        ("Часть города Курчалоя: ул. Ленина", "курчалой", []),
+        ("Часть г. Шелковской", "шелковская", []),
+        ("Часть г. Ойсхары: ул. Садовая", "ойсхара", []),
+        ("В г. Грозном: часть п. Алхан-Чурта", "грозный", ["алхан-чурт"]),
+        ("Наурский район: часть ст. Наурской", None, ["ст. наурская"]),
+        ("Урус-Мартановский район: часть с. Алхан-Юрта", "алхан-юрт", []),
+    ],
+)
+def test_parse_normalizes_locality_case_forms(zone, expected_locality, expected_landmarks) -> None:
+    [parsed] = parse_segments(date(2026, 7, 1), f"с 09:00 до 16:00 — {zone}")
+    assert parsed.locality == expected_locality
+    assert parsed.landmarks == expected_landmarks
+
+
 def test_continuations_stop_at_exclusions_and_unknown_time():
     text = (
         "с 09:00 до 16:00 — Часть г.Грозного:\n"

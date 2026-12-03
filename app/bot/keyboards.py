@@ -14,6 +14,16 @@ def miniapp_keyboard(url: str) -> InlineKeyboardMarkup:
     )
 
 
+def start_keyboard(miniapp_url: str | None = None) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if miniapp_url:
+        rows.append([InlineKeyboardButton(text=MINIAPP_BUTTON_TEXT, web_app=WebAppInfo(url=miniapp_url))])
+        rows.append([InlineKeyboardButton(text="Выбрать зоны в чате", callback_data="zone:open")])
+    else:
+        rows.append([InlineKeyboardButton(text="Выбрать зоны", callback_data="zone:open")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 def admin_panel_keyboard(url: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text="Открыть админку", web_app=WebAppInfo(url=url))]]

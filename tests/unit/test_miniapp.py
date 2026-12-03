@@ -8,8 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from pydantic import ValidationError
 
 from app.bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_bot_commands
-from app.bot.handlers import start
-from app.bot.states import AddAddress
+from app.bot.handlers import open_zones, start
 from app.config import Settings
 from app.db.models import Outage, OutageSegment, SourceCheck
 from app.miniapp import web
@@ -479,27 +478,50 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
 
 
 @pytest.mark.parametrize(
-    "url,chat_type,has_button",
-    [(None, ChatType.PRIVATE, False), (URL, ChatType.GROUP, False), (URL, ChatType.PRIVATE, True)],
+    "url,chat_type,has_webapp,has_zone_button",
+    [
+        (None, ChatType.PRIVATE, False, True),
+        (URL, ChatType.GROUP, False, False),
+        (URL, ChatType.PRIVATE, True, True),
+    ],
 )
-async def test_start_preserves_address_flow_and_private_button(monkeypatch, session, url, chat_type, has_button):
+async def test_start_guides_to_zone_subscriptions_without_address_flow(
+    monkeypatch, session, url, chat_type, has_webapp, has_zone_button
+):
     message, state = AsyncMock(), AsyncMock()
     message.chat.type = chat_type
+    monkeypatch.setattr("app.bot.handlers.repo.get_user_by_telegram_id", AsyncMock(return_value=Mock()))
     monkeypatch.setattr("app.bot.handlers.repo.upsert_user", AsyncMock())
-    container = Mock(session_factory=lambda: session)
+    container = Mock(session_factory=lambda: session, log_hub=None)
     container.settings.miniapp_url = url
     await start(message, state, container)
-    state.set_state.assert_awaited_once_with(AddAddress.waiting_for_title)
+    state.clear.assert_awaited_once()
+    state.set_state.assert_not_awaited()
     greeting = message.answer.await_args.args[0]
     markup = message.answer.await_args.kwargs.get("reply_markup")
-    if has_button:
+    assert "/zones" in greeting
+    assert "Как назвать первый адрес?" not in greeting
+    if has_webapp:
         assert "выбрать зону для уведомлений" in greeting
         assert "посмотреть отключения на карте" in greeting
-        [row] = markup.inline_keyboard
-        [button] = row
-        assert button.text == "Открыть приложение"
-        assert button.web_app.url == URL
+        webapp_row, zone_row = markup.inline_keyboard
+        assert webapp_row[0].text == "Открыть приложение"
+        assert webapp_row[0].web_app.url == URL
+        assert zone_row[0].callback_data == "zone:open"
+    elif has_zone_button:
+        [zone_row] = markup.inline_keyboard
+        assert zone_row[0].callback_data == "zone:open"
     else:
-        assert greeting.startswith("Привет. Я буду присылать уведомления")
-        assert "Как назвать первый адрес?" in greeting
         assert markup is None
+
+
+async def test_open_zones_callback_opens_catalog(monkeypatch, session):
+    callback, state = AsyncMock(), AsyncMock()
+    callback.from_user.id = 123
+    show_catalog = AsyncMock()
+    monkeypatch.setattr("app.bot.handlers.repo.list_user_zone_subscriptions", AsyncMock(return_value=[]))
+    monkeypatch.setattr("app.bot.handlers._show_zone_catalog", show_catalog)
+    container = Mock(session_factory=lambda: session)
+    await open_zones(callback, state, container)
+    show_catalog.assert_awaited_once_with(callback.message, state, container)
+    callback.answer.assert_awaited_once()

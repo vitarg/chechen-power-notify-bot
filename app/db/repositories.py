@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, selectinload
 
 from app.db.models import (
     AdminLog,
@@ -24,7 +24,7 @@ from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, Sourc
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
 from app.subscriptions.catalog import ZoneCatalog, segment_zone_options
-from app.subscriptions.zones import matching_subscription_terms, normalize_zone_term
+from app.subscriptions.zones import normalize_zone_term, segment_subscription_terms
 
 
 async def upsert_user(
@@ -268,24 +268,28 @@ async def find_matching_addresses(
 async def find_matching_zone_subscriptions(
     session: AsyncSession,
     segment: OutageSegment | ParsedOutageSegment,
+    *,
+    user_id: int | None = None,
 ) -> dict[User, list[UserZoneSubscription]]:
-    result = await session.scalars(
-        select(User)
-        .where(User.is_active.is_(True))
-        .options(selectinload(User.zone_subscriptions))
-    )
-    parsed_segment = _segment_to_domain(segment)
-    matches: dict[User, list[UserZoneSubscription]] = defaultdict(list)
-    for user in result:
-        matched_terms = set(
-            matching_subscription_terms(
-                (item.normalized_name for item in user.zone_subscriptions),
-                parsed_segment,
-            )
+    published_terms = segment_subscription_terms(_segment_to_domain(segment))
+    if not published_terms:
+        return {}
+    statement = (
+        select(UserZoneSubscription)
+        .join(UserZoneSubscription.user)
+        .where(
+            User.is_active.is_(True),
+            UserZoneSubscription.normalized_name.in_(sorted(published_terms)),
         )
-        for subscription in user.zone_subscriptions:
-            if subscription.normalized_name in matched_terms:
-                matches[user].append(subscription)
+        .options(contains_eager(UserZoneSubscription.user))
+        .order_by(UserZoneSubscription.user_id, UserZoneSubscription.display_name)
+    )
+    if user_id is not None:
+        statement = statement.where(UserZoneSubscription.user_id == user_id)
+    result = await session.scalars(statement)
+    matches: dict[User, list[UserZoneSubscription]] = defaultdict(list)
+    for subscription in result:
+        matches[subscription.user].append(subscription)
     return matches
 
 

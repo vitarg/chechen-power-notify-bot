@@ -16,7 +16,7 @@ from app.bot.keyboards import (
     addresses_keyboard,
     admin_panel_keyboard,
     broadcast_confirm_keyboard,
-    miniapp_keyboard,
+    start_keyboard,
     zone_catalog_keyboard,
     zone_subscriptions_keyboard,
 )
@@ -71,26 +71,35 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
             details={"telegram_id": message.from_user.id, "username": message.from_user.username},
             notify_telegram=True,
         )
-    await state.set_state(AddAddress.waiting_for_title)
+    await state.clear()
     map_url = container.settings.miniapp_url
     if map_url and message.chat.type == ChatType.PRIVATE:
         await message.answer(
-            "Откройте мини-приложение, чтобы выбрать зону для уведомлений или посмотреть отключения на карте.\n\n"
-            "Если хотите сохранить адрес, напишите, как его назвать. Например, Дом или Работа.",
-            reply_markup=miniapp_keyboard(map_url),
+            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
+            "Откройте мини-приложение, чтобы выбрать зону для уведомлений или посмотреть отключения на карте. "
+            "Также зоны можно настроить прямо в чате — через кнопку ниже или команду /zones.",
+            reply_markup=start_keyboard(map_url),
+        )
+    elif message.chat.type == ChatType.PRIVATE:
+        await message.answer(
+            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
+            "Выберите зоны отключений через кнопку ниже или команду /zones, чтобы получать уведомления.",
+            reply_markup=start_keyboard(None),
         )
     else:
         await message.answer(
-            "Привет. Я буду присылать уведомления о плановых отключениях.\n\n"
-            "Как назвать первый адрес? Например: Дом, Работа, Родители.\n\n"
-            "Адрес сохранится как личная подпись. Уведомления настраиваются отдельным выбором зон."
+            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
+            "Настроить подписки на зоны можно командой /zones."
         )
 
 
 @user_router.message(Command("add_address"))
 async def add_address(message: Message, state: FSMContext) -> None:
     await state.set_state(AddAddress.waiting_for_title)
-    await message.answer("Как назвать адрес? Например: Дом, Работа, Родители.")
+    await message.answer(
+        "Как назвать адрес? Например: Дом, Работа, Родители.\n\n"
+        "Адрес сохранится как личная заметка. Уведомления настраиваются отдельно через /zones."
+    )
 
 
 @user_router.message(AddAddress.waiting_for_title, F.text, ~F.text.startswith("/"))
@@ -190,8 +199,23 @@ async def addresses(message: Message, container: AppContainer) -> None:
 
 @user_router.message(Command("zones"))
 async def zones(message: Message, state: FSMContext, container: AppContainer) -> None:
+    await _send_zones_menu(message, message.from_user.id, state, container)
+
+
+@user_router.callback_query(F.data == "zone:open")
+async def open_zones(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    await _send_zones_menu(callback.message, callback.from_user.id, state, container)
+    await callback.answer()
+
+
+async def _send_zones_menu(
+    message: Message,
+    telegram_id: int,
+    state: FSMContext,
+    container: AppContainer,
+) -> None:
     async with container.session_factory() as session:
-        subscriptions = await repo.list_user_zone_subscriptions(session, message.from_user.id)
+        subscriptions = await repo.list_user_zone_subscriptions(session, telegram_id)
     if subscriptions:
         await message.answer(
             "Ваши зоны:\n" + "\n".join(f"#{item.id} {item.display_name}" for item in subscriptions),

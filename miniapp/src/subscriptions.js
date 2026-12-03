@@ -19,8 +19,13 @@ function failure(error, fallback) {
   return error.status === 401 ? 'Чтобы управлять подписками, откройте карту из чата с ботом в Telegram.' : fallback;
 }
 
+const SEARCH_WORD_PREFIX = /^(?:город|село|поселок|станица|хутор|улица|переулок)\s+/u;
+const SEARCH_DOT_PREFIX = /^(?:г|гор|с|пос|п|ст|х|мкр)\.\s*/u;
+
 function searchText(value) {
-  return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').replace(/[\s‐‑‒–—-]+/gu, ' ').trim();
+  const folded = value.toLocaleLowerCase('ru').replaceAll('ё', 'е').replace(/[\s‐‑‒–—-]+/gu, ' ').trim();
+  const stripped = folded.replace(SEARCH_WORD_PREFIX, '').replace(SEARCH_DOT_PREFIX, '').trim();
+  return stripped || folded;
 }
 
 export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate, onOpenAdmin}) {
@@ -202,6 +207,9 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
     }
     const query = searchText(search.value);
     const matches = [...catalog.values()].filter(zone => searchText(zone.name).includes(query));
+    if (query) {
+      matches.sort((a, b) => Number(searchText(b.name).startsWith(query)) - Number(searchText(a.name).startsWith(query)));
+    }
     if (matches.length) {
       lists.append(element('h2', 'subscriptions-section', query ? 'Результаты поиска' : 'Доступные зоны'));
       for (const zone of matches) lists.append(card(zone, false));

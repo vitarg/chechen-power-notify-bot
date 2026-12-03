@@ -137,7 +137,7 @@ class SyncService:
                 return 0
             segments = await repo.future_segments(session, today)
             for segment in segments:
-                zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
+                zone_matches = await repo.find_matching_zone_subscriptions(session, segment, user_id=user.id)
                 zones = zone_matches.get(user, [])
                 if zones:
                     delivered = await self._deliver_to_user(
