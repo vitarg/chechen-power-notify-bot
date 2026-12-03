@@ -52,12 +52,20 @@ def addresses_keyboard(address_ids: list[int]) -> InlineKeyboardMarkup | None:
     )
 
 
+_ZONE_KIND_BUTTONS = (
+    ("district", "Районы"),
+    ("settlement", "Нас. пункты"),
+    ("street", "Улицы Грозного"),
+)
+
+
 def zone_catalog_keyboard(
     entries: Sequence[ZoneCatalogEntry],
     page: int,
     page_size: int = 8,
     *,
     search_mode: bool = False,
+    active_kind: str = "all",
 ) -> InlineKeyboardMarkup:
     start = page * page_size
     visible = entries[start : start + page_size]
@@ -77,15 +85,24 @@ def zone_catalog_keyboard(
         navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"zone:page:{page + 1}"))
     if navigation:
         rows.append(navigation)
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=f"✓ {label}" if active_kind == kind else label,
+                callback_data=f"zone:kind:{kind}",
+            )
+            for kind, label in _ZONE_KIND_BUTTONS
+        ]
+    )
     rows.append([InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search")])
-    if search_mode:
+    if search_mode or active_kind != "all":
         rows.append([InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all")])
     rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def _zone_button_text(entry: ZoneCatalogEntry) -> str:
-    suffix = f" · {entry.last_mentioned_on:%d.%m.%Y}"
+    suffix = f" · {entry.last_mentioned_on:%d.%m.%Y}" if entry.last_mentioned_on else ""
     available = 64 - len("➕ ") - len(suffix)
     name = entry.display_name
     if len(name) > available:

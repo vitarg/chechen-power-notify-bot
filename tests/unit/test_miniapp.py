@@ -373,13 +373,19 @@ async def test_subscription_options_only_from_the_exact_snapshot_segment(client,
     )
     snapshot = build_map_snapshot([release], DAY, DAY)
     first, second, third = snapshot["days"][str(DAY)]
-    expected = [
-        {"key": zone_selection_key("алхан-чурт"), "name": "алхан-чурт"},
-        {"key": zone_selection_key("грозный"), "name": "грозный"},
+    expected_first = [
+        {"key": zone_selection_key("грозный"), "name": "Грозный", "kind": "settlement"},
+        {"key": zone_selection_key("алхан-чурт"), "name": "алхан-чурт", "kind": "zone"},
     ]
-    assert first.pop("subscriptionZones") == expected
-    assert second["subscriptionZones"] == []
-    assert third.pop("subscriptionZones") == [{"key": zone_selection_key("аргун"), "name": "аргун"}]
+    expected_second = [
+        {"key": zone_selection_key("district:наурский"), "name": "Наурский район", "kind": "district"},
+    ]
+    expected_third = [
+        {"key": zone_selection_key("аргун"), "name": "Аргун", "kind": "settlement"},
+    ]
+    assert first.pop("subscriptionZones") == expected_first
+    assert second["subscriptionZones"] == expected_second
+    assert third.pop("subscriptionZones") == expected_third
     stored = []
     for parsed, external in [(release.segments[0], release.external_id), (release.segments[2], "other-event")]:
         segment = OutageSegment(**vars(parsed))
@@ -390,7 +396,7 @@ async def test_subscription_options_only_from_the_exact_snapshot_segment(client,
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 200
     rows = (await response.json())["outages"]
-    assert [r["subscriptionZones"] for r in rows] == [expected, [], []]
+    assert [r["subscriptionZones"] for r in rows] == [expected_first, expected_second, []]
 
 
 async def test_mixed_day_keeps_known_streets_when_other_intervals_have_no_location(client, session):

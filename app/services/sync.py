@@ -17,6 +17,7 @@ from app.domain import NotificationType, ParsedOutageSegment
 from app.miniapp.snapshot import build_map_snapshot
 from app.services.messages import NOTIFICATION_LABELS, format_segment_message
 from app.sources.chechenenergo import ChechenenergoClient
+from app.subscriptions.zones import segment_subscription_match
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +176,13 @@ class SyncService:
         notification_type: NotificationType,
     ) -> int:
         titles = [address.title for address in addresses]
-        zone_names = [subscription.display_name for subscription in zones]
+        match = segment_subscription_match(repo._segment_to_domain(segment))
+        zone_names = [
+            f"{subscription.display_name} ({reason})"
+            if (reason := match.reason_for(subscription.normalized_name))
+            else subscription.display_name
+            for subscription in zones
+        ]
         notification = await repo.create_notification(
             session,
             user_id=user.id,

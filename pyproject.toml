@@ -32,7 +32,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["data/grozny_streets.json"]
+app = ["data/*.json"]
 
 [tool.ruff]
 line-length = 120

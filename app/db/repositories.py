@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, selectinload
@@ -24,7 +24,8 @@ from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, Sourc
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
 from app.subscriptions.catalog import ZoneCatalog, segment_zone_options
-from app.subscriptions.zones import normalize_zone_term, segment_subscription_terms
+from app.subscriptions.reference import STREET_PREFIX
+from app.subscriptions.zones import normalize_zone_term, segment_subscription_match
 
 
 async def upsert_user(
@@ -95,14 +96,15 @@ async def add_user_zone_subscription(
     *,
     user: User,
     display_name: str,
+    normalized_name: str | None = None,
 ) -> tuple[UserZoneSubscription, bool]:
-    normalized_name = normalize_zone_term(display_name)
-    if normalized_name is None:
+    resolved_name = normalize_zone_term(normalized_name if normalized_name is not None else display_name)
+    if resolved_name is None:
         raise ValueError("zone subscription cannot be empty")
     existing = await session.scalar(
         select(UserZoneSubscription).where(
             UserZoneSubscription.user_id == user.id,
-            UserZoneSubscription.normalized_name == normalized_name,
+            UserZoneSubscription.normalized_name == resolved_name,
         )
     )
     if existing is not None:
@@ -110,7 +112,7 @@ async def add_user_zone_subscription(
     subscription = UserZoneSubscription(
         user_id=user.id,
         display_name=display_name.strip()[:255],
-        normalized_name=normalized_name,
+        normalized_name=resolved_name,
     )
     session.add(subscription)
     await session.flush()
@@ -140,13 +142,13 @@ async def delete_user_zone_subscription(session: AsyncSession, telegram_id: int,
 
 
 async def get_available_zone_catalog(session: AsyncSession) -> ZoneCatalog:
-    """Собирает каталог из явных терминов активных сохранённых сегментов."""
+    """Собирает постоянный каталог из справочника мест и активных сохранённых сегментов."""
     segments = await session.scalars(
         select(OutageSegment)
         .where(OutageSegment.status == "active")
         .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
     )
-    return ZoneCatalog.from_segments(_segment_to_domain(segment) for segment in segments)
+    return ZoneCatalog.with_reference(_segment_to_domain(segment) for segment in segments)
 
 
 async def list_available_zone_terms(session: AsyncSession) -> list[str]:
@@ -271,15 +273,20 @@ async def find_matching_zone_subscriptions(
     *,
     user_id: int | None = None,
 ) -> dict[User, list[UserZoneSubscription]]:
-    published_terms = segment_subscription_terms(_segment_to_domain(segment))
-    if not published_terms:
+    match = segment_subscription_match(_segment_to_domain(segment))
+    term_filters = []
+    if match.exact_terms:
+        term_filters.append(UserZoneSubscription.normalized_name.in_(sorted(match.exact_terms)))
+    for district_id in sorted(match.full_city_districts):
+        term_filters.append(UserZoneSubscription.normalized_name.like(f"{STREET_PREFIX}{district_id}:%"))
+    if not term_filters:
         return {}
     statement = (
         select(UserZoneSubscription)
         .join(UserZoneSubscription.user)
         .where(
             User.is_active.is_(True),
-            UserZoneSubscription.normalized_name.in_(sorted(published_terms)),
+            or_(*term_filters) if len(term_filters) > 1 else term_filters[0],
         )
         .options(contains_eager(UserZoneSubscription.user))
         .order_by(UserZoneSubscription.user_id, UserZoneSubscription.display_name)

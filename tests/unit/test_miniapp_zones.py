@@ -61,10 +61,45 @@ async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatc
     body = await response.json()
     assert body["subscriptions"] == [{"name": ENTRY.display_name, "key": ENTRY.selection_key}]
     assert body["zones"] == [{
-        "name": ENTRY.display_name, "key": ENTRY.selection_key, "lastMentionedOn": "2026-07-29",
+        "name": ENTRY.display_name, "key": ENTRY.selection_key, "kind": "zone", "lastMentionedOn": "2026-07-29",
         "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
     }]
     saved.assert_awaited_once_with(session, 123)
+
+
+async def test_catalog_serializes_reference_entries_without_examples(api, monkeypatch):
+    client, _, catalog = api
+    district_entry = ZoneCatalogEntry(
+        "Ахматовский район", "district:akhmatovsky", None, None, kind="district", subtitle="Грозный",
+    )
+    street_entry = ZoneCatalogEntry(
+        "улица Попова · Ахматовский р-н",
+        "street:akhmatovsky:street:попова",
+        None,
+        None,
+        kind="street",
+        subtitle="Грозный",
+        aliases=("попова",),
+    )
+    catalog.return_value = ZoneCatalog([district_entry, street_entry])
+    monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", AsyncMock(return_value=[]))
+    response = await client.get(URL, headers=headers())
+    assert response.status == 200
+    assert (await response.json())["zones"] == [
+        {
+            "name": "Ахматовский район",
+            "key": district_entry.selection_key,
+            "kind": "district",
+            "subtitle": "Грозный",
+        },
+        {
+            "name": "улица Попова · Ахматовский р-н",
+            "key": street_entry.selection_key,
+            "kind": "street",
+            "subtitle": "Грозный",
+            "aliases": ["попова"],
+        },
+    ]
 
 
 async def test_catalog_preserves_approximate_duration_in_publication_example(api, monkeypatch):
@@ -115,7 +150,12 @@ async def test_create_subscription_validates_key_and_delivers_known_outages(api,
     assert response.status == 200
     assert await response.json() == {"subscription": {"name": ENTRY.display_name, "key": ENTRY.selection_key}}
     upsert.assert_awaited_once_with(session, telegram_id=123, first_name="Али", username=None)
-    add.assert_awaited_once_with(session, user=user, display_name=ENTRY.display_name)
+    add.assert_awaited_once_with(
+        session,
+        user=user,
+        display_name=ENTRY.display_name,
+        normalized_name=ENTRY.normalized_name,
+    )
     session.commit.assert_awaited_once()
     deliver.assert_awaited_once_with(123)
 

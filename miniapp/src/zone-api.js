@@ -4,13 +4,17 @@ import {todayInGrozny} from './dates.js';
 export function createZoneApi({demo, initData}) {
   // Match the Figma example in the map's explicitly enabled demo mode.
   const example = {
-    key: 'demo-alkhan-churt', name: 'Алхан-Чурт', lastMentionedOn: '2026-07-29',
+    key: 'demo-alkhan-churt', name: 'Алхан-Чурт', kind: 'zone', lastMentionedOn: '2026-07-29',
     example: {date: '2026-07-29', start: '10:00', end: '15:30', text: 'Часть г. Грозного: п.Алхан-Чурт'}
   };
   let demoSubscriptions = [];
-  const district = {...DEMO_DISTRICT_SUBSCRIPTION, lastMentionedOn: todayInGrozny(),
+  const district = {...DEMO_DISTRICT_SUBSCRIPTION, kind: 'district', subtitle: 'Грозный', lastMentionedOn: todayInGrozny(),
     example: {date: todayInGrozny(), start: '10:00', end: '14:00', text: 'Весь Шейх-Мансуровский район'}};
-  const demoZones = [example, district];
+  const street = {
+    key: 'demo-street-popova', name: 'улица Попова · Ахматовский р-н', kind: 'street', subtitle: 'Грозный',
+    aliases: ['попова']
+  };
+  const demoZones = [district, example, street];
 
   async function request(key, method = 'POST') {
     const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};

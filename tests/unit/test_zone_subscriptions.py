@@ -1,4 +1,6 @@
+import json
 from datetime import date, time
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -10,8 +12,14 @@ from app.db import repositories as repo
 from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
-from app.subscriptions.catalog import ZoneCatalog
-from app.subscriptions.zones import matching_subscription_terms, segment_subscription_terms
+from app.sources.chechenenergo import parse_event_payload, parse_segments
+from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, segment_zone_options
+from app.subscriptions.reference import reference_registry
+from app.subscriptions.zones import (
+    matching_subscription_terms,
+    segment_subscription_match,
+    segment_subscription_terms,
+)
 
 
 def segment(**kwargs) -> ParsedOutageSegment:
@@ -157,8 +165,8 @@ def test_approximate_duration_survives_catalog_round_trip_and_bot_formatting() -
 
 async def test_find_matching_zone_subscriptions_skips_empty_terms_and_filters_in_sql() -> None:
     session = AsyncMock()
-    district_only = segment(locality=None, landmarks=[], district="веденский")
-    assert await repo.find_matching_zone_subscriptions(session, district_only) == {}
+    unlocated = segment(raw_zone="ул. Кирова", normalized_zone="ул.кирова", locality=None, landmarks=[], district=None)
+    assert await repo.find_matching_zone_subscriptions(session, unlocated) == {}
     session.scalars.assert_not_awaited()
 
     user = User(id=7, telegram_id=700)
@@ -174,3 +182,161 @@ async def test_find_matching_zone_subscriptions_skips_empty_terms_and_filters_in
     assert "user_zone_subscriptions.normalized_name IN ('алхан-чурт', 'грозный')" in compiled
     assert "users.is_active IS true" in compiled
     assert "user_zone_subscriptions.user_id = 7" in compiled
+
+
+async def test_find_matching_zone_subscriptions_includes_whole_district_street_prefix() -> None:
+    session = AsyncMock()
+    user = User(id=9, telegram_id=900)
+    street_sub = UserZoneSubscription(
+        user=user,
+        display_name="улица Попова · Ахматовский р-н",
+        normalized_name="street:akhmatovsky:street:попова",
+    )
+    session.scalars.return_value = [street_sub]
+
+    [whole_district] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — Весь Ахматовский район г. Грозного")
+    matched = await repo.find_matching_zone_subscriptions(session, whole_district)
+
+    assert matched == {user: [street_sub]}
+    statement = session.scalars.await_args.args[0]
+    compiled = str(
+        statement.compile(dialect=postgresql.dialect(paramstyle="named"), compile_kwargs={"literal_binds": True})
+    )
+    assert "user_zone_subscriptions.normalized_name LIKE 'street:akhmatovsky:%'" in compiled
+    assert "'district:akhmatovsky'" in compiled
+
+
+def test_places_json_matches_miniapp_geo_sources() -> None:
+    root = Path(__file__).parents[2]
+    places = json.loads((root / "app/data/places.json").read_text(encoding="utf-8"))
+    geo = root / "miniapp/src/geo"
+    city_ids = [f["properties"]["id"] for f in json.loads((geo / "districts.json").read_text())["features"]]
+    muni_ids = [f["properties"]["id"] for f in json.loads((geo / "municipal-districts.json").read_text())["features"]]
+    settlements = [f["properties"]["name"] for f in json.loads((geo / "settlements.json").read_text())["features"]]
+
+    assert [d["id"] for d in places["cityDistricts"]] == city_ids
+    assert [d["id"] for d in places["municipalDistricts"]] == muni_ids
+    assert [s["name"] for s in places["settlements"]] == settlements
+
+
+def test_reference_catalog_contains_all_categories_even_without_saved_outages() -> None:
+    catalog = ZoneCatalog.with_reference([])
+    registry = reference_registry()
+
+    assert len(catalog.filter_by_kind("district")) == len(registry.districts) == 20
+    assert len(catalog.filter_by_kind("settlement")) == len(registry.settlements) == 417
+    assert len(catalog.filter_by_kind("street")) == len(registry.streets) == 1029
+
+    # Search by alias and bare street name without fuzzy typo matching
+    assert catalog.search("катыр-юрт").entries[0].normalized_name == "катар-юрт"
+    assert any(e.normalized_name == "street:akhmatovsky:street:попова" for e in catalog.search("попова").entries)
+    assert catalog.search("ахматовский").entries[0].normalized_name == "district:akhmatovsky"
+    assert catalog.search("белгатой", kind="settlement").entries[0].normalized_name.startswith("place:")
+    assert catalog.search("алхан чурд").entries == ()
+
+
+def test_reference_catalog_merges_live_examples_and_avoids_dirty_duplicates() -> None:
+    notices = json.loads((Path(__file__).parents[1] / "fixtures/december_2_3_events.json").read_text())
+    segments = [seg for notice in notices for seg in parse_event_payload(notice).segments]
+    catalog = ZoneCatalog.with_reference(segments)
+    by_norm = {entry.normalized_name: entry for entry in catalog.entries}
+
+    assert by_norm["district:akhmatovsky"].last_mentioned_on == date(2026, 12, 3)
+    assert by_norm["ассиновская"].last_mentioned_on == date(2026, 12, 2)
+    assert by_norm["катар-юрт"].last_mentioned_on == date(2026, 12, 3)
+    assert by_norm["street:akhmatovsky:street:попова"].last_mentioned_on == date(2026, 12, 3)
+    assert by_norm["новые алды"].kind == "zone"
+    assert "ст.ассиновская" not in by_norm
+    assert "катыр-юрт" not in by_norm
+
+
+def test_district_and_grozny_street_subscriptions_match_accurately() -> None:
+    [partial_streets] = parse_segments(
+        date(2026, 12, 3),
+        "с 09:00 до 16:00 — Ахматовский район: ул. Попова, ул. Библиотечная (дома 10–12)",
+    )
+    [whole_district] = parse_segments(
+        date(2026, 12, 3),
+        "с 09:00 до 16:00 — Весь Ахматовский район г. Грозного",
+    )
+    [excluded_district] = parse_segments(
+        date(2026, 12, 3),
+        "с 09:00 до 16:00 — г. Грозный, кроме Ахматовского района",
+    )
+
+    popova = "street:akhmatovsky:street:попова"
+    biblio = "street:akhmatovsky:street:библиотечная"
+    other_street = "street:akhmatovsky:street:фасадная"
+    other_district_street = "street:visaitovsky:street:алтайская"
+    district = "district:akhmatovsky"
+
+    partial_match = segment_subscription_match(partial_streets)
+    assert partial_match.matches(district)
+    assert partial_match.reason_for(district) == "частично в районе"
+    assert partial_match.matches(popova)
+    assert partial_match.reason_for(popova) == "упомянута улица"
+    assert partial_match.matches(biblio)
+    assert "дома 10–12" in (partial_match.reason_for(biblio) or "")
+    assert not partial_match.matches(other_street)
+    assert not partial_match.matches(other_district_street)
+
+    whole_match = segment_subscription_match(whole_district)
+    assert whole_match.matches(district)
+    assert whole_match.reason_for(district) == "весь район"
+    assert whole_match.matches(popova)
+    assert whole_match.matches(other_street)
+    assert whole_match.reason_for(other_street) == "отключение по всему району"
+    assert not whole_match.matches(other_district_street)
+
+    excluded_match = segment_subscription_match(excluded_district)
+    assert not excluded_match.matches(district)
+    assert not excluded_match.matches(popova)
+
+
+def test_homonym_settlements_require_district_disambiguation() -> None:
+    [vedensky] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — Веденский район: с. Белгатой")
+    [ambiguous] = parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — с. Белгатой")
+
+    assert matching_subscription_terms(
+        ["place:веденский:белгатой", "place:шалинский:белгатой", "белгатой"],
+        vedensky,
+    ) == ["place:веденский:белгатой", "белгатой"]
+    assert matching_subscription_terms(
+        ["place:веденский:белгатой", "place:шалинский:белгатой", "белгатой"],
+        ambiguous,
+    ) == ["белгатой"]
+
+
+def test_card_zone_options_include_targeted_streets_and_cap_large_lists() -> None:
+    [small] = parse_segments(
+        date(2026, 12, 3),
+        "с 09:00 до 16:00 — Ахматовский район: ул. Попова",
+    )
+    options = segment_zone_options(small)
+    assert [opt["kind"] for opt in options] == ["district", "street"]
+    assert options[0]["name"] == "Ахматовский район"
+    assert options[1]["name"] == "улица Попова · Ахматовский р-н"
+
+    notices = json.loads((Path(__file__).parents[1] / "fixtures/december_2_3_events.json").read_text())
+    city_segment = parse_event_payload(notices[1]).segments[0]
+    large_options = segment_zone_options(city_segment)
+    assert any(opt["kind"] == "district" for opt in large_options)
+    assert not any(opt["kind"] == "street" for opt in large_options)
+
+
+def test_reference_entry_without_example_formats_cleanly_for_bot() -> None:
+    street_entry = ZoneCatalogEntry(
+        display_name="улица Попова · Ахматовский р-н",
+        normalized_name="street:akhmatovsky:street:попова",
+        kind="street",
+        subtitle="Грозный",
+    )
+    markup = zone_catalog_keyboard([street_entry], page=0, active_kind="street")
+    assert markup.inline_keyboard[0][0].text == "➕ улица Попова · Ахматовский р-н"
+    assert any(
+        btn.callback_data == "zone:kind:street" and "✓" in btn.text
+        for row in markup.inline_keyboard
+        for btn in row
+    )
+    text = format_zone_example(street_entry, status="Подписка добавлена: улица Попова · Ахматовский р-н.")
+    assert "полном отключении её района" in text

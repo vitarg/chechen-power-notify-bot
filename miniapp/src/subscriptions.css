@@ -42,6 +42,31 @@
 .subscriptions-search::placeholder { color: var(--muted); opacity: 1; }
 :root[data-theme='dark'] .subscriptions-search { border-color: var(--muted); }
 .subscriptions-search:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.subscriptions-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.subscriptions-filters[hidden] { display: none; }
+.subscriptions-filter {
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.subscriptions-filter.is-active {
+  background: var(--ink);
+  color: var(--surface);
+}
+.subscriptions-more {
+  width: 100%;
+  margin-top: 10px;
+}
+.subscriptions-filters + .subscriptions-lead,
 .subscriptions-search + .subscriptions-lead { margin-top: 8px; font-size: 13px; }
 .subscriptions-lists.subscriptions-saved-list { margin-top: 14px; }
 .subscriptions-primary.subscriptions-add { width: 100%; min-height: 48px; margin-top: 16px; }

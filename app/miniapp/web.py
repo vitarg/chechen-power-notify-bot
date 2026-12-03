@@ -23,7 +23,7 @@ from app.miniapp.snapshot import snapshot_districts
 from app.miniapp.streets import with_notice_streets
 from app.services.container import AppContainer
 from app.services.sync import SyncService
-from app.subscriptions.catalog import zone_selection_key
+from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
 
 logger = logging.getLogger(__name__)
 DIST = Path(__file__).resolve().parents[2] / "miniapp" / "dist"
@@ -140,17 +140,7 @@ def create_app(
                             {"name": item.display_name, "key": zone_selection_key(item.normalized_name)}
                             for item in saved
                         ],
-                        "zones": [{
-                            "name": entry.display_name, "key": entry.selection_key,
-                            "lastMentionedOn": entry.last_mentioned_on.isoformat(),
-                            "example": {
-                                "date": entry.example.event_date.isoformat(),
-                                "start": entry.example.starts_at.strftime("%H:%M"),
-                                "end": entry.example.ends_at.strftime("%H:%M") if entry.example.ends_at else None,
-                                **({"durationText": duration} if (duration := entry.example.duration_text) else {}),
-                                "text": entry.example.raw_zone,
-                            },
-                        } for entry in catalog.entries],
+                        "zones": [_serialize_zone_entry(entry) for entry in catalog.entries],
                     })
                 entry = catalog.get_by_selection_key(key)
                 if entry is None:
@@ -160,7 +150,10 @@ def create_app(
                     username=telegram_user.username,
                 )
                 saved_zone, created = await repo.add_user_zone_subscription(
-                    session, user=user, display_name=entry.display_name
+                    session,
+                    user=user,
+                    display_name=entry.display_name,
+                    normalized_name=entry.normalized_name,
                 )
                 subscription = {"name": saved_zone.display_name, "key": key}
                 await session.commit()
@@ -212,6 +205,29 @@ def create_app(
     app.router.add_get("/miniapp/{path:.*}", static)
     register_admin_routes(app, container)
     return app
+
+
+def _serialize_zone_entry(entry: ZoneCatalogEntry) -> dict:
+    payload: dict = {
+        "name": entry.display_name,
+        "key": entry.selection_key,
+        "kind": entry.kind,
+    }
+    if entry.subtitle:
+        payload["subtitle"] = entry.subtitle
+    if entry.aliases:
+        payload["aliases"] = list(entry.aliases)
+    if entry.last_mentioned_on is not None:
+        payload["lastMentionedOn"] = entry.last_mentioned_on.isoformat()
+    if entry.example is not None:
+        payload["example"] = {
+            "date": entry.example.event_date.isoformat(),
+            "start": entry.example.starts_at.strftime("%H:%M"),
+            "end": entry.example.ends_at.strftime("%H:%M") if entry.example.ends_at else None,
+            **({"durationText": duration} if (duration := entry.example.duration_text) else {}),
+            "text": entry.example.raw_zone,
+        }
+    return payload
 
 
 def _json(data: dict, *, status: int = 200) -> web.Response:

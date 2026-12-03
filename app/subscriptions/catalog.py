@@ -8,7 +8,21 @@ from hashlib import sha256
 from typing import Any
 
 from app.domain import ParsedOutageSegment
-from app.subscriptions.zones import normalize_zone_term
+from app.sources.district_coverage import district_coverage
+from app.sources.notice_streets import parse_notice_streets
+from app.subscriptions.places import match_notice_places
+from app.subscriptions.reference import (
+    reference_registry,
+    street_name_key,
+    street_term,
+    subscription_kind,
+)
+from app.subscriptions.zones import normalize_zone_term, segment_subscription_match
+
+_SEARCH_SEP_RE = re.compile(r"[\s-]+")
+_RAW_SETTLEMENT_PREFIX_RE = re.compile(r"^(?:ст|х)\.\s*(.+)$")
+_CARD_MAX_STREETS = 8
+_KIND_ORDER = {"district": 0, "settlement": 1, "zone": 1, "street": 2}
 
 
 @dataclass(frozen=True)
@@ -43,28 +57,44 @@ class ZonePublicationExample:
 class ZoneCatalogEntry:
     display_name: str
     normalized_name: str
-    last_mentioned_on: date
-    example: ZonePublicationExample
+    last_mentioned_on: date | None = None
+    example: ZonePublicationExample | None = None
+    kind: str = "zone"
+    subtitle: str | None = None
+    aliases: tuple[str, ...] = ()
 
     @property
     def selection_key(self) -> str:
         return zone_selection_key(self.normalized_name)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "display_name": self.display_name,
             "normalized_name": self.normalized_name,
-            "last_mentioned_on": self.last_mentioned_on.isoformat(),
-            "example": self.example.to_payload(),
+            "kind": self.kind,
+            "last_mentioned_on": self.last_mentioned_on.isoformat() if self.last_mentioned_on else None,
+            "example": self.example.to_payload() if self.example else None,
         }
+        if self.subtitle:
+            payload["subtitle"] = self.subtitle
+        if self.aliases:
+            payload["aliases"] = list(self.aliases)
+        return payload
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> ZoneCatalogEntry:
+        raw_date = payload.get("last_mentioned_on")
+        raw_example = payload.get("example")
+        normalized_name = str(payload["normalized_name"])
+        raw_aliases = payload.get("aliases") or ()
         return cls(
             display_name=str(payload["display_name"]),
-            normalized_name=str(payload["normalized_name"]),
-            last_mentioned_on=date.fromisoformat(str(payload["last_mentioned_on"])),
-            example=ZonePublicationExample.from_payload(payload["example"]),
+            normalized_name=normalized_name,
+            last_mentioned_on=date.fromisoformat(str(raw_date)) if raw_date else None,
+            example=ZonePublicationExample.from_payload(raw_example) if raw_example else None,
+            kind=str(payload.get("kind") or subscription_kind(normalized_name)),
+            subtitle=str(payload["subtitle"]) if payload.get("subtitle") else None,
+            aliases=tuple(str(item) for item in raw_aliases if item),
         )
 
 
@@ -75,15 +105,11 @@ class ZoneSearchResult:
 
 
 class ZoneCatalog:
-    """Каталог явных терминов и их последних примеров из публикаций.
-
-    Каталог принимает только структурированные ``locality`` и ``landmarks``.
-    Он не извлекает термины из района, улиц или ``raw_zone`` и не строит
-    территориальные связи.
-    """
+    """Каталог доступных для подписки зон, районов, населённых пунктов и улиц Грозного."""
 
     def __init__(self, entries: Iterable[ZoneCatalogEntry]) -> None:
-        self._entries = tuple(sorted(entries, key=lambda entry: entry.normalized_name))
+        self._entries = tuple(sorted(entries, key=_catalog_sort_key))
+        self._by_selection_key = {entry.selection_key: entry for entry in self._entries}
 
     @property
     def entries(self) -> tuple[ZoneCatalogEntry, ...]:
@@ -91,8 +117,10 @@ class ZoneCatalog:
 
     @classmethod
     def from_segments(cls, segments: Iterable[ParsedOutageSegment]) -> ZoneCatalog:
+        """Собирает каталог только из явно опубликованных ``locality`` и ``landmarks``."""
         latest_by_term: dict[str, ZoneCatalogEntry] = {}
         for segment in segments:
+            example = _segment_example(segment)
             for value in (segment.locality, *segment.landmarks):
                 normalized_name = normalize_zone_term(value)
                 if normalized_name is None:
@@ -101,18 +129,87 @@ class ZoneCatalog:
                     display_name=value.strip(),
                     normalized_name=normalized_name,
                     last_mentioned_on=segment.event_date,
-                    example=ZonePublicationExample(
-                        event_date=segment.event_date,
-                        starts_at=segment.starts_at,
-                        ends_at=segment.ends_at,
-                        duration_text=segment.duration_text,
-                        raw_zone=segment.raw_zone,
-                    ),
+                    example=example,
+                    kind=subscription_kind(normalized_name),
                 )
                 current = latest_by_term.get(normalized_name)
-                if current is None or _example_order(candidate.example) > _example_order(current.example):
+                if current is None or _is_newer_example(candidate.example, current.example):
                     latest_by_term[normalized_name] = candidate
         return cls(latest_by_term.values())
+
+    @classmethod
+    def with_reference(cls, segments: Iterable[ParsedOutageSegment] = ()) -> ZoneCatalog:
+        """Объединяет постоянный справочник мест с живыми примерами из публикаций."""
+        registry = reference_registry()
+        latest_examples: dict[str, ZonePublicationExample] = {}
+        raw_labels: dict[str, str] = {}
+
+        for segment in segments:
+            example = _segment_example(segment)
+            match = segment_subscription_match(segment)
+            for term in match.exact_terms:
+                current = latest_examples.get(term)
+                if current is None or _is_newer_example(example, current):
+                    latest_examples[term] = example
+            for value in (segment.locality, *segment.landmarks):
+                term = normalize_zone_term(value)
+                if term is not None and term not in raw_labels:
+                    raw_labels[term] = value.strip()
+
+        entries_by_term: dict[str, ZoneCatalogEntry] = {}
+
+        for district in registry.districts:
+            example = latest_examples.get(district.normalized_name)
+            entries_by_term[district.normalized_name] = ZoneCatalogEntry(
+                display_name=district.display_name,
+                normalized_name=district.normalized_name,
+                last_mentioned_on=example.event_date if example else None,
+                example=example,
+                kind="district",
+                subtitle=district.subtitle,
+            )
+
+        for settlement in registry.settlements:
+            example = latest_examples.get(settlement.normalized_name)
+            entries_by_term[settlement.normalized_name] = ZoneCatalogEntry(
+                display_name=settlement.display_name,
+                normalized_name=settlement.normalized_name,
+                last_mentioned_on=example.event_date if example else None,
+                example=example,
+                kind="settlement",
+                subtitle=settlement.subtitle,
+                aliases=settlement.aliases,
+            )
+
+        for street in registry.streets:
+            example = latest_examples.get(street.normalized_name)
+            entries_by_term[street.normalized_name] = ZoneCatalogEntry(
+                display_name=street.display_name,
+                normalized_name=street.normalized_name,
+                last_mentioned_on=example.event_date if example else None,
+                example=example,
+                kind="street",
+                subtitle=street.subtitle,
+                aliases=(street.bare_name,),
+            )
+
+        for term, label in raw_labels.items():
+            if term in entries_by_term:
+                continue
+            if _is_covered_by_reference_settlement(term, registry.unambiguous_settlement_terms):
+                continue
+            example = latest_examples.get(term)
+            if example is None:
+                continue
+            entries_by_term[term] = ZoneCatalogEntry(
+                display_name=label,
+                normalized_name=term,
+                last_mentioned_on=example.event_date,
+                example=example,
+                kind="zone",
+            )
+
+        return cls(entries_by_term.values())
 
     @classmethod
     def from_payloads(cls, payloads: Iterable[Mapping[str, Any]]) -> ZoneCatalog:
@@ -121,32 +218,41 @@ class ZoneCatalog:
     def to_payloads(self) -> list[dict[str, Any]]:
         return [entry.to_payload() for entry in self._entries]
 
-    def search(self, query: str) -> ZoneSearchResult:
+    def filter_by_kind(self, kind: str | None) -> tuple[ZoneCatalogEntry, ...]:
+        if not kind or kind == "all":
+            return self._entries
+        if kind == "settlement":
+            return tuple(entry for entry in self._entries if entry.kind in {"settlement", "zone"})
+        return tuple(entry for entry in self._entries if entry.kind == kind)
+
+    def search(self, query: str, *, kind: str | None = None) -> ZoneSearchResult:
         normalized_query = normalize_zone_term(query)
         if normalized_query is None:
             return ZoneSearchResult(normalized_query=None, entries=())
         search_query = _search_key(normalized_query)
-        matches = [
-            entry
-            for entry in self._entries
-            if search_query in _search_key(entry.normalized_name)
-        ]
-        matches.sort(
-            key=lambda entry: (
-                not _search_key(entry.normalized_name).startswith(search_query),
-                entry.normalized_name,
+        pool = self.filter_by_kind(kind)
+        matched: list[tuple[bool, ZoneCatalogEntry]] = []
+        for entry in pool:
+            haystacks = _entry_search_keys(entry)
+            if any(search_query in hay for hay in haystacks):
+                is_prefix = any(hay.startswith(search_query) for hay in haystacks)
+                matched.append((is_prefix, entry))
+        matched.sort(
+            key=lambda item: (
+                not item[0],
+                _KIND_ORDER.get(item[1].kind, 1),
+                item[1].last_mentioned_on is None,
+                item[1].display_name.casefold(),
+                item[1].normalized_name,
             )
         )
         return ZoneSearchResult(
             normalized_query=normalized_query,
-            entries=tuple(matches),
+            entries=tuple(entry for _, entry in matched),
         )
 
     def get_by_selection_key(self, selection_key: str) -> ZoneCatalogEntry | None:
-        return next(
-            (entry for entry in self._entries if entry.selection_key == selection_key),
-            None,
-        )
+        return self._by_selection_key.get(selection_key)
 
 
 def zone_selection_key(normalized_name: str) -> str:
@@ -154,17 +260,114 @@ def zone_selection_key(normalized_name: str) -> str:
 
 
 def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
-    return [
-        {"key": entry.selection_key, "name": entry.display_name}
-        for entry in ZoneCatalog.from_segments([segment]).entries
-    ]
+    """Подбирает подтверждённые зоны для кнопки подписки на карточке объявления."""
+    registry = reference_registry()
+    options: list[dict[str, str]] = []
+    seen_terms: set[str] = set()
+
+    def add_option(term: str, name: str, kind: str) -> None:
+        if term in seen_terms:
+            return
+        seen_terms.add(term)
+        options.append({"key": zone_selection_key(term), "name": name, "kind": kind})
+
+    coverage = district_coverage(segment.raw_zone)
+    for district_id in coverage["districtIds"]:
+        if district := registry.districts_by_id.get(district_id):
+            add_option(district.normalized_name, district.display_name, "district")
+
+    for place in match_notice_places(segment.raw_zone):
+        add_option(place.normalized_name, place.display_name, "settlement")
+
+    for value in (segment.locality, *segment.landmarks):
+        term = normalize_zone_term(value)
+        if term is None or term in seen_terms:
+            continue
+        if _is_covered_by_reference_settlement(term, registry.unambiguous_settlement_terms):
+            continue
+        add_option(term, value.strip(), subscription_kind(term))
+
+    street_candidates: list[tuple[str, str]] = []
+    seen_streets: set[str] = set()
+    for street in parse_notice_streets(segment.raw_zone):
+        kind = street["kind"]
+        bare_name = street_name_key(street["name"])
+        district_id = street["districtId"]
+        if district_id:
+            record = registry.streets_by_term.get(street_term(district_id, kind, bare_name))
+            matched_records = (record,) if record else ()
+        else:
+            records = registry.streets_by_kind_and_name.get((kind, bare_name), ())
+            matched_records = records if len(records) == 1 else ()
+        for record in matched_records:
+            if record.normalized_name not in seen_streets:
+                seen_streets.add(record.normalized_name)
+                street_candidates.append((record.normalized_name, record.display_name))
+
+    if len(street_candidates) <= _CARD_MAX_STREETS:
+        for term, name in street_candidates:
+            add_option(term, name, "street")
+
+    return options
 
 
-_SEARCH_SEP_RE = re.compile(r"[\s-]+")
+def _segment_example(segment: ParsedOutageSegment) -> ZonePublicationExample:
+    return ZonePublicationExample(
+        event_date=segment.event_date,
+        starts_at=segment.starts_at,
+        ends_at=segment.ends_at,
+        duration_text=segment.duration_text,
+        raw_zone=segment.raw_zone,
+    )
+
+
+def _is_covered_by_reference_settlement(term: str, unambiguous_terms: frozenset[str]) -> bool:
+    if term in unambiguous_terms:
+        return True
+    if match := _RAW_SETTLEMENT_PREFIX_RE.match(term):
+        return match.group(1) in unambiguous_terms
+    return False
 
 
 def _search_key(value: str) -> str:
-    return _SEARCH_SEP_RE.sub(" ", value).strip()
+    return _SEARCH_SEP_RE.sub(" ", value.casefold().replace("ё", "е")).strip()
+
+
+def _entry_search_keys(entry: ZoneCatalogEntry) -> tuple[str, ...]:
+    keys: list[str] = []
+    for raw in (entry.display_name, *entry.aliases):
+        folded = _search_key(raw)
+        if folded and folded not in keys:
+            keys.append(folded)
+        if normalized := normalize_zone_term(raw):
+            norm_key = _search_key(normalized)
+            if norm_key and norm_key not in keys:
+                keys.append(norm_key)
+    if ":" not in entry.normalized_name:
+        norm_key = _search_key(entry.normalized_name)
+        if norm_key and norm_key not in keys:
+            keys.append(norm_key)
+    return tuple(keys)
+
+
+def _catalog_sort_key(entry: ZoneCatalogEntry) -> tuple[int, bool, str, str]:
+    return (
+        _KIND_ORDER.get(entry.kind, 1),
+        entry.last_mentioned_on is None,
+        entry.display_name.casefold(),
+        entry.normalized_name,
+    )
+
+
+def _is_newer_example(
+    candidate: ZonePublicationExample | None,
+    current: ZonePublicationExample | None,
+) -> bool:
+    if candidate is None:
+        return False
+    if current is None:
+        return True
+    return _example_order(candidate) > _example_order(current)
 
 
 def _example_order(example: ZonePublicationExample) -> tuple[date, time, str, str]:

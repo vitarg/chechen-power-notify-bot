@@ -1,0 +1,3499 @@
+{
+  "cityDistricts": [
+    {
+      "id": "sheikh-mansurovsky",
+      "name": "Шейх-Мансуровский район"
+    },
+    {
+      "id": "akhmatovsky",
+      "name": "Ахматовский район"
+    },
+    {
+      "id": "baysangurovsky",
+      "name": "Байсангуровский район"
+    },
+    {
+      "id": "visaitovsky",
+      "name": "Висаитовский район"
+    },
+    {
+      "id": "putinsky",
+      "name": "Путинский район"
+    }
+  ],
+  "municipalDistricts": [
+    {
+      "id": "ачхой-мартановский",
+      "name": "Ачхой-Мартановский район"
+    },
+    {
+      "id": "веденский",
+      "name": "Веденский район"
+    },
+    {
+      "id": "грозненский",
+      "name": "Грозненский район"
+    },
+    {
+      "id": "гудермесский",
+      "name": "Гудермесский район"
+    },
+    {
+      "id": "итум-калинский",
+      "name": "Итум-Калинский район"
+    },
+    {
+      "id": "курчалоевский",
+      "name": "Курчалоевский район"
+    },
+    {
+      "id": "надтеречный",
+      "name": "Надтеречный район"
+    },
+    {
+      "id": "наурский",
+      "name": "Наурский район"
+    },
+    {
+      "id": "ножай-юртовский",
+      "name": "Ножай-Юртовский район"
+    },
+    {
+      "id": "серноводский",
+      "name": "Серноводский район"
+    },
+    {
+      "id": "урус-мартановский",
+      "name": "Урус-Мартановский район"
+    },
+    {
+      "id": "шалинский",
+      "name": "Шалинский район"
+    },
+    {
+      "id": "шаройский",
+      "name": "Шаройский район"
+    },
+    {
+      "id": "шатойский",
+      "name": "Шатойский район"
+    },
+    {
+      "id": "шелковской",
+      "name": "Шелковской район"
+    }
+  ],
+  "settlements": [
+    {
+      "name": "1-й Подгорный",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "2-й Подгорный",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "3-й Подгорный",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Автуры",
+      "kind": "town",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Эвтара"
+      ]
+    },
+    {
+      "name": "Агишбатой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЭгӀашбета"
+      ]
+    },
+    {
+      "name": "Агишты",
+      "kind": "village",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЭгIашта"
+      ]
+    },
+    {
+      "name": "Азамат-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Айти-Мохк",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Акка",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Алды",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Аллерой",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏаларой-Эвла"
+      ]
+    },
+    {
+      "name": "Аллерой",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏалара"
+      ]
+    },
+    {
+      "name": "Алпатово",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Алхазурово",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Олхазар-КӀотар"
+      ]
+    },
+    {
+      "name": "Алхан-Кала",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ермоловский",
+        "Ӏалхан-ГӀала"
+      ]
+    },
+    {
+      "name": "Алхан-Хутор",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏалхан-КӀотар"
+      ]
+    },
+    {
+      "name": "Алхан-Чуртский",
+      "kind": "suburb",
+      "district": "городской округ Грозный",
+      "aliases": [
+        "Ӏалхан-Чурт"
+      ]
+    },
+    {
+      "name": "Алхан-Юрт",
+      "kind": "town",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏалхан-Юрт"
+      ]
+    },
+    {
+      "name": "Андреевская долина",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Аргун",
+      "kind": "town",
+      "district": "городской округ Аргун",
+      "registeredType": "город",
+      "aliases": [
+        "Орга"
+      ]
+    },
+    {
+      "name": "Ари-Аул",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Арие овл"
+      ]
+    },
+    {
+      "name": "Арсой",
+      "kind": "isolated_dwelling",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Асланбек-Шерипово",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Асланбек-Шерипова",
+        "Солнечное",
+        "Хьена-Кхаьлла"
+      ]
+    },
+    {
+      "name": "Ассиновская",
+      "kind": "town",
+      "district": "Серноводский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Эха-Борзе"
+      ]
+    },
+    {
+      "name": "Ахкинчу-Барзой",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ахкинчу-Борзой",
+        "Аьхкинчу-Борзе"
+      ]
+    },
+    {
+      "name": "Ахмат-Юрт",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хоси-Юрт",
+        "Центарой"
+      ]
+    },
+    {
+      "name": "Ачерешки",
+      "kind": "hamlet",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ачаршка"
+      ]
+    },
+    {
+      "name": "Ачхой-Мартан",
+      "kind": "town",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "город",
+      "aliases": [
+        "ТӀехьа-Марта"
+      ]
+    },
+    {
+      "name": "Байтарки",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Байтарке"
+      ]
+    },
+    {
+      "name": "Балансу",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "БуланхитӀа"
+      ]
+    },
+    {
+      "name": "Бамут",
+      "kind": "village",
+      "district": "Серноводский район",
+      "registeredType": "село",
+      "aliases": [
+        "Буммат"
+      ]
+    },
+    {
+      "name": "Барзе",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Борзе"
+      ]
+    },
+    {
+      "name": "Бартхой",
+      "kind": "hamlet",
+      "district": "Грозненский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Бас-Гордали",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бас-ГӀоьрдала"
+      ]
+    },
+    {
+      "name": "Басхо",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Баулой",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Бачи-Юрт",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "БӀачи-Юрт"
+      ]
+    },
+    {
+      "name": "Башин-Кали",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Башен-Кале",
+        "Башин-Кхаьлла"
+      ]
+    },
+    {
+      "name": "Бекум-Кали",
+      "kind": "hamlet",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бекум-Кхаьлла"
+      ]
+    },
+    {
+      "name": "БелгIатой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Белгатой",
+      "kind": "village",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "БелгӀатой-Эвла"
+      ]
+    },
+    {
+      "name": "Белгатой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "БелгӀата"
+      ]
+    },
+    {
+      "name": "Бельты",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Белта"
+      ]
+    },
+    {
+      "name": "Бено-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Бено-Юрт",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Бена-Юрт",
+        "Озёрное"
+      ]
+    },
+    {
+      "name": "Беной",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЦIена-Бена"
+      ]
+    },
+    {
+      "name": "Беной",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бена"
+      ]
+    },
+    {
+      "name": "Беной",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бена"
+      ]
+    },
+    {
+      "name": "Беной-Ведено",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Беной-Ведана"
+      ]
+    },
+    {
+      "name": "Бердыкель",
+      "kind": "village",
+      "district": "городской округ Аргун",
+      "registeredType": "село",
+      "aliases": [
+        "БердакӀел",
+        "Комсомольское"
+      ]
+    },
+    {
+      "name": "Беркат-Юрт",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Бетти-Мохк",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бетт-Махка"
+      ]
+    },
+    {
+      "name": "Бечиги",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Бешил-Ирзу",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бешал-Ирзе"
+      ]
+    },
+    {
+      "name": "Бильтой-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-Билта"
+      ]
+    },
+    {
+      "name": "Бильты",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Билта",
+        "Ратлуб"
+      ]
+    },
+    {
+      "name": "Большие Варанды",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Лакха-Варанда"
+      ]
+    },
+    {
+      "name": "Борзой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Альпийское",
+        "Борзе"
+      ]
+    },
+    {
+      "name": "Бороздиновская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Бороздиновски"
+      ]
+    },
+    {
+      "name": "Ботурчу",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Брагуны",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "БоргӀане"
+      ]
+    },
+    {
+      "name": "Братское",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "НогӀамирзи-Юрт"
+      ]
+    },
+    {
+      "name": "Бугарой",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "БугӀара"
+      ]
+    },
+    {
+      "name": "Булгат-Ирзу",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Буни",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Бурунское",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село",
+      "aliases": [
+        "Бурунски"
+      ]
+    },
+    {
+      "name": "Бутенко",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Бути",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Валерик",
+      "kind": "town",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ВаларгтӀе"
+      ]
+    },
+    {
+      "name": "Вашендарой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Вашандара",
+        "Вашиндарой",
+        "Заречное"
+      ]
+    },
+    {
+      "name": "Ведено",
+      "kind": "town",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ведана"
+      ]
+    },
+    {
+      "name": "Ведучи",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Верхатой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "ВорхатIа"
+      ]
+    },
+    {
+      "name": "Верхнее Ца-Ведено",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Лаккха ЦӀена-Ведана"
+      ]
+    },
+    {
+      "name": "Верхние Курчали",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Лаккха-Курчалa"
+      ]
+    },
+    {
+      "name": "Верхний Наур",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Верхний-Наур",
+        "Лакха-Невре"
+      ]
+    },
+    {
+      "name": "Верхний Нойбер",
+      "kind": "suburb",
+      "district": "Гудермесский район",
+      "aliases": [
+        "Верхний-Нойбер",
+        "Лакха-Нойбоьра"
+      ]
+    },
+    {
+      "name": "Верхний Цамадой",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Верхний-Бара",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Виноградное",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бамат-Юрт"
+      ]
+    },
+    {
+      "name": "Воскресеновское",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село",
+      "aliases": [
+        "Махьмад-ХитӀе"
+      ]
+    },
+    {
+      "name": "Восход",
+      "kind": "hamlet",
+      "district": "Шелковской район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Красный Восход"
+      ]
+    },
+    {
+      "name": "Высокогорное",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьаьлкана"
+      ]
+    },
+    {
+      "name": "Вярды",
+      "kind": "hamlet",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ваьрде"
+      ]
+    },
+    {
+      "name": "Газгородок",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Галайты",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀалайтӀе"
+      ]
+    },
+    {
+      "name": "Галанчож",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Гансолчу",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀансолчу"
+      ]
+    },
+    {
+      "name": "Гвардейское",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Али-юрт",
+        "Ӏели-Юрт"
+      ]
+    },
+    {
+      "name": "Гезах",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Гезинчу",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гезенчу"
+      ]
+    },
+    {
+      "name": "Гелдаган",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гелдагана"
+      ]
+    },
+    {
+      "name": "Гендаргной-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Гендерген",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гендаргана"
+      ]
+    },
+    {
+      "name": "Герзель-Аул",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Верхний Герзель",
+        "Гезлой-Эвла"
+      ]
+    },
+    {
+      "name": "Герменчук",
+      "kind": "town",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гермчига"
+      ]
+    },
+    {
+      "name": "Гехи",
+      "kind": "town",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГихтIа"
+      ]
+    },
+    {
+      "name": "Гехи-Чу",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гихи-Чу",
+        "Гихчу"
+      ]
+    },
+    {
+      "name": "Гиляны",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гилна"
+      ]
+    },
+    {
+      "name": "Гимара",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Гой-Чу",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀой-Чу",
+        "Комсомольское"
+      ]
+    },
+    {
+      "name": "Гойское",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀой-Йист"
+      ]
+    },
+    {
+      "name": "Гойты",
+      "kind": "town",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀойтӀа"
+      ]
+    },
+    {
+      "name": "Горагорский",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Гарагорск",
+        "Горагорск"
+      ]
+    },
+    {
+      "name": "Горгачи",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гоьргача"
+      ]
+    },
+    {
+      "name": "Гордали",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гордали-Юрт",
+        "ГӀоьрдала"
+      ]
+    },
+    {
+      "name": "Гордали-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-ГӀоьрдала"
+      ]
+    },
+    {
+      "name": "Горячеисточненская",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Коьрте"
+      ]
+    },
+    {
+      "name": "Гребенская",
+      "kind": "suburb",
+      "district": "Шелковской район",
+      "aliases": [
+        "Гребенски"
+      ]
+    },
+    {
+      "name": "Грозный",
+      "kind": "city",
+      "district": "городской округ Грозный",
+      "registeredType": "город",
+      "aliases": [
+        "Соьлжа-ГӀала"
+      ]
+    },
+    {
+      "name": "Гудермес",
+      "kind": "town",
+      "district": "Гудермесский район",
+      "registeredType": "город",
+      "aliases": [
+        "Гуьмсе"
+      ]
+    },
+    {
+      "name": "Гуни",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гуьна"
+      ]
+    },
+    {
+      "name": "Гунюшки",
+      "kind": "hamlet",
+      "district": "Грозненский район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Гунашка"
+      ]
+    },
+    {
+      "name": "Гуржи-Мохк",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Гухой",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГутӀа"
+      ]
+    },
+    {
+      "name": "Гучум-Кали",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гучум-Кала",
+        "Гучум-Кхаьлла"
+      ]
+    },
+    {
+      "name": "Гуш-Корт",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Гуш-Керт",
+        "ГӀуш-Корта",
+        "Груш-Корт"
+      ]
+    },
+    {
+      "name": "Давыденко",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шовдана-Юрт"
+      ]
+    },
+    {
+      "name": "Дадин Айбики",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Дай",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "ДӀай"
+      ]
+    },
+    {
+      "name": "Дака-Бух",
+      "kind": "locality",
+      "district": "Серноводский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Дальнее",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Дальни"
+      ]
+    },
+    {
+      "name": "Дарбан-Хи",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Дарбанхи",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Дарго",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "ДаьргӀа"
+      ]
+    },
+    {
+      "name": "Даттах",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Даьттаха"
+      ]
+    },
+    {
+      "name": "Дачу-Борзой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Доча-Борзе"
+      ]
+    },
+    {
+      "name": "Девлатби-Хутор",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Девлатби-Отар"
+      ]
+    },
+    {
+      "name": "Денги-Юрт",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Дех-Йисте",
+      "kind": "hamlet",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Дехьа-Йисте"
+      ]
+    },
+    {
+      "name": "Джагларги",
+      "kind": "hamlet",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЖагӀларги"
+      ]
+    },
+    {
+      "name": "Джалка",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Бaсс-Гlала"
+      ]
+    },
+    {
+      "name": "Джани-Ведено",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Жани-Ведана",
+        "Жани-Ведено"
+      ]
+    },
+    {
+      "name": "Джугурты",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЖугӀурта"
+      ]
+    },
+    {
+      "name": "Дзумсой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Долинский",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Долинск"
+      ]
+    },
+    {
+      "name": "Дружба",
+      "kind": "hamlet",
+      "district": "городской округ Грозный",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Дуба-Юрт",
+      "kind": "village",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Дуби-Эвла"
+      ]
+    },
+    {
+      "name": "Дубовская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Дубовски"
+      ]
+    },
+    {
+      "name": "Дуц-Хутор",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Дуцин-КӀотор"
+      ]
+    },
+    {
+      "name": "Дышне-Ведено",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Дишни-Ведана"
+      ]
+    },
+    {
+      "name": "Жамалайли Элиханова",
+      "kind": "suburb",
+      "district": "городской округ Грозный",
+      "aliases": [
+        "Гикаловский",
+        "Шовдане"
+      ]
+    },
+    {
+      "name": "Жанхи-Хутор",
+      "kind": "isolated_dwelling",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Джанхой-Хутор",
+        "ЖагӀи-КӀотар"
+      ]
+    },
+    {
+      "name": "Загряжский",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Закан-Юрт",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Заки-Эвла"
+      ]
+    },
+    {
+      "name": "Замай-Юрт",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Зандак",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Зандакъ"
+      ]
+    },
+    {
+      "name": "Зандак-Ара",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Зандакъ-Ара"
+      ]
+    },
+    {
+      "name": "Зебир-Юрт",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Аьчка-ХитӀе"
+      ]
+    },
+    {
+      "name": "Зелёное",
+      "kind": "isolated_dwelling",
+      "district": "Шелковской район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Зеленое"
+      ]
+    },
+    {
+      "name": "Знаменское",
+      "kind": "town",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "ЧӀулга-Юрт"
+      ]
+    },
+    {
+      "name": "Зоны",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Зонах"
+      ]
+    },
+    {
+      "name": "Зумсой",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Зумса"
+      ]
+    },
+    {
+      "name": "Илсхан-Юрт",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Иласхан-Юрт"
+      ]
+    },
+    {
+      "name": "Ильиновская",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Баса-ГӀала",
+        "Ильинская"
+      ]
+    },
+    {
+      "name": "Исай-Юрт",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏиса-Юрт"
+      ]
+    },
+    {
+      "name": "Итум-Кали",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Итон-Кхаьлла",
+        "Итум-Кале"
+      ]
+    },
+    {
+      "name": "Ихарой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ихара",
+        "Ихорой"
+      ]
+    },
+    {
+      "name": "Ишхой-Хутор",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ишхой-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ищёрская",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Ишоре",
+        "Ищерская"
+      ]
+    },
+    {
+      "name": "Кади-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Къеди-Юрт"
+      ]
+    },
+    {
+      "name": "Калаус",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀулоз"
+      ]
+    },
+    {
+      "name": "Калиновская",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Гал-ГӀала"
+      ]
+    },
+    {
+      "name": "Капустино",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Капустин"
+      ]
+    },
+    {
+      "name": "Каргалинская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Каргалински"
+      ]
+    },
+    {
+      "name": "Каршыга-Аул",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село",
+      "aliases": [
+        "Каршыга-Эвла",
+        "Привольное"
+      ]
+    },
+    {
+      "name": "Катар-Юрт",
+      "kind": "town",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Катыр-Юрт",
+        "Катыр-юрт",
+        "Котар-Юрт"
+      ]
+    },
+    {
+      "name": "Катаяма",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Кезеной",
+      "kind": "locality",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Кей",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Кель-Аул",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Келойн эвла"
+      ]
+    },
+    {
+      "name": "Кенахо",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Кенхи",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Кеха"
+      ]
+    },
+    {
+      "name": "Кень-Юрт",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Галне"
+      ]
+    },
+    {
+      "name": "Керла-Юрт",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-юрт"
+      ]
+    },
+    {
+      "name": "Кесалой",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "КӀесала"
+      ]
+    },
+    {
+      "name": "Кири",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Кирова",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Клинков",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Клинковн-кӀотар"
+      ]
+    },
+    {
+      "name": "Коби",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Козлов",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Козлов-кӀотар"
+      ]
+    },
+    {
+      "name": "Кокадой",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Кхокхта"
+      ]
+    },
+    {
+      "name": "Комарово",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "ӀамтӀе-КӀотар"
+      ]
+    },
+    {
+      "name": "Комсомольское",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Комсомольски"
+      ]
+    },
+    {
+      "name": "Конжахой",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Конжухой",
+        "КӀонжаха"
+      ]
+    },
+    {
+      "name": "Корен-Беной",
+      "kind": "hamlet",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Коьран-Бена"
+      ]
+    },
+    {
+      "name": "Корен-Беной",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Коьран-Бена"
+      ]
+    },
+    {
+      "name": "Корнеев",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Корнеевн-кӀотар"
+      ]
+    },
+    {
+      "name": "Кошка-Аре",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Кошка-Ара"
+      ]
+    },
+    {
+      "name": "Кошкельды",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Берза-Боьра"
+      ]
+    },
+    {
+      "name": "Красностепновское",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Красностепновски"
+      ]
+    },
+    {
+      "name": "Кречетово",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор"
+    },
+    {
+      "name": "Кулары",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ГӀулара"
+      ]
+    },
+    {
+      "name": "Кулинхой",
+      "kind": "locality",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Курдюковская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Курдюковски"
+      ]
+    },
+    {
+      "name": "Курчали",
+      "kind": "village",
+      "district": "Веденский район"
+    },
+    {
+      "name": "Курчалой",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "город",
+      "aliases": [
+        "Курчалой-Эвла"
+      ]
+    },
+    {
+      "name": "Лаха-Варанды",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Лаха-Варанда"
+      ]
+    },
+    {
+      "name": "Левобережное",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Левобережни"
+      ]
+    },
+    {
+      "name": "Лем-Корц",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Люнки",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Майорский",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Майорски"
+      ]
+    },
+    {
+      "name": "Майртуп",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Майский",
+      "kind": "hamlet",
+      "district": "Грозненский район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Макажой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Макажа"
+      ]
+    },
+    {
+      "name": "Макси-Хутор",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Малхиста",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Малые Шуани",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Чари-Мохк"
+      ]
+    },
+    {
+      "name": "Малый Харсеной",
+      "kind": "locality",
+      "district": "Шатойский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Марзой-Мохк",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Марзойн-Мохк"
+      ]
+    },
+    {
+      "name": "Мартан-Чу",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Махкеты",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "МахкатӀе"
+      ]
+    },
+    {
+      "name": "Мекен-Юрт",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Кругловка",
+        "Макане"
+      ]
+    },
+    {
+      "name": "Мекенская",
+      "kind": "suburb",
+      "district": "Наурский район",
+      "aliases": [
+        "Макан-ГӀала"
+      ]
+    },
+    {
+      "name": "Мелчхи",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мелчхе"
+      ]
+    },
+    {
+      "name": "Мержа",
+      "kind": "locality",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Меседой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Мескер-Юрт",
+      "kind": "town",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мескар-Эвла"
+      ]
+    },
+    {
+      "name": "Мескеты",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мескета"
+      ]
+    },
+    {
+      "name": "Мехкишты",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "МехкаштӀехьа",
+        "Мехкешты"
+      ]
+    },
+    {
+      "name": "Минеральный",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Минеральни",
+        "Центральная усадьба госхоза «Минеральный»"
+      ]
+    },
+    {
+      "name": "Мирный",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Мирни"
+      ]
+    },
+    {
+      "name": "Мирный",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Мичурина",
+      "kind": "hamlet",
+      "district": "Урус-Мартановский район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Мичурина",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Мозухи",
+      "kind": "hamlet",
+      "district": "Шаройский район"
+    },
+    {
+      "name": "Моцарха",
+      "kind": "hamlet",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Моцарой"
+      ]
+    },
+    {
+      "name": "Моцкарой",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Мужгана",
+      "kind": "locality",
+      "district": "Серноводский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Мулкой",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мулкъа"
+      ]
+    },
+    {
+      "name": "Мускали",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мус-Кхаьлла"
+      ]
+    },
+    {
+      "name": "Мусолт-Аул",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мусолт-Эвла"
+      ]
+    },
+    {
+      "name": "Набережный",
+      "kind": "hamlet",
+      "district": "Грозненский район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Нагорное",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ӏалхан-ХитӀи"
+      ]
+    },
+    {
+      "name": "Надтеречное",
+      "kind": "town",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Лаха-Невре",
+        "Лаха-Нёвре"
+      ]
+    },
+    {
+      "name": "Наурская",
+      "kind": "town",
+      "district": "Наурский район",
+      "registeredType": "город",
+      "aliases": [
+        "Новр-ГӀала"
+      ]
+    },
+    {
+      "name": "Нефтянка",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Мехкадаьттан-Ирзе"
+      ]
+    },
+    {
+      "name": "Нижние Курчали",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Лаха-Курчалa"
+      ]
+    },
+    {
+      "name": "Нижний Нойбер",
+      "kind": "suburb",
+      "district": "Гудермесский район",
+      "aliases": [
+        "Лаха-Нойбоьра",
+        "Нижний-Нойбер"
+      ]
+    },
+    {
+      "name": "Никара",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ники-Хита",
+      "kind": "hamlet",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "НикӀи-ХитӀа"
+      ]
+    },
+    {
+      "name": "Николаевская",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Салт-ГӀала"
+      ]
+    },
+    {
+      "name": "Нихалой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Нихала"
+      ]
+    },
+    {
+      "name": "Ново-Щедринская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Новощедринская",
+        "Новощедрински"
+      ]
+    },
+    {
+      "name": "Новое Солкушино",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла Солкушино",
+        "Новое-Солкушино"
+      ]
+    },
+    {
+      "name": "Новотерское",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Новотерски"
+      ]
+    },
+    {
+      "name": "Новые-Атаги",
+      "kind": "town",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Жима АтагIа",
+        "Новые Атаги"
+      ]
+    },
+    {
+      "name": "Новый Беной",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла Бена"
+      ]
+    },
+    {
+      "name": "Новый Замай-Юрт",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Новый Шарой",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-Шара",
+        "Новый-Шарой"
+      ]
+    },
+    {
+      "name": "Новый-Энгеной",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-Энгана",
+        "Новый Энгеной"
+      ]
+    },
+    {
+      "name": "Ножай-Юрт",
+      "kind": "town",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Нажи-Юрт"
+      ]
+    },
+    {
+      "name": "Ноже",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Ножа"
+      ]
+    },
+    {
+      "name": "Нохчи-Келой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Нохч-Кела"
+      ]
+    },
+    {
+      "name": "Обильный",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Обильни"
+      ]
+    },
+    {
+      "name": "Ожи-Юрт",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ойсхара",
+      "kind": "town",
+      "district": "Гудермесский район",
+      "registeredType": "город",
+      "aliases": [
+        "Ойсхар"
+      ]
+    },
+    {
+      "name": "Октябрьское",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Зелимхан-Юрт"
+      ]
+    },
+    {
+      "name": "Октябрьское",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Октябрьски"
+      ]
+    },
+    {
+      "name": "Ораз-Аул",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село",
+      "aliases": [
+        "Луговое",
+        "Оьрза-Эвла"
+      ]
+    },
+    {
+      "name": "Оси-Юрт",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Памятой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Пхьаьмта"
+      ]
+    },
+    {
+      "name": "Парабоч",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Пачу",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Первомайская",
+      "kind": "village",
+      "district": "городской округ Грозный",
+      "registeredType": "станица",
+      "aliases": [
+        "Мамакхин-КӀотар"
+      ]
+    },
+    {
+      "name": "Песчаное",
+      "kind": "hamlet",
+      "district": "Шелковской район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Петропавловская",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Чурт-ТогӀи"
+      ]
+    },
+    {
+      "name": "Пешха",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Пешхой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Пионерское",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Побединское",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Победенски"
+      ]
+    },
+    {
+      "name": "Подгорное",
+      "kind": "village",
+      "district": "Надтеречный район",
+      "registeredType": "село",
+      "aliases": [
+        "Подгорни"
+      ]
+    },
+    {
+      "name": "Постный",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Постни",
+        "Постное"
+      ]
+    },
+    {
+      "name": "Правобережное",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Аьхкинчу-Барзе"
+      ]
+    },
+    {
+      "name": "Пригородное",
+      "kind": "suburb",
+      "district": "городской округ Грозный",
+      "aliases": [
+        "Шейха Изнаура",
+        "Шинасуьйра-юкъ"
+      ]
+    },
+    {
+      "name": "Примыкание",
+      "kind": "village",
+      "district": "городской округ Аргун",
+      "registeredType": "поселок",
+      "aliases": [
+        "Примыкани"
+      ]
+    },
+    {
+      "name": "Пролетарское",
+      "kind": "village",
+      "district": "городской округ Грозный",
+      "registeredType": "село",
+      "aliases": [
+        "Хьач-ХитIе"
+      ]
+    },
+    {
+      "name": "Радужное",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Радужни"
+      ]
+    },
+    {
+      "name": "Регита",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "РегӀатӀа"
+      ]
+    },
+    {
+      "name": "Редухой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "РегӀдукъа",
+        "Рядухой"
+      ]
+    },
+    {
+      "name": "Ригахой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ригахуо"
+      ]
+    },
+    {
+      "name": "Рогун-Кажа",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "РогӀа-КӀажа"
+      ]
+    },
+    {
+      "name": "Рошни-Чу",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Роьшни-Чу"
+      ]
+    },
+    {
+      "name": "Рубежное",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Рубежни"
+      ]
+    },
+    {
+      "name": "Рунное",
+      "kind": "hamlet",
+      "district": "Шелковской район",
+      "registeredType": "поселок"
+    },
+    {
+      "name": "Савельевская",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "станица",
+      "aliases": [
+        "Савельевски"
+      ]
+    },
+    {
+      "name": "Садовое",
+      "kind": "village",
+      "district": "городской округ Грозный",
+      "registeredType": "село",
+      "aliases": [
+        "Мехкадаьттан-Юрт"
+      ]
+    },
+    {
+      "name": "Садой",
+      "kind": "isolated_dwelling",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Сакан-Йисте",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Самашки",
+      "kind": "town",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "СемаӀашка"
+      ]
+    },
+    {
+      "name": "Саной",
+      "kind": "hamlet",
+      "district": "Шатойский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Сары-Су",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Сатти",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Сатты",
+        "Саьтта"
+      ]
+    },
+    {
+      "name": "Саясан",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Сесана"
+      ]
+    },
+    {
+      "name": "Свободное",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Свободни"
+      ]
+    },
+    {
+      "name": "Селиванкин",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Селиванкин-кӀотар",
+        "Селиванкино"
+      ]
+    },
+    {
+      "name": "Сельментаузен",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Селман-Тевзана"
+      ]
+    },
+    {
+      "name": "Семиколодцев",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор"
+    },
+    {
+      "name": "Сержень-Юрт",
+      "kind": "village",
+      "district": "Шалинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Сиржа-Эвла"
+      ]
+    },
+    {
+      "name": "Серноводское",
+      "kind": "town",
+      "district": "Серноводский район",
+      "registeredType": "город",
+      "aliases": [
+        "Серноводск",
+        "Эна-Хишка"
+      ]
+    },
+    {
+      "name": "Симсир",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Симсара"
+      ]
+    },
+    {
+      "name": "Совраги",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "СоврагӀа"
+      ]
+    },
+    {
+      "name": "Согунты",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "СогунтӀа"
+      ]
+    },
+    {
+      "name": "Средние Курчали",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Юкъерa-Курчала"
+      ]
+    },
+    {
+      "name": "Старая Сунжа",
+      "kind": "suburb",
+      "district": "городской округ Грозный",
+      "aliases": [
+        "Соьлжа-Юрт"
+      ]
+    },
+    {
+      "name": "Старо-Щедринская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Старощедринская",
+        "Старощедрински"
+      ]
+    },
+    {
+      "name": "Старогладовская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Старогладковская",
+        "Старогладовски"
+      ]
+    },
+    {
+      "name": "Старые Атаги",
+      "kind": "town",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Йоккха АтагӀа",
+        "Старые-Атаги"
+      ]
+    },
+    {
+      "name": "Старый Ачхой",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Старый-Ачхой",
+        "Ӏашхой-КӀотар"
+      ]
+    },
+    {
+      "name": "Стерч-Керч",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Стерч-Керчашка"
+      ]
+    },
+    {
+      "name": "Суворовский",
+      "kind": "hamlet",
+      "district": "Наурский район",
+      "registeredType": "хутор"
+    },
+    {
+      "name": "Суьйр-Корт",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Сюжи",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Сюжа"
+      ]
+    },
+    {
+      "name": "Тазбичи",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЧӀаьнта"
+      ]
+    },
+    {
+      "name": "Тазен-Кала",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Танги-Чу",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Танги",
+        "Таьнги-Чу"
+      ]
+    },
+    {
+      "name": "Татай-Хутор",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Татай-Отар"
+      ]
+    },
+    {
+      "name": "Ташкала",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Тевзана",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Терлой",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Терское",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЧӀаьнти-Юрт"
+      ]
+    },
+    {
+      "name": "Толстой-Юрт",
+      "kind": "town",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Девкар-Эвла"
+      ]
+    },
+    {
+      "name": "Тумсой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Тумса"
+      ]
+    },
+    {
+      "name": "Тунжи-Аул",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Тунжайн овл"
+      ]
+    },
+    {
+      "name": "Турты-Хутор",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "ТӀуртӀи-КӀотар"
+      ]
+    },
+    {
+      "name": "Тусхарой",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Тусхара"
+      ]
+    },
+    {
+      "name": "Улус-Керт",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ульяновское",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ульяновски"
+      ]
+    },
+    {
+      "name": "Урдюхой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Уьрд-Юхе"
+      ]
+    },
+    {
+      "name": "Урус-Мартан",
+      "kind": "town",
+      "district": "Урус-Мартановский район",
+      "registeredType": "город",
+      "aliases": [
+        "Хьалха-Марта"
+      ]
+    },
+    {
+      "name": "Усум-Хутор",
+      "kind": "hamlet",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Усум Хутор",
+        "Ӏусум-КӀотар"
+      ]
+    },
+    {
+      "name": "Фрунзенское",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Фрунзенски"
+      ]
+    },
+    {
+      "name": "Хажи-Эвла",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Аьртана",
+        "Первомайское"
+      ]
+    },
+    {
+      "name": "Хайбах",
+      "kind": "hamlet",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хаккой",
+      "kind": "hamlet",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьакка"
+      ]
+    },
+    {
+      "name": "Хакмадой",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хакмада"
+      ]
+    },
+    {
+      "name": "Хал-Келой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хал-Килой",
+        "Хьал-Кела"
+      ]
+    },
+    {
+      "name": "Хамби-Ирзи",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хаьмбин-Ирзе"
+      ]
+    },
+    {
+      "name": "Хангиш-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Харачой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хорача"
+      ]
+    },
+    {
+      "name": "Харкарой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьаркъаруо"
+      ]
+    },
+    {
+      "name": "Харсеной",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьорсана"
+      ]
+    },
+    {
+      "name": "Харьковское",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "село",
+      "aliases": [
+        "Харьковски"
+      ]
+    },
+    {
+      "name": "Хаттуни",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хоттане"
+      ]
+    },
+    {
+      "name": "Хашки-Мохк",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хелди",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хиди-Хутор",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьиди-КӀотар"
+      ]
+    },
+    {
+      "name": "Хийлах",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хилдехарой",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хилдехьа"
+      ]
+    },
+    {
+      "name": "Хилдехьа",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Химой",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "ХӀима"
+      ]
+    },
+    {
+      "name": "Хиндой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хозачу",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Хой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хо"
+      ]
+    },
+    {
+      "name": "Хочи-Ара",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хьочи-Ара"
+      ]
+    },
+    {
+      "name": "Хуландой",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Хуланда"
+      ]
+    },
+    {
+      "name": "ЦIонтрой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Ца-Ведено",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЦӀен Ведана"
+      ]
+    },
+    {
+      "name": "Цацах",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Центарой",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Центорой",
+        "ЦӀоьнтара"
+      ]
+    },
+    {
+      "name": "Центора-Юрт",
+      "kind": "village",
+      "district": "Грозненский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-ЦӀоьнтара"
+      ]
+    },
+    {
+      "name": "Цеси",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЦӀеса"
+      ]
+    },
+    {
+      "name": "Цеча-Ахки",
+      "kind": "locality",
+      "district": "Серноводский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Цоци-Юрт",
+      "kind": "town",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Октябрьское",
+        "Цоци-Эвла",
+        "Цоцин-Юрт"
+      ]
+    },
+    {
+      "name": "ЧIинхой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Чайры",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Чайра"
+      ]
+    },
+    {
+      "name": "Чармах",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Червлённая",
+      "kind": "town",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Оьрза-ГӀала",
+        "Червленная"
+      ]
+    },
+    {
+      "name": "Червлённо-Узловая",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Червлённая-Узловая",
+        "Червлённи-Узлови",
+        "Червленная-Узловая"
+      ]
+    },
+    {
+      "name": "Чернокозово",
+      "kind": "suburb",
+      "district": "Наурский район"
+    },
+    {
+      "name": "Черноречье",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Чечель-Хи",
+      "kind": "hamlet",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Чеччалхе",
+        "Чеччель-Хе"
+      ]
+    },
+    {
+      "name": "Чечен-Аул",
+      "kind": "town",
+      "district": "городской округ Аргун",
+      "registeredType": "село",
+      "aliases": [
+        "Чечан"
+      ]
+    },
+    {
+      "name": "Чиннах",
+      "kind": "village",
+      "district": "Итум-Калинский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ушкалой",
+        "Ушкхаьлла"
+      ]
+    },
+    {
+      "name": "Чири-Юрт",
+      "kind": "village",
+      "district": "Шалинский район",
+      "registeredType": "поселок",
+      "aliases": [
+        "Чуьйри-Эвла"
+      ]
+    },
+    {
+      "name": "Чишки",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "ЧӀишка"
+      ]
+    },
+    {
+      "name": "Чунгрой-Юкъ",
+      "kind": "suburb",
+      "district": "Урус-Мартановский район"
+    },
+    {
+      "name": "Чурч-Ирзу",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Чуьрча-Ирзе"
+      ]
+    },
+    {
+      "name": "Шаами-Юрт",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "ШаӀми-Юрт"
+      ]
+    },
+    {
+      "name": "Шалажи",
+      "kind": "village",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шалажа"
+      ]
+    },
+    {
+      "name": "Шали",
+      "kind": "town",
+      "district": "Шалинский район",
+      "registeredType": "город",
+      "aliases": [
+        "Шела"
+      ]
+    },
+    {
+      "name": "Шаро-Аргун",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шара-Орга"
+      ]
+    },
+    {
+      "name": "Шарой",
+      "kind": "village",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шара"
+      ]
+    },
+    {
+      "name": "Шатой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шуьйта"
+      ]
+    },
+    {
+      "name": "Шейха Дауда-Хаджи",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "Шелковская",
+      "kind": "town",
+      "district": "Шелковской район",
+      "registeredType": "город",
+      "aliases": [
+        "Шелковски"
+      ]
+    },
+    {
+      "name": "Шелкозаводская",
+      "kind": "village",
+      "district": "Шелковской район",
+      "registeredType": "станица",
+      "aliases": [
+        "Шелкозаводски"
+      ]
+    },
+    {
+      "name": "Шерды-Мохк",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ширдий-Мохк"
+      ]
+    },
+    {
+      "name": "Шикарой",
+      "kind": "hamlet",
+      "district": "Шаройский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шикъара"
+      ]
+    },
+    {
+      "name": "Шовхал-Берды",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шовхала-Берд"
+      ]
+    },
+    {
+      "name": "Шуани",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Керла-Шоьна"
+      ]
+    },
+    {
+      "name": "Шуани",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Шоьна"
+      ]
+    },
+    {
+      "name": "Шюнда",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Эзихо",
+      "kind": "hamlet",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Элистанжи",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Элистанжа"
+      ]
+    },
+    {
+      "name": "Энгель-Юрт",
+      "kind": "village",
+      "district": "Гудермесский район",
+      "registeredType": "село",
+      "aliases": [
+        "Энгал-Юрт"
+      ]
+    },
+    {
+      "name": "Энгеной",
+      "kind": "village",
+      "district": "Ножай-Юртовский район",
+      "registeredType": "село",
+      "aliases": [
+        "Энгана"
+      ]
+    },
+    {
+      "name": "Эникали",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село",
+      "aliases": [
+        "Энакхаьлла"
+      ]
+    },
+    {
+      "name": "Эрсиной",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Эрсана",
+        "Эрсеной"
+      ]
+    },
+    {
+      "name": "Эрстахо",
+      "kind": "locality",
+      "district": "Итум-Калинский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Эшилхатой",
+      "kind": "village",
+      "district": "Веденский район",
+      "registeredType": "село",
+      "aliases": [
+        "Эшилхата"
+      ]
+    },
+    {
+      "name": "Юбилейное",
+      "kind": "village",
+      "district": "Наурский район",
+      "registeredType": "село",
+      "aliases": [
+        "Юбилейни"
+      ]
+    },
+    {
+      "name": "Юкарчой",
+      "kind": "hamlet",
+      "district": "Веденский район",
+      "registeredType": "хутор",
+      "aliases": [
+        "Юкерчу-Гонха"
+      ]
+    },
+    {
+      "name": "Юкерч-Келой",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Юккъера-Кела"
+      ]
+    },
+    {
+      "name": "Ялхарой",
+      "kind": "locality",
+      "district": "Урус-Мартановский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Ялхой-Мохк",
+      "kind": "village",
+      "district": "Курчалоевский район",
+      "registeredType": "село"
+    },
+    {
+      "name": "Янди",
+      "kind": "village",
+      "district": "Ачхой-Мартановский район",
+      "registeredType": "село",
+      "aliases": [
+        "Нитти-КӀотар"
+      ]
+    },
+    {
+      "name": "Ярыш-Марды",
+      "kind": "village",
+      "district": "Шатойский район",
+      "registeredType": "село",
+      "aliases": [
+        "Ярашмаьрда"
+      ]
+    },
+    {
+      "name": "совхоз Родина",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 10",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 12",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 15",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 20",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 22",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 32",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    },
+    {
+      "name": "уч. 56",
+      "kind": "suburb",
+      "district": "городской округ Грозный"
+    }
+  ]
+}
