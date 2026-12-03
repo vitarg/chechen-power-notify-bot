@@ -71,6 +71,7 @@ export function createMapStyle(theme, baseUrl) {
       towns: {type: 'geojson', data: towns},
       municipalities: {type: 'geojson', data: municipalities, tolerance: 0.3},
       'city-districts': {type: 'geojson', data: districts},
+      'picked-district': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'district-notices': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
       'district-notice-labels': {type: 'geojson', data: {type: 'FeatureCollection', features: []}},
       'notice-streets': {type: 'geojson', data: {type: 'FeatureCollection', features: []}, tolerance: 0},
@@ -139,8 +140,25 @@ export function createMapStyle(theme, baseUrl) {
         paint: {'line-color': themed('#837e6a', '#a4afa5'), 'line-width': 0.9, 'line-opacity': 0.7}
       },
       {
+        id: 'municipal-district-hit', type: 'fill', source: 'municipalities',
+        paint: {'fill-opacity': 0}
+      },
+      {
         id: 'city-district-boundaries', type: 'line', source: 'city-districts', minzoom: 9,
         paint: {'line-color': themed('#837e6a', '#86938e'), 'line-width': 0.8, 'line-opacity': ['case', desktop, 0.52, 0]}
+      },
+      {
+        id: 'city-district-hit', type: 'fill', source: 'city-districts', minzoom: 9,
+        paint: {'fill-opacity': 0}
+      },
+      {
+        id: 'picked-district-fill', type: 'fill', source: 'picked-district',
+        paint: {'fill-color': themed('#464641', '#d4d9d9'), 'fill-opacity': themed(0.08, 0.12)}
+      },
+      {
+        id: 'picked-district-outline', type: 'line', source: 'picked-district',
+        layout: {'line-join': 'round', 'line-cap': 'round'},
+        paint: {'line-color': themed('#464641', '#e8eceb'), 'line-width': 1.8, 'line-opacity': 0.85}
       },
       {
         id: 'district-notice-fill', type: 'fill', source: 'district-notices', filter: ['==', ['get', 'full'], true],

@@ -60,6 +60,7 @@ const subscriptions = installSubscriptions({
 });
 function openSubscriptions() {
   setMapInfoOpen(false);
+  map?.closePlacePopup();
   el('map-screen').hidden = true;
   subscriptions.open();
 }
@@ -343,6 +344,7 @@ async function refreshSchedule() {
 
 function chooseDate(value) {
   if (value < today || value > lastDay || value === date) return;
+  map?.closePlacePopup();
   date = value;
   refreshSchedule();
 }
@@ -393,9 +395,13 @@ document.addEventListener('click', event => {
   if (mapInfoOpen && !event.target.closest('.map-info-wrap')) setMapInfoOpen(false);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && mapInfoOpen) {
-    setMapInfoOpen(false);
-    el('map-info-open').focus();
+  if (event.key === 'Escape') {
+    if (map?.hasPlacePopup()) {
+      map.closePlacePopup();
+    } else if (mapInfoOpen) {
+      setMapInfoOpen(false);
+      el('map-info-open').focus();
+    }
   }
 });
 el('sidebar-collapse').addEventListener('click', () => setSidebarCollapsed(true));
@@ -448,6 +454,7 @@ connectTelegram(webApp => {
     telegram.BackButton.onClick(() => {
       if (subscriptions.active) subscriptions.back();
       else if (calendar.open) calendar.close();
+      else if (map?.hasPlacePopup()) map.closePlacePopup();
       else if (mapInfoOpen) setMapInfoOpen(false);
       else if (!desktopLayout.matches && !sheetCollapsed) setSheetCollapsed(true);
       else if (camera.focused) map?.showOverview();
@@ -494,7 +501,13 @@ async function startMap() {
     const tunerMod = tunerEnabled ? await import('./dot-tuner.js') : null;
     const outageStyle = tunerMod?.loadSavedOutageStyle();
     map = await createOutageMap(el('map'), {
-      theme, outageStyle, desktopLayout, onMove: updateCamera,
+      theme,
+      outageStyle,
+      desktopLayout,
+      zoneApi,
+      authenticated: () => demo || Boolean(initData()),
+      onMove: updateCamera,
+      onPopupChange: updateBackButton,
       onInteract() {
         if (mapInfoOpen) setMapInfoOpen(false);
         if (!desktopLayout.matches && !sheetCollapsed && !hasRetryError) setSheetCollapsed(true);
@@ -502,16 +515,19 @@ async function startMap() {
       onSelect(id) {
         if (mapInfoOpen) setMapInfoOpen(false);
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
-        if (!notices[index] || !covers(notices[index])) {
+        const alreadySelected = Boolean(notices[index] && covers(notices[index]));
+        if (!alreadySelected) {
           const next = notices.findIndex(covers);
-          if (next < 0) return;
+          if (next < 0) return false;
           index = next;
           renderNotice();
           if (desktopLayout.matches) el('card').scrollIntoView({block: 'nearest'});
+          if (desktopLayout.matches && sidebarCollapsed) setSidebarCollapsed(false);
+          if (!desktopLayout.matches) setSheetCollapsed(false);
+          map.focusNotice('districts');
+          return true;
         }
-        if (desktopLayout.matches && sidebarCollapsed) setSidebarCollapsed(false);
-        if (!desktopLayout.matches) setSheetCollapsed(false);
-        map.focusNotice('districts');
+        return false;
       }
     });
     map.setTheme(theme);

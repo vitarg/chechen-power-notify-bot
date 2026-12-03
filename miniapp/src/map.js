@@ -1,4 +1,4 @@
-import {LngLatBounds, Map as LibreMap, Marker, Popup, ScaleControl, setWorkerUrl} from 'maplibre-gl';
+import {LngLatBounds, Map as LibreMap, Marker, ScaleControl, setWorkerUrl} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import districts from './geo/districts.json';
@@ -8,7 +8,8 @@ import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
 import {createMapStyle, installBuildings} from './map-style.js';
 import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
-import {installSettlementMap} from './settlement-map.js';
+import {createMapPlacePopup} from './map-place-popup.js';
+import {installSettlementMap, PLACE_HIT_LAYERS} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
 
@@ -17,6 +18,8 @@ const groznyCenter = towns.features.find(town => town.properties.name === 'Гр�
 for (const district of districts.features) cityBounds.extend(district.bbox);
 const republicBounds = republic.bbox;
 const allDistricts = [...municipalities.features, ...districts.features];
+const cityDistrictIds = new Set(districts.features.map(area => area.id));
+const districtsById = new Map(allDistricts.map(area => [area.id, area]));
 
 function waitForLoad(map) {
   return new Promise((resolve, reject) => {
@@ -47,7 +50,10 @@ function visiblePadding(container) {
 }
 
 /** The overview is bundled with the Mini App. Building tiles load at street level. */
-export async function createOutageMap(container, {theme = 'light', outageStyle, desktopLayout, onSelect, onMove, onInteract} = {}) {
+export async function createOutageMap(
+  container,
+  {theme = 'light', outageStyle, desktopLayout, zoneApi, authenticated, onSelect, onMove, onInteract, onPopupChange} = {}
+) {
   const map = new LibreMap({
     container,
     style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
@@ -126,18 +132,58 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
   }
 
   let districtState = '';
+  let activeOutageDistrictIds = new Set();
   let selectedAreas = [];
-  const updatePlaces = installSettlementMap(map);
   let selectedPlaces = [];
   let streetRows;
   let selectedStreets = [];
-  let streetPopup;
   let glowAreas = [];
   let focused = null;
   let overview = cityBounds;
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
+
+  function setPickedDistrict(feature) {
+    map.getSource('picked-district')?.setData({
+      type: 'FeatureCollection',
+      features: feature ? [feature] : [],
+    });
+  }
+
+  let settlementMap;
+  const placePopup = createMapPlacePopup(map, {
+    zoneApi,
+    authenticated,
+    onClose() {
+      setPickedDistrict(null);
+      settlementMap?.clearPicker();
+      onPopupChange?.();
+    },
+  });
+
+  function openPlacePopup(target, lngLat, pickedDistrictFeature = null) {
+    setPickedDistrict(pickedDistrictFeature);
+    placePopup.open(target, lngLat);
+    onPopupChange?.();
+  }
+
+  settlementMap = installSettlementMap(map, {
+    onPickPlace(place, {hasOutage}) {
+      const district = place.properties.district;
+      openPlacePopup(
+        {
+          kind: 'settlement',
+          name: place.properties.name,
+          district,
+          subtitle: district === 'городской округ Грозный' ? 'Грозный' : district || '',
+          hasOutage,
+        },
+        place.geometry.coordinates,
+        null
+      );
+    },
+  });
   const scaleControl = new ScaleControl({maxWidth: 88});
   const townSize = map.getLayoutProperty('town-names', 'text-size');
   const districtLabel = document.createElement('div');
@@ -262,10 +308,21 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     return left.length === right.length && left.every((feature, i) => feature === right[i]);
   }
 
-  function showStreetName(position, name) {
-    streetPopup?.remove();
-    streetPopup = new Popup({closeButton: false, className: 'settlement-popup', offset: 5})
-      .setLngLat(position).setText(name).addTo(map);
+  function showStreetPopup(position, properties) {
+    const districtName = districtsById.get(properties.districtId)?.properties.name;
+    openPlacePopup(
+      {
+        kind: 'street',
+        name: properties.name,
+        bareName: properties.bareName || properties.name,
+        districtId: properties.districtId || '',
+        roadKind: properties.roadKind || '',
+        subtitle: districtName ? `Грозный · ${districtName}` : 'Грозный',
+        hasOutage: true,
+      },
+      position,
+      null
+    );
   }
 
   function focusNotice(target, street) {
@@ -275,9 +332,9 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
       const line = street.geometry.coordinates.reduce((a, b) => a.length >= b.length ? a : b);
       const middle = Math.floor(line.length / 2);
       const [x, y] = line[middle - 1];
-      showStreetName([(x + line[middle][0]) / 2, (y + line[middle][1]) / 2], street.properties.name);
+      showStreetPopup([(x + line[middle][0]) / 2, (y + line[middle][1]) / 2], street.properties);
     } else {
-      streetPopup?.remove();
+      placePopup.close();
     }
     if (!features.length || (autoFrame && focused?.target === target && sameTargets(focused.features, features))) return;
     focused = {features, target};
@@ -286,7 +343,7 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
   }
 
   function showOverview() {
-    streetPopup?.remove();
+    placePopup.close();
     focused = null;
     frame(320);
   }
@@ -302,20 +359,79 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     notifyMove();
   });
   map.on('click', event => {
-    if (map.queryRenderedFeatures(event.point, {layers: ['selected-place-dots', 'settlement-dots', 'town-centres']}).length) return;
     const {x, y} = event.point;
-    const [street] = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers: ['notice-street-lines']});
+    const placeHits = map.queryRenderedFeatures([[x - 6, y - 6], [x + 6, y + 6]], {layers: PLACE_HIT_LAYERS});
+    if (placeHits.length) {
+      const chosen =
+        placeHits.find(feature => feature.layer.id === 'selected-place-dots' || feature.layer.id === 'selected-place-names') ??
+        placeHits.find(feature => feature.layer.id === 'town-centres' || feature.layer.id === 'town-names') ??
+        placeHits[0];
+      if (settlementMap.pickFeature(chosen)) return;
+    }
+
+    const [street] = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], {layers: ['notice-street-lines']});
     if (street) {
-      showStreetName(event.lngLat, street.properties.name);
+      showStreetPopup(event.lngLat, street.properties);
       return;
     }
-    const layers = ['district-notice-outline', 'district-notice-outline-partial', 'district-notice-hit'];
-    const hits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers});
-    const hit = hits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? hits[0];
-    if (hit) onSelect?.(hit.properties.id);
-    else onInteract?.();
+
+    const noticeLayers = ['district-notice-outline', 'district-notice-outline-partial', 'district-notice-hit'];
+    const noticeHits = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers: noticeLayers});
+    const noticeHit = noticeHits.find(feature => selectedAreas.some(area => area.id === feature.properties.id)) ?? noticeHits[0];
+    if (noticeHit) {
+      const districtId = noticeHit.properties.id;
+      const switched = onSelect?.(districtId);
+      if (!switched) {
+        const area = districtsById.get(districtId);
+        if (area) {
+          openPlacePopup(
+            {
+              kind: 'district',
+              id: area.id,
+              name: area.properties.name,
+              subtitle: cityDistrictIds.has(area.id) ? 'Грозный' : 'Муниципальный район',
+              hasOutage: true,
+            },
+            event.lngLat,
+            null
+          );
+        }
+      }
+      return;
+    }
+
+    const districtHits = map.queryRenderedFeatures(event.point, {layers: ['city-district-hit', 'municipal-district-hit']});
+    const districtHit =
+      districtHits.find(feature => feature.layer.id === 'city-district-hit') ?? districtHits[0];
+    if (districtHit) {
+      const districtId = districtHit.properties.id || districtHit.id;
+      const area = districtsById.get(districtId);
+      if (area) {
+        openPlacePopup(
+          {
+            kind: 'district',
+            id: area.id,
+            name: area.properties.name,
+            subtitle: cityDistrictIds.has(area.id) ? 'Грозный' : 'Муниципальный район',
+            hasOutage: activeOutageDistrictIds.has(area.id),
+          },
+          event.lngLat,
+          activeOutageDistrictIds.has(area.id) ? null : area
+        );
+        return;
+      }
+    }
+
+    placePopup.close();
+    onInteract?.();
   });
-  const hitLayers = ['district-notice-hit'];
+  const hitLayers = [
+    ...PLACE_HIT_LAYERS,
+    'notice-street-lines',
+    'district-notice-hit',
+    'city-district-hit',
+    'municipal-district-hit',
+  ];
   map.on('mouseenter', hitLayers, () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', hitLayers, () => { map.getCanvas().style.cursor = ''; });
 
@@ -373,10 +489,11 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
       }
 
       glowAreas = marks.filter(({properties: p}) => p.full || p.partial);
+      activeOutageDistrictIds = new Set(marks.map(area => area.id));
       syncGlow();
-      selectedPlaces = updatePlaces(current);
+      selectedPlaces = settlementMap.update(notices, current);
       if (streetRows !== current?.streets) {
-        streetPopup?.remove();
+        placePopup.close();
         streetRows = current?.streets;
         selectedStreets = (streetRows ?? []).map(row => row.feature).filter(Boolean);
         map.getSource('notice-streets').setData({type: 'FeatureCollection', features: selectedStreets});
@@ -396,6 +513,8 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     },
     get selectedPlaceCount() { return selectedPlaces.length; },
     get selectedStreetCount() { return selectedStreets.length; },
+    hasPlacePopup() { return placePopup.isOpen(); },
+    closePlacePopup() { placePopup.close(); },
     focusNotice,
     showOverview,
     zoomBy(delta) {
@@ -414,6 +533,7 @@ export async function createOutageMap(container, {theme = 'light', outageStyle, 
     resize,
     destroy() {
       desktopLayout?.removeEventListener('change', setDesktopControls);
+      placePopup.destroy();
       districtMarker.remove();
       document.removeEventListener('visibilitychange', syncGlow);
       reducedMotion.removeEventListener('change', syncGlow);

@@ -1,10 +1,18 @@
-import {Popup} from 'maplibre-gl';
 import settlements from './geo/settlements.json';
 import towns from './geo/towns.json';
 import {noticePlaces} from './notice-places.js';
 import './settlement-map.css';
 
-export function installSettlementMap(map) {
+export const PLACE_HIT_LAYERS = [
+  'selected-place-dots',
+  'selected-place-names',
+  'settlement-dots',
+  'settlement-names',
+  'town-centres',
+  'town-names',
+];
+
+export function installSettlementMap(map, {onPickPlace} = {}) {
   const collection = features => ({type: 'FeatureCollection', features});
   const townIds = new Set(towns.features.map(town => town.id));
   const base = settlements.features.filter(place => !townIds.has(place.id));
@@ -32,34 +40,49 @@ export function installSettlementMap(map) {
   points('selected-place-dots', 'selected-places', 0, 5, accent, 2);
   names('selected-place-names', 'selected-places', accent, 14);
   const picker = document.getElementById('place-picker');
+  // Put settlements last so town IDs inherit full settlement properties (including district).
   const catalog = new Map([...towns.features, ...settlements.features].map(place => [String(place.id), place]));
   const label = ({properties: {name, district}}) => district ? name + ', ' + district : name;
   const sorted = [...catalog.values()].sort((a, b) => label(a).localeCompare(label(b), 'ru'));
   picker.append(...sorted.map(place => new Option(label(place), String(place.id))));
   picker.hidden = false;
-  let popup;
-  function showPlace(place) {
-    popup?.remove();
-    popup = new Popup({closeButton: false, offset: 7, className: 'settlement-popup'})
-      .setLngLat(place.geometry.coordinates).setText(place.properties.name).addTo(map);
-    picker.value = String(place.id);
-    popup.on('close', () => { picker.value = ''; });
+
+  let dayOutageIds = new Set();
+  let title = '';
+  let places = [];
+  let noticesSignature = '';
+
+  function resolvePlace(feature) {
+    return catalog.get(String(feature?.id)) ?? feature;
   }
+
+  function pickFeature(rawFeature) {
+    const place = resolvePlace(rawFeature);
+    if (!place?.geometry?.coordinates) return false;
+    picker.value = String(place.id);
+    onPickPlace?.(place, {hasOutage: dayOutageIds.has(place.id)});
+    return true;
+  }
+
   picker.addEventListener('change', event => {
     const place = catalog.get(picker.value);
     if (!place) return;
     map.jumpTo({center: place.geometry.coordinates, zoom: Math.max(10, map.getZoom())}, {originalEvent: event});
-    showPlace(place);
+    pickFeature(place);
   });
-  map.on('click', ['selected-place-dots', 'settlement-dots', 'town-centres'], event => {
-    showPlace(event.features.find(feature => feature.layer.id === 'selected-place-dots') ?? event.features[0]);
-  });
-  let title = '';
-  let places = [];
-  return current => {
+
+  function update(notices, current) {
+    const nextSignature = (notices ?? []).map(item => item.title || '').join('\n');
+    if (nextSignature !== noticesSignature) {
+      noticesSignature = nextSignature;
+      const ids = new Set();
+      for (const item of notices ?? []) {
+        for (const place of noticePlaces(item.title || '', settlements.features)) ids.add(place.id);
+      }
+      dayOutageIds = ids;
+    }
     const next = current?.title || '';
     if (next !== title) {
-      popup?.remove();
       title = next;
       places = noticePlaces(title, settlements.features);
       const selectedIds = new Set(places.map(place => place.id));
@@ -68,5 +91,13 @@ export function installSettlementMap(map) {
       map.getSource('selected-places').setData(collection(places));
     }
     return places;
+  }
+
+  return {
+    update,
+    pickFeature,
+    clearPicker() {
+      picker.value = '';
+    },
   };
 }

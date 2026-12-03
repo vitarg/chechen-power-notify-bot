@@ -1,20 +1,86 @@
 import {DEMO_DISTRICT_SUBSCRIPTION} from './schedule.js';
 import {todayInGrozny} from './dates.js';
 
-export function createZoneApi({demo, initData}) {
-  // Match the Figma example in the map's explicitly enabled demo mode.
+async function buildDemoZones() {
+  const [{default: districts}, {default: municipalities}, {default: settlements}] = await Promise.all([
+    import('./geo/districts.json', {with: {type: 'json'}}),
+    import('./geo/municipal-districts.json', {with: {type: 'json'}}),
+    import('./geo/settlements.json', {with: {type: 'json'}}),
+  ]);
+  const today = todayInGrozny();
   const example = {
-    key: 'demo-alkhan-churt', name: 'Алхан-Чурт', kind: 'zone', lastMentionedOn: '2026-07-29',
-    example: {date: '2026-07-29', start: '10:00', end: '15:30', text: 'Часть г. Грозного: п.Алхан-Чурт'}
+    key: 'demo-alkhan-churt',
+    name: 'Алхан-Чурт',
+    kind: 'zone',
+    lastMentionedOn: '2026-07-29',
+    example: {date: '2026-07-29', start: '10:00', end: '15:30', text: 'Часть г. Грозного: п.Алхан-Чурт'},
   };
-  let demoSubscriptions = [];
-  const district = {...DEMO_DISTRICT_SUBSCRIPTION, kind: 'district', subtitle: 'Грозный', lastMentionedOn: todayInGrozny(),
-    example: {date: todayInGrozny(), start: '10:00', end: '14:00', text: 'Весь Шейх-Мансуровский район'}};
+  const districtZones = [
+    ...districts.features.map(area => {
+      const isDemo = area.id === 'sheikh-mansurovsky';
+      return {
+        key: isDemo ? DEMO_DISTRICT_SUBSCRIPTION.key : `demo-district-${area.id}`,
+        name: area.properties.name,
+        kind: 'district',
+        subtitle: 'Грозный',
+        mapId: area.id,
+        ...(isDemo ? {
+          lastMentionedOn: today,
+          example: {date: today, start: '10:00', end: '14:00', text: 'Весь Шейх-Мансуровский район'},
+        } : {}),
+      };
+    }),
+    ...municipalities.features.map(area => ({
+      key: `demo-district-${area.id}`,
+      name: area.properties.name,
+      kind: 'district',
+      subtitle: 'Муниципальный район',
+      mapId: area.id,
+    })),
+  ];
+
+  const counts = new Map();
+  for (const place of settlements.features) {
+    const key = place.properties.name.toLocaleLowerCase('ru').replaceAll('ё', 'е');
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const settlementZones = settlements.features.map(place => {
+    const {name, district, aliases} = place.properties;
+    const folded = name.toLocaleLowerCase('ru').replaceAll('ё', 'е');
+    const homonym = (counts.get(folded) || 0) > 1 && Boolean(district);
+    return {
+      key: `demo-place-${place.id}`,
+      name: homonym ? `${name} (${district})` : name,
+      kind: 'settlement',
+      ...(homonym ? {} : district ? {subtitle: district === 'городской округ Грозный' ? 'Грозный' : district} : {}),
+      ...(Array.isArray(aliases) && aliases.length ? {aliases} : {}),
+    };
+  });
+
   const street = {
-    key: 'demo-street-popova', name: 'улица Попова · Ахматовский р-н', kind: 'street', subtitle: 'Грозный',
-    aliases: ['попова']
+    key: 'demo-street-popova',
+    name: 'улица Попова · Ахматовский р-н',
+    kind: 'street',
+    subtitle: 'Грозный',
+    mapId: 'akhmatovsky',
+    aliases: ['попова'],
   };
-  const demoZones = [district, example, street];
+
+  return [...districtZones, example, ...settlementZones, street];
+}
+
+export function createZoneApi({demo, initData}) {
+  let demoZones;
+  let demoSubscriptions = [];
+  let cached = null;
+  let inflight = null;
+  const listeners = new Set();
+
+  function notify() {
+    if (!cached) return;
+    const snapshot = {zones: cached.zones, subscriptions: cached.subscriptions};
+    for (const listener of listeners) listener(snapshot);
+  }
 
   async function request(key, method = 'POST') {
     const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
@@ -46,21 +112,64 @@ export function createZoneApi({demo, initData}) {
   }
 
   return {
-    async load() {
-      return demo ? {zones: demoZones, subscriptions: demoSubscriptions} : request();
+    getCached() {
+      return cached ? {zones: cached.zones, subscriptions: cached.subscriptions} : null;
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async load({useCache = false} = {}) {
+      if (useCache && cached) return {zones: cached.zones, subscriptions: cached.subscriptions};
+      if (demo) {
+        demoZones ??= await buildDemoZones();
+        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        notify();
+        return {zones: cached.zones, subscriptions: cached.subscriptions};
+      }
+      if (!inflight) {
+        inflight = request().then(data => {
+          cached = {zones: data.zones, subscriptions: data.subscriptions};
+          notify();
+          return {zones: cached.zones, subscriptions: cached.subscriptions};
+        }).finally(() => {
+          inflight = null;
+        });
+      }
+      return inflight;
     },
     async subscribe(key) {
-      if (!demo) return request(key);
-      const zone = demoZones.find(item => item.key === key);
-      if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
-      const subscription = {key, name: zone.name};
-      if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
-      return {subscription};
+      if (demo) {
+        demoZones ??= await buildDemoZones();
+        const zone = demoZones.find(item => item.key === key);
+        if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
+        const subscription = {key, name: zone.name};
+        if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
+        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        notify();
+        return {subscription};
+      }
+      const data = await request(key);
+      if (cached && !cached.subscriptions.some(item => item.key === key)) {
+        cached = {zones: cached.zones, subscriptions: [...cached.subscriptions, data.subscription]};
+        notify();
+      }
+      return data;
     },
     async unsubscribe(key) {
-      if (!demo) return request(key, 'DELETE');
-      demoSubscriptions = demoSubscriptions.filter(zone => zone.key !== key);
-      return {removedKey: key};
+      if (demo) {
+        demoZones ??= await buildDemoZones();
+        demoSubscriptions = demoSubscriptions.filter(zone => zone.key !== key);
+        cached = {zones: demoZones, subscriptions: [...demoSubscriptions]};
+        notify();
+        return {removedKey: key};
+      }
+      const data = await request(key, 'DELETE');
+      if (cached) {
+        cached = {zones: cached.zones, subscriptions: cached.subscriptions.filter(item => item.key !== key)};
+        notify();
+      }
+      return data;
     }
   };
 }

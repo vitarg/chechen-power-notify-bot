@@ -20,7 +20,17 @@ function lineFeature(street, label) {
       bbox[3] = Math.max(bbox[3], y);
     }
   }
-  return {type: 'Feature', properties: {name: label}, bbox, geometry};
+  return {
+    type: 'Feature',
+    properties: {
+      name: label,
+      bareName: street.name.trim(),
+      districtId: street.districtId || '',
+      roadKind: street.kind || '',
+    },
+    bbox,
+    geometry,
+  };
 }
 
 export function readNoticeStreets(values) {

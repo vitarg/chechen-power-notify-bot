@@ -1,6 +1,6 @@
 export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
   let zones = [];
-  let catalog;
+  let catalog = api.getCached?.() ?? undefined;
   let loading;
   let loadError = false;
   let savingKey;
@@ -9,6 +9,12 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
   const summary = document.createElement('summary');
   group.append(summary);
   let noticeId;
+
+  api.onChange?.(next => {
+    catalog = next;
+    loadError = false;
+    draw();
+  });
 
   function refresh() {
     catalog = undefined;
@@ -42,7 +48,9 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
     draw();
     try {
       const result = await api.subscribe(zone.key);
-      catalog.subscriptions = [...catalog.subscriptions, result.subscription];
+      if (!catalog.subscriptions.some(item => item.key === result.subscription.key)) {
+        catalog = {...catalog, subscriptions: [...catalog.subscriptions, result.subscription]};
+      }
       if (result.backfillPending) messages.set(zone.key, 'Прошлые объявления не удалось отправить в чат.');
     } catch (error) {
       if (error.status === 409 || error.status === 404) refresh();

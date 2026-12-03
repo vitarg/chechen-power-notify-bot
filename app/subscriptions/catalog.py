@@ -62,6 +62,7 @@ class ZoneCatalogEntry:
     kind: str = "zone"
     subtitle: str | None = None
     aliases: tuple[str, ...] = ()
+    map_id: str | None = None
 
     @property
     def selection_key(self) -> str:
@@ -79,6 +80,8 @@ class ZoneCatalogEntry:
             payload["subtitle"] = self.subtitle
         if self.aliases:
             payload["aliases"] = list(self.aliases)
+        if self.map_id:
+            payload["map_id"] = self.map_id
         return payload
 
     @classmethod
@@ -95,6 +98,7 @@ class ZoneCatalogEntry:
             kind=str(payload.get("kind") or subscription_kind(normalized_name)),
             subtitle=str(payload["subtitle"]) if payload.get("subtitle") else None,
             aliases=tuple(str(item) for item in raw_aliases if item),
+            map_id=str(payload["map_id"]) if payload.get("map_id") else None,
         )
 
 
@@ -167,6 +171,7 @@ class ZoneCatalog:
                 example=example,
                 kind="district",
                 subtitle=district.subtitle,
+                map_id=district.id,
             )
 
         for settlement in registry.settlements:
@@ -191,6 +196,7 @@ class ZoneCatalog:
                 kind="street",
                 subtitle=street.subtitle,
                 aliases=(street.bare_name,),
+                map_id=street.district_id,
             )
 
         for term, label in raw_labels.items():
