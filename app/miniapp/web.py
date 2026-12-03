@@ -24,6 +24,7 @@ from app.miniapp.streets import with_notice_streets
 from app.services.container import AppContainer
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
+from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
 from app.subscriptions.reference import (
     canonical_subscription_term,
     district_subscription_mode,
@@ -228,6 +229,23 @@ def create_app(
             return _json({"subscription": subscription, "backfillPending": True})
         return _json({"subscription": subscription})
 
+    async def stats(request: web.Request) -> web.Response:
+        try:
+            days = parse_stats_period(request.query.get("days"))
+        except ValueError:
+            return _json({"error": "invalid_period"}, status=400)
+        factory = session_factory or (container.session_factory if container is not None else None)
+        if factory is None:
+            return _json({"error": "source_unavailable"}, status=503)
+        today = datetime.now(MOSCOW).date()
+        try:
+            async with asyncio.timeout(5), factory() as session:
+                payload = await get_top_outage_places(session, today=today, days=days, limit=10)
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Cannot read mini app outage stats", exc_info=True)
+            return _json({"error": "source_unavailable"}, status=503)
+        return web.json_response(payload, headers={"Cache-Control": "public, max-age=300"})
+
     async def index_redirect(request: web.Request) -> web.Response:
         raise web.HTTPPermanentRedirect(location=request.rel_url.with_path("/miniapp/").with_query(request.query))
 
@@ -245,6 +263,7 @@ def create_app(
         return web.FileResponse(path, headers={"Cache-Control": "no-cache"} if relative == "index.html" else {})
 
     app.router.add_get("/miniapp/api/outages", outages)
+    app.router.add_get("/miniapp/api/stats", stats)
     app.router.add_get("/miniapp/api/zones", zones, allow_head=False)
     app.router.add_post("/miniapp/api/zones", zones)
     app.router.add_patch("/miniapp/api/zones", zones)

@@ -49,14 +49,26 @@ function matchesKind(zone, activeKind) {
   return kind === activeKind;
 }
 
-export function installSubscriptions({root, load, subscribe, unsubscribe, setDistrictMode, onClose, onNavigate, onOpenAdmin}) {
+export function installSubscriptions({
+  root,
+  load,
+  subscribe,
+  unsubscribe,
+  setDistrictMode,
+  loadOutageStats,
+  onClose,
+  onNavigate,
+  onOpenAdmin,
+}) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-heading');
   const actions = element('div', 'subscriptions-actions');
+  const statsButton = button('Рейтинг', 'subscriptions-stats-btn', openStats);
+  statsButton.hidden = !loadOutageStats;
   const adminButton = button('Админка', 'subscriptions-admin', () => onOpenAdmin?.());
   adminButton.hidden = true;
   const backButton = button('Открыть карту', '', back);
-  actions.append(adminButton, backButton);
+  actions.append(statsButton, adminButton, backButton);
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
@@ -101,12 +113,19 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
   content.append(bar, search, filters, lead, note, lists);
   const dialog = element('dialog', 'subscriptions-card subscriptions-example');
   dialog.setAttribute('aria-labelledby', 'zone-example-heading');
-  root.replaceChildren(content, dialog);
+  const statsDialog = element('dialog', 'subscriptions-card subscriptions-stats-dialog');
+  statsDialog.setAttribute('aria-labelledby', 'zone-stats-heading');
+  root.replaceChildren(content, dialog, statsDialog);
   let data;
   let tree = buildZoneTree([]);
   let savingKey;
   let generation = 0;
   let adding = false;
+  let statsDays = '30';
+  let statsKind = 'districts';
+  let statsData = null;
+  let statsLoading = false;
+  let statsError = false;
 
   function resetTreePath() {
     selectedTerritoryId = null;
@@ -152,6 +171,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
   }
 
   function back() {
+    if (statsDialog.open) return statsDialog.close();
     if (dialog.open) return dialog.close();
     if (root.hidden || savingKey) return;
     if (activeKind === 'tree' && selectedCityDistrictId) {
@@ -188,6 +208,118 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     onNavigate();
   }
   dialog.addEventListener('close', onNavigate);
+  statsDialog.addEventListener('close', onNavigate);
+
+  function renderStatsDialog() {
+    const heading = element('h2', '', 'Частые отключения');
+    heading.id = 'zone-stats-heading';
+    const sub = element(
+      'p',
+      'subscriptions-muted',
+      statsData
+        ? `По объявлениям Чеченэнерго · участков: ${statsData.totalSegments}, дней: ${statsData.totalOutageDays}`
+        : 'Рейтинг мест по сохранённым объявлениям Чеченэнерго'
+    );
+
+    const periodRow = element('div', 'subscriptions-stats-chips');
+    for (const [value, label] of [['30', '30 дней'], ['90', '90 дней'], ['all', 'Всё время']]) {
+      const chip = button(label, 'subscriptions-filter' + (statsDays === value ? ' is-active' : ''), () => {
+        if (statsDays === value) return;
+        statsDays = value;
+        fetchStats();
+      });
+      chip.disabled = statsLoading;
+      periodRow.append(chip);
+    }
+
+    const kindRow = element('div', 'subscriptions-stats-chips');
+    for (const [value, label] of [['districts', 'Районы'], ['settlements', 'Нас. пункты'], ['streets', 'Улицы Грозного']]) {
+      const chip = button(label, 'subscriptions-filter' + (statsKind === value ? ' is-active' : ''), () => {
+        if (statsKind === value) return;
+        statsKind = value;
+        renderStatsDialog();
+      });
+      kindRow.append(chip);
+    }
+
+    const body = element('div', 'subscriptions-stats-list');
+    if (statsLoading && !statsData) {
+      body.append(element('p', 'subscriptions-muted', 'Загружаем статистику…'));
+    } else if (statsError && !statsData) {
+      body.append(element('p', 'subscriptions-muted', 'Не удалось загрузить статистику.'));
+    } else {
+      const items = statsData?.[statsKind] || [];
+      if (!items.length) {
+        body.append(element('p', 'subscriptions-muted', 'За выбранный период данных пока нет.'));
+      } else {
+        const maxOutages = items[0].outages || 1;
+        const savedKeys = new Set((data?.subscriptions || []).map(item => item.key));
+        const catalogMap = new Map((data?.zones || []).map(zone => [zone.key, zone]));
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const row = element('div', 'subscriptions-stat-row');
+          const top = element('div', 'subscriptions-stat-top');
+          const nameSpan = element('span', 'subscriptions-stat-name', `${i + 1}. ${item.name}`);
+          const hours = Number(item.totalHours || 0).toLocaleString('ru-RU', {maximumFractionDigits: 1});
+          const valSpan = element('span', 'subscriptions-stat-val', `${item.outages} откл. · ${hours} ч`);
+          top.append(nameSpan, valSpan);
+
+          const track = element('div', 'subscriptions-stat-track');
+          const fill = element('div', 'subscriptions-stat-fill');
+          fill.style.width = `${Math.max(5, Math.round((item.outages / maxOutages) * 100))}%`;
+          track.append(fill);
+          row.append(top, track);
+
+          const zone = catalogMap.get(item.key);
+          if (zone) {
+            if (savedKeys.has(zone.key)) {
+              row.append(element('span', 'subscriptions-stat-badge', '✓ В ваших подписках'));
+            } else {
+              const addBtn = button(savingKey === zone.key ? 'Сохраняем…' : '+ Подписаться', 'subscriptions-stat-add', async () => {
+                await change(zone, false, {stayInPlace: true});
+                if (statsDialog.open) renderStatsDialog();
+              });
+              addBtn.disabled = Boolean(savingKey);
+              row.append(addBtn);
+            }
+          }
+          body.append(row);
+        }
+      }
+    }
+
+    statsDialog.replaceChildren(
+      heading,
+      sub,
+      periodRow,
+      kindRow,
+      body,
+      button('Закрыть', 'subscriptions-primary', () => statsDialog.close())
+    );
+  }
+
+  async function fetchStats() {
+    if (!loadOutageStats) return;
+    statsLoading = true;
+    statsError = false;
+    renderStatsDialog();
+    try {
+      statsData = await loadOutageStats(statsDays);
+    } catch {
+      statsError = true;
+    } finally {
+      statsLoading = false;
+      if (statsDialog.open) renderStatsDialog();
+    }
+  }
+
+  function openStats() {
+    if (!loadOutageStats) return;
+    renderStatsDialog();
+    if (!statsDialog.open) statsDialog.showModal();
+    onNavigate();
+    fetchStats();
+  }
 
   async function refresh() {
     const current = ++generation;
@@ -637,7 +769,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     setAdminVisible(visible) {
       adminButton.hidden = !visible;
     },
-    get canGoBack() { return Boolean(adding || dialog.open || selectedTerritoryId || selectedCityDistrictId); },
+    get canGoBack() { return Boolean(adding || dialog.open || statsDialog.open || selectedTerritoryId || selectedCityDistrictId); },
     get active() { return !root.hidden; }
   };
 }

@@ -5,6 +5,9 @@ const state = {
   authMode: null,
   activeTab: 'overview',
   chartDays: 30,
+  outageDays: '30',
+  outageKind: 'districts',
+  outageStats: null,
   usersOffset: 0,
   usersLimit: 40,
   logsTimer: null,
@@ -169,9 +172,77 @@ function deltaBadge(val, label) {
   return `<span class="delta ${cls}">${sign}${fmtNum(val)} ${label}</span>`;
 }
 
+function fmtHours(hours) {
+  if (!hours) return '0 ч';
+  return `${Number(hours).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч`;
+}
+
+function renderOutageStats() {
+  const data = state.outageStats;
+  const listEl = $('#top-outage-places-list');
+  const pillEl = $('#outage-stats-pill');
+  if (!data || !listEl) return;
+  pillEl.textContent = `Участков: ${fmtNum(data.totalSegments)} · дней: ${fmtNum(data.totalOutageDays)}`;
+  const items = data[state.outageKind] || [];
+  if (!items.length) {
+    listEl.innerHTML = '<p class="muted">За выбранный период данных по этой категории пока нет.</p>';
+    return;
+  }
+  const maxOutages = items[0].outages || 1;
+  listEl.innerHTML = items.map((item, i) => {
+    const sub = item.subtitle ? ` <span class="muted">· ${esc(item.subtitle)}</span>` : '';
+    const fullNote = state.outageKind === 'districts' && item.fullOutages
+      ? ` · весь: ${fmtNum(item.fullOutages)}`
+      : '';
+    return `
+      <div class="bar-row">
+        <div class="bar-top">
+          <span class="bar-name">${i + 1}. ${esc(item.name)}${sub}</span>
+          <span class="bar-val"><strong>${fmtNum(item.outages)} откл.</strong> · ${fmtHours(item.totalHours)}${fullNote}</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, (item.outages / maxOutages) * 100)}%"></div></div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function loadOutageStats() {
+  const data = await api(`/admin/api/outage-stats?days=${encodeURIComponent(state.outageDays)}`);
+  state.outageStats = data;
+  renderOutageStats();
+}
+
+async function copyOutageStatsForChannel() {
+  const data = state.outageStats;
+  if (!data) return;
+  const items = (data[state.outageKind] || []).slice(0, 10);
+  if (!items.length) {
+    showToast('Нет данных для копирования');
+    return;
+  }
+  const periodLabel = state.outageDays === 'all' ? 'за всё время' : `за ${state.outageDays} дней`;
+  const kindLabel = state.outageKind === 'districts'
+    ? 'Районы'
+    : state.outageKind === 'settlements'
+      ? 'Населённые пункты'
+      : 'Улицы Грозного';
+  const lines = [
+    `⚡ Самые частые плановые отключения ${periodLabel} (${kindLabel}):`,
+    '',
+    ...items.map((item, i) => `${i + 1}. ${item.name} — ${item.outages} откл. (~${fmtHours(item.totalHours)})`),
+  ];
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+    showToast('Сводка скопирована для канала');
+  } catch {
+    showToast('Не удалось скопировать в буфер обмена');
+  }
+}
+
 async function loadOverview(refresh = false) {
   const data = await api(`/admin/api/overview${refresh ? '?refresh=1' : ''}`);
   state.overview = data;
+  loadOutageStats().catch(() => {});
 
   const dot = $('#source-dot');
   dot.className = 'brand-dot ' + (data.source?.status === 'success' ? 'ok' : data.source ? 'err' : '');
@@ -578,6 +649,22 @@ function bindEvents() {
     } catch (err) {
       showToast(`Ошибка: ${err.message}`);
     }
+  });
+
+  $('#copy-outage-stats-btn')?.addEventListener('click', copyOutageStatsForChannel);
+  $$('#outage-period-group .seg').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $$('#outage-period-group .seg').forEach((b) => b.classList.toggle('is-active', b === btn));
+      state.outageDays = btn.dataset.days;
+      loadOutageStats().catch((err) => showToast(`Ошибка: ${err.message}`));
+    });
+  });
+  $$('#outage-kind-group .seg').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $$('#outage-kind-group .seg').forEach((b) => b.classList.toggle('is-active', b === btn));
+      state.outageKind = btn.dataset.kind;
+      renderOutageStats();
+    });
   });
 
   $('#snapshot-btn').addEventListener('click', async () => {

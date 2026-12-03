@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.admin import service as admin_service
 from app.services.container import AppContainer
 from app.services.sync import SyncService
+from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
 
 logger = logging.getLogger(__name__)
 ADMIN_STATIC = Path(__file__).resolve().parent / "static"
@@ -311,8 +312,27 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
             }
         )
 
+    async def outage_stats(request: web.Request) -> web.Response:
+        _, error = authenticate_admin(request, container)
+        if error:
+            return error
+        assert container is not None
+        try:
+            days = parse_stats_period(request.query.get("days"))
+        except ValueError:
+            return _json({"error": "invalid_period"}, status=400)
+        today = datetime.now(container.settings.tz).date()
+        try:
+            async with container.session_factory() as session:
+                data = await get_top_outage_places(session, today=today, days=days, limit=15)
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Failed to build admin outage stats", exc_info=True)
+            return _json({"error": "db_error"}, status=503)
+        return _json(data)
+
     app.router.add_get("/admin/api/me", me)
     app.router.add_get("/admin/api/overview", overview)
+    app.router.add_get("/admin/api/outage-stats", outage_stats)
     app.router.add_get("/admin/api/timeseries", timeseries)
     app.router.add_get("/admin/api/users", users)
     app.router.add_get("/admin/api/logs", logs)

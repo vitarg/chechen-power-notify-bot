@@ -21,6 +21,7 @@ from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
 from app.sources.chechenenergo import parse_event_payload, parse_segments
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, segment_zone_options
+from app.subscriptions.outage_stats import compute_top_outage_places, parse_stats_period, segment_duration_minutes
 from app.subscriptions.reference import reference_registry
 from app.subscriptions.zones import (
     matching_subscription_terms,
@@ -437,3 +438,41 @@ async def test_list_popular_zone_keys_merges_district_modes_and_enforces_privacy
     entries = [catalog.get_by_selection_key(str(item["key"])) for item in popular]
     markup = zone_popular_keyboard([e for e in entries if e is not None])
     assert markup.inline_keyboard[0][0].callback_data == f"zone:add:{popular[0]['key']}"
+
+
+def test_outage_stats_computes_frequency_duration_and_canonical_rankings() -> None:
+    assert parse_stats_period(None) == 30
+    assert parse_stats_period("90") == 90
+    assert parse_stats_period("all") is None
+
+    approx_seg = segment(starts_at=time(15, 30), ends_at=None, duration_text="1,5–2 часа")
+    assert segment_duration_minutes(approx_seg) == 105
+    overnight = segment(starts_at=time(23, 0), ends_at=time(1, 30))
+    assert segment_duration_minutes(overnight) == 150
+
+    notices = json.loads((Path(__file__).parents[1] / "fixtures/december_2_3_events.json").read_text())
+    segments = [seg for notice in notices for seg in parse_event_payload(notice).segments]
+    segments.extend(parse_segments(date(2026, 12, 4), "с 09:00 до 15:00 — Весь Ахматовский район г. Грозного"))
+
+    stats = compute_top_outage_places(segments, days=30, limit=50)
+    assert stats["period"] == "30d"
+    assert stats["totalSegments"] == 4
+    assert stats["totalOutageDays"] == 3
+
+    districts = {item["normalizedName"]: item for item in stats["districts"]}
+    assert districts["district:akhmatovsky"]["outages"] == 2
+    assert districts["district:akhmatovsky"]["fullOutages"] == 1
+    assert districts["district:akhmatovsky"]["totalHours"] == 13.0
+    assert districts["district:ачхой-мартановский"]["outages"] == 2
+
+    settlements = {item["normalizedName"]: item for item in stats["settlements"]}
+    # Dec 2 (Катар-Юрт, 1.75h) + Dec 3 (Катыр-Юрт, 7h) merge under canonical Катар-Юрт!
+    assert settlements["катар-юрт"]["outages"] == 2
+    assert settlements["катар-юрт"]["totalHours"] == 8.8
+    assert settlements["ассиновская"]["outages"] == 1
+    assert "катыр-юрт" not in settlements
+    assert "ст.ассиновская" not in settlements
+
+    streets = {item["normalizedName"]: item for item in stats["streets"]}
+    assert streets["street:akhmatovsky:street:попова"]["outages"] == 1
+    assert streets["street:akhmatovsky:street:попова"]["totalHours"] == 7.0

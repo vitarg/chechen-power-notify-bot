@@ -207,6 +207,38 @@ export function createZoneApi({demo, initData}) {
       }
       return data;
     },
+    async loadOutageStats(days = '30') {
+      if (demo) {
+        const mult = days === 'all' ? 3 : days === '90' ? 2 : 1;
+        return {
+          period: days === 'all' ? 'all' : `${days}d`,
+          days: days === 'all' ? null : Number(days),
+          totalSegments: 24 * mult,
+          totalOutageDays: 14 * mult,
+          districts: [
+            {key: DEMO_DISTRICT_SUBSCRIPTION.key, name: 'Шейх-Мансуровский район', subtitle: 'Грозный', outages: 6 * mult, totalHours: 34.5 * mult, fullOutages: 2 * mult},
+            {key: 'demo-district-akhmatovsky', name: 'Ахматовский район', subtitle: 'Грозный', outages: 5 * mult, totalHours: 28 * mult, fullOutages: 1 * mult},
+            {key: 'demo-district-веденский', name: 'Веденский район', subtitle: 'Муниципальный район', outages: 4 * mult, totalHours: 24 * mult, fullOutages: 0},
+          ],
+          settlements: [
+            {key: 'demo-alkhan-churt', name: 'Алхан-Чурт', outages: 4 * mult, totalHours: 22 * mult},
+          ],
+          streets: [
+            {key: 'demo-street-popova', name: 'улица Попова · Ахматовский р-н', subtitle: 'Грозный', outages: 3 * mult, totalHours: 16.5 * mult},
+          ],
+        };
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const url = new URL('api/stats?days=' + encodeURIComponent(String(days)), document.baseURI);
+        const result = await fetch(url, {headers: {Accept: 'application/json'}, signal: controller.signal});
+        if (!result.ok) throw Object.assign(new Error('Stats request failed'), {status: result.status});
+        return await result.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     async unsubscribe(key) {
       if (demo) {
         demoData ??= await buildDemoZones();

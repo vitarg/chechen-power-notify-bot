@@ -259,3 +259,29 @@ async def test_patch_district_mode_and_delete_full_district_by_canonical_key(api
     deleted = await client.delete(URL, headers=headers(), json={"key": district_entry.selection_key})
     assert deleted.status == 200
     session.delete.assert_awaited_once_with(full_sub)
+
+
+async def test_public_miniapp_stats_endpoint_validates_period_and_caches(api, monkeypatch):
+    client, _, _ = api
+    fake_stats = AsyncMock(
+        return_value={
+            "period": "30d",
+            "days": 30,
+            "totalSegments": 3,
+            "totalOutageDays": 2,
+            "districts": [],
+            "settlements": [],
+            "streets": [],
+        }
+    )
+    monkeypatch.setattr(web, "get_top_outage_places", fake_stats)
+
+    bad = await client.get("/miniapp/api/stats?days=999")
+    assert bad.status == 400
+
+    # Public endpoint works without Telegram authorization header
+    ok = await client.get("/miniapp/api/stats?days=30")
+    assert ok.status == 200
+    assert "max-age=300" in ok.headers["Cache-Control"]
+    assert (await ok.json())["period"] == "30d"
+    fake_stats.assert_awaited_once()

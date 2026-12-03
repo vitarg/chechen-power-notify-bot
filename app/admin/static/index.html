@@ -92,6 +92,32 @@
           </div>
         </div>
 
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Самые часто отключаемые места</h2>
+              <p class="muted">Рейтинг по числу отключений и суммарной длительности из сохранённых объявлений</p>
+            </div>
+            <div class="actions-row">
+              <span class="pill" id="outage-stats-pill">—</span>
+              <button id="copy-outage-stats-btn" class="btn btn-sm" type="button">Скопировать для канала</button>
+            </div>
+          </div>
+          <div class="toolbar wrap" style="margin-bottom: 12px;">
+            <div class="seg-group" id="outage-period-group">
+              <button class="seg is-active" type="button" data-days="30">30 дней</button>
+              <button class="seg" type="button" data-days="90">90 дней</button>
+              <button class="seg" type="button" data-days="all">Всё время</button>
+            </div>
+            <div class="seg-group" id="outage-kind-group">
+              <button class="seg is-active" type="button" data-kind="districts">Районы</button>
+              <button class="seg" type="button" data-kind="settlements">Нас. пункты</button>
+              <button class="seg" type="button" data-kind="streets">Улицы Грозного</button>
+            </div>
+          </div>
+          <div id="top-outage-places-list" class="bar-list"></div>
+        </article>
+
         <div class="two-col">
           <article class="card">
             <div class="card-head">
