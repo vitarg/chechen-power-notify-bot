@@ -273,6 +273,8 @@ def _serialize_zone_entry(entry: ZoneCatalogEntry) -> dict:
         payload["aliases"] = list(entry.aliases)
     if entry.map_id:
         payload["mapId"] = entry.map_id
+    if entry.group_id:
+        payload["groupId"] = entry.group_id
     if entry.last_mentioned_on is not None:
         payload["lastMentionedOn"] = entry.last_mentioned_on.isoformat()
     if entry.example is not None:

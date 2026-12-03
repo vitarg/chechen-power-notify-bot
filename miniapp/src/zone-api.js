@@ -24,6 +24,7 @@ async function buildDemoZones() {
         kind: 'district',
         subtitle: 'Грозный',
         mapId: area.id,
+        groupId: 'грозный',
         ...(isDemo ? {
           lastMentionedOn: today,
           example: {date: today, start: '10:00', end: '14:00', text: 'Весь Шейх-Мансуровский район'},
@@ -36,6 +37,7 @@ async function buildDemoZones() {
       kind: 'district',
       subtitle: 'Муниципальный район',
       mapId: area.id,
+      groupId: area.id,
     })),
   ];
 
@@ -44,14 +46,23 @@ async function buildDemoZones() {
     const key = place.properties.name.toLocaleLowerCase('ru').replaceAll('ё', 'е');
     counts.set(key, (counts.get(key) || 0) + 1);
   }
+  const slugifyDistrict = value => String(value || '')
+    .toLocaleLowerCase('ru')
+    .replaceAll('ё', 'е')
+    .replace(/^городской\s+округ\s+/u, '')
+    .replace(/\s+(?:муниципальн[а-я]+\s+)?(?:район|р-н)(?:а|е|ов|ах|ы)?$/u, '')
+    .trim();
+
   const settlementZones = settlements.features.map(place => {
     const {name, district, aliases} = place.properties;
     const folded = name.toLocaleLowerCase('ru').replaceAll('ё', 'е');
     const homonym = (counts.get(folded) || 0) > 1 && Boolean(district);
+    const groupId = slugifyDistrict(district);
     return {
       key: `demo-place-${place.id}`,
       name: homonym ? `${name} (${district})` : name,
       kind: 'settlement',
+      ...(groupId ? {groupId} : {}),
       ...(homonym ? {} : district ? {subtitle: district === 'городской округ Грозный' ? 'Грозный' : district} : {}),
       ...(Array.isArray(aliases) && aliases.length ? {aliases} : {}),
     };
@@ -63,6 +74,7 @@ async function buildDemoZones() {
     kind: 'street',
     subtitle: 'Грозный',
     mapId: 'akhmatovsky',
+    groupId: 'akhmatovsky',
     aliases: ['попова'],
   };
 

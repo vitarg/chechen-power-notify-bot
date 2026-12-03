@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from app.bot.commands import MINIAPP_BUTTON_TEXT
-from app.subscriptions.catalog import ZoneCatalogEntry
+from app.subscriptions.catalog import ZoneCatalogEntry, ZoneTerritory
 from app.subscriptions.reference import district_subscription_mode
 
 
@@ -95,10 +95,132 @@ def zone_catalog_keyboard(
             for kind, label in _ZONE_KIND_BUTTONS
         ]
     )
-    rows.append([InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search")])
+    rows.append(
+        [
+            InlineKeyboardButton(text="🗺 По районам", callback_data="zone:tree"),
+            InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
+        ]
+    )
     if search_mode or active_kind != "all":
         rows.append([InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all")])
     rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def zone_territories_keyboard(
+    territories: Sequence[ZoneTerritory],
+    page: int = 0,
+    page_size: int = 9,
+) -> InlineKeyboardMarkup:
+    start = page * page_size
+    visible = territories[start : start + page_size]
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in visible:
+        if item.id == "грозный":
+            label = f"🏙 {item.name} ({item.district_count} р-нов · {item.street_count} ул.)"
+        else:
+            label = f"📍 {item.name} ({item.settlement_count})"
+        rows.append([InlineKeyboardButton(text=label[:64], callback_data=f"zone:t:{item.id}")])
+    navigation = []
+    if page > 0:
+        navigation.append(InlineKeyboardButton(text="← Назад", callback_data=f"zone:tpage:{page - 1}"))
+    if start + page_size < len(territories):
+        navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"zone:tpage:{page + 1}"))
+    if navigation:
+        rows.append(navigation)
+    rows.append(
+        [
+            InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
+            InlineKeyboardButton(text="📋 Полный список", callback_data="zone:all"),
+        ]
+    )
+    rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def zone_territory_detail_keyboard(
+    entries: Sequence[ZoneCatalogEntry],
+    page: int = 0,
+    *,
+    territory_id: str,
+    city_districts: Sequence[ZoneCatalogEntry] = (),
+    page_size: int = 8,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if territory_id == "грозный" and page == 0:
+        for district in city_districts:
+            if district.map_id:
+                rows.append(
+                    [
+                        InlineKeyboardButton(
+                            text=f"🗺 {district.display_name} ›",
+                            callback_data=f"zone:cd:{district.map_id}",
+                        )
+                    ]
+                )
+    start = page * page_size
+    visible = entries[start : start + page_size]
+    for entry in visible:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=_zone_button_text(entry),
+                    callback_data=f"zone:add:{entry.selection_key}",
+                )
+            ]
+        )
+    navigation = []
+    if page > 0:
+        navigation.append(InlineKeyboardButton(text="← Назад", callback_data=f"zone:tdpage:{page - 1}"))
+    if start + page_size < len(entries):
+        navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"zone:tdpage:{page + 1}"))
+    if navigation:
+        rows.append(navigation)
+    rows.append(
+        [
+            InlineKeyboardButton(text="← Все территории", callback_data="zone:tree"),
+            InlineKeyboardButton(text="🔎 Найти", callback_data="zone:search"),
+        ]
+    )
+    rows.append([InlineKeyboardButton(text="Готово", callback_data="zone:done")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def zone_city_district_keyboard(
+    entries: Sequence[ZoneCatalogEntry],
+    page: int = 0,
+    page_size: int = 8,
+) -> InlineKeyboardMarkup:
+    start = page * page_size
+    visible = entries[start : start + page_size]
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=_zone_button_text(entry),
+                callback_data=f"zone:add:{entry.selection_key}",
+            )
+        ]
+        for entry in visible
+    ]
+    navigation = []
+    if page > 0:
+        navigation.append(InlineKeyboardButton(text="← Назад", callback_data=f"zone:cdpage:{page - 1}"))
+    if start + page_size < len(entries):
+        navigation.append(InlineKeyboardButton(text="Далее →", callback_data=f"zone:cdpage:{page + 1}"))
+    if navigation:
+        rows.append(navigation)
+    rows.append(
+        [
+            InlineKeyboardButton(text="← Грозный", callback_data="zone:t:грозный"),
+            InlineKeyboardButton(text="← Территории", callback_data="zone:tree"),
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(text="🔎 Найти зону", callback_data="zone:search"),
+            InlineKeyboardButton(text="Готово", callback_data="zone:done"),
+        ]
+    )
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

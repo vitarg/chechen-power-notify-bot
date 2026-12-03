@@ -77,6 +77,7 @@ async def test_catalog_serializes_reference_entries_without_examples(api, monkey
         kind="district",
         subtitle="Грозный",
         map_id="akhmatovsky",
+        group_id="грозный",
     )
     street_entry = ZoneCatalogEntry(
         "улица Попова · Ахматовский р-н",
@@ -87,6 +88,7 @@ async def test_catalog_serializes_reference_entries_without_examples(api, monkey
         subtitle="Грозный",
         aliases=("попова",),
         map_id="akhmatovsky",
+        group_id="akhmatovsky",
     )
     catalog.return_value = ZoneCatalog([district_entry, street_entry])
     monkeypatch.setattr(web.repo, "list_user_zone_subscriptions", AsyncMock(return_value=[]))
@@ -99,6 +101,7 @@ async def test_catalog_serializes_reference_entries_without_examples(api, monkey
             "kind": "district",
             "subtitle": "Грозный",
             "mapId": "akhmatovsky",
+            "groupId": "грозный",
         },
         {
             "name": "улица Попова · Ахматовский р-н",
@@ -107,6 +110,7 @@ async def test_catalog_serializes_reference_entries_without_examples(api, monkey
             "subtitle": "Грозный",
             "aliases": ["попова"],
             "mapId": "akhmatovsky",
+            "groupId": "akhmatovsky",
         },
     ]
 

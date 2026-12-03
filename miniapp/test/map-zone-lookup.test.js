@@ -6,6 +6,7 @@ import settlements from '../src/geo/settlements.json' with {type: 'json'};
 import {createMapStyle} from '../src/map-style.js';
 import {findCatalogZoneForMapTarget} from '../src/map-zone-lookup.js';
 import {createZoneApi} from '../src/zone-api.js';
+import {buildZoneTree} from '../src/zone-tree.js';
 
 test('map style exposes hit layers for all city and municipal districts and picked highlight', () => {
   const layers = createMapStyle('light', '/miniapp/').layers;
@@ -84,4 +85,28 @@ test('zoneApi notifies subscribers in sync when subscribing or unsubscribing fro
   assert.deepEqual(snapshots.at(-1), []);
 
   off();
+});
+
+test('buildZoneTree organizes all 17 territories, 5 Grozny districts, 417 settlements, and streets', async () => {
+  const api = createZoneApi({demo: true, initData: () => ''});
+  const {zones} = await api.load();
+  const tree = buildZoneTree(zones);
+
+  assert.equal(tree.territories.length, 17);
+  assert.equal(tree.territories[0].id, 'грозный');
+  assert.equal(tree.territories[0].cityDistricts.length, 5);
+  assert.equal(tree.territories[0].primaryZone?.name, 'Грозный');
+  assert.equal(tree.territories[0].settlements.length, 32);
+  assert.equal(tree.cityDistrictsById.get('akhmatovsky')?.streets[0]?.key, 'demo-street-popova');
+
+  assert.equal(tree.territories[1].id, 'аргун');
+  assert.equal(tree.territories[1].primaryZone?.name, 'Аргун');
+  assert.equal(tree.territories[1].settlements.length, 3);
+
+  const totalSettlementsInTree = tree.territories.reduce(
+    (sum, node) => sum + node.settlements.length + (node.primaryZone?.kind === 'settlement' ? 1 : 0),
+    0
+  );
+  assert.equal(totalSettlementsInTree, settlements.features.length);
+  assert.equal(tree.otherZones.some(item => item.key === 'demo-alkhan-churt'), true);
 });

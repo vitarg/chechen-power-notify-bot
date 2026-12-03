@@ -1,10 +1,12 @@
 import './subscriptions.css';
 import {formatDate, isDateKey, outageTime} from './dates.js';
+import {buildZoneTree} from './zone-tree.js';
 
 const SEARCH_WORD_PREFIX = /^(?:город|село|поселок|станица|хутор|улица|переулок)\s+/u;
 const SEARCH_DOT_PREFIX = /^(?:г|гор|с|пос|п|ст|х|мкр)\.\s*/u;
 const PAGE_SIZE = 60;
 const FILTER_TABS = [
+  ['tree', 'По районам'],
   ['all', 'Все'],
   ['district', 'Районы'],
   ['settlement', 'Нас. пункты'],
@@ -41,7 +43,7 @@ function zoneSearchTerms(zone) {
 }
 
 function matchesKind(zone, activeKind) {
-  if (activeKind === 'all') return true;
+  if (activeKind === 'all' || activeKind === 'tree') return true;
   const kind = zone.kind || 'zone';
   if (activeKind === 'settlement') return kind === 'settlement' || kind === 'zone';
   return kind === activeKind;
@@ -67,15 +69,20 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
   filters.setAttribute('role', 'tablist');
   filters.setAttribute('aria-label', 'Категории зон');
   const filterButtons = new Map();
-  let activeKind = 'all';
+  let activeKind = 'tree';
+  let selectedTerritoryId = null;
+  let selectedCityDistrictId = null;
   let visibleLimit = PAGE_SIZE;
 
   for (const [kind, label] of FILTER_TABS) {
     const tab = button(label, 'subscriptions-filter', () => {
-      if (activeKind === kind) return;
+      if (activeKind === kind && !selectedTerritoryId && !selectedCityDistrictId) return;
       activeKind = kind;
+      selectedTerritoryId = null;
+      selectedCityDistrictId = null;
       visibleLimit = PAGE_SIZE;
       render();
+      onNavigate();
     });
     tab.setAttribute('role', 'tab');
     filters.append(tab);
@@ -96,15 +103,26 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
   dialog.setAttribute('aria-labelledby', 'zone-example-heading');
   root.replaceChildren(content, dialog);
   let data;
+  let tree = buildZoneTree([]);
   let savingKey;
   let generation = 0;
   let adding = false;
 
+  function resetTreePath() {
+    selectedTerritoryId = null;
+    selectedCityDistrictId = null;
+    visibleLimit = PAGE_SIZE;
+  }
+
+  function defaultKind() {
+    return tree.territories.length ? 'tree' : 'all';
+  }
+
   function setAdding(value) {
     adding = value;
     search.value = '';
-    activeKind = 'all';
-    visibleLimit = PAGE_SIZE;
+    activeKind = defaultKind();
+    resetTreePath();
     note.textContent = '';
     render();
     onNavigate();
@@ -113,9 +131,43 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     else (lists.querySelector('.subscriptions-add') || title).focus();
   }
 
+  function openTerritory(id) {
+    selectedTerritoryId = id;
+    selectedCityDistrictId = null;
+    search.value = '';
+    visibleLimit = PAGE_SIZE;
+    render();
+    onNavigate();
+    content.scrollTop = 0;
+  }
+
+  function openCityDistrict(id) {
+    selectedTerritoryId = 'грозный';
+    selectedCityDistrictId = id;
+    search.value = '';
+    visibleLimit = PAGE_SIZE;
+    render();
+    onNavigate();
+    content.scrollTop = 0;
+  }
+
   function back() {
     if (dialog.open) return dialog.close();
     if (root.hidden || savingKey) return;
+    if (activeKind === 'tree' && selectedCityDistrictId) {
+      openTerritory('грозный');
+      return;
+    }
+    if (activeKind === 'tree' && selectedTerritoryId) {
+      selectedTerritoryId = null;
+      selectedCityDistrictId = null;
+      search.value = '';
+      visibleLimit = PAGE_SIZE;
+      render();
+      onNavigate();
+      content.scrollTop = 0;
+      return;
+    }
     if (adding && data) return setAdding(false);
     generation++;
     root.hidden = true;
@@ -140,9 +192,10 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
   async function refresh() {
     const current = ++generation;
     data = null;
+    tree = buildZoneTree([]);
     adding = false;
-    activeKind = 'all';
-    visibleLimit = PAGE_SIZE;
+    activeKind = 'tree';
+    resetTreePath();
     search.value = '';
     search.hidden = filters.hidden = lead.hidden = true;
     backButton.textContent = 'Открыть карту';
@@ -155,6 +208,8 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
       const result = await load();
       if (generation !== current) return;
       data = result;
+      tree = buildZoneTree(data.zones);
+      activeKind = defaultKind();
       note.textContent = '';
       render();
     } catch (error) {
@@ -167,7 +222,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     }
   }
 
-  async function change(zone, active) {
+  async function change(zone, active, {stayInPlace = false} = {}) {
     if (savingKey) return;
     savingKey = zone.key;
     note.textContent = '';
@@ -178,12 +233,16 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
         data.subscriptions = data.subscriptions.filter(item => item.key !== zone.key);
       } else {
         const result = await subscribe(zone.key);
-        data.subscriptions = [...data.subscriptions, result.subscription];
-        adding = false;
-        activeKind = 'all';
-        visibleLimit = PAGE_SIZE;
-        onNavigate();
-        search.value = '';
+        if (!data.subscriptions.some(item => item.key === result.subscription.key)) {
+          data.subscriptions = [...data.subscriptions, result.subscription];
+        }
+        if (!stayInPlace) {
+          adding = false;
+          activeKind = defaultKind();
+          resetTreePath();
+          onNavigate();
+          search.value = '';
+        }
         if (result.backfillPending) note.textContent = 'Подписка включена. Прошлые объявления не удалось отправить в чат.';
       }
     } catch (error) {
@@ -243,22 +302,29 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     return parts.join(' · ');
   }
 
-  function card(zone, active, saved = null) {
+  function card(zone, active, saved = null, {stayInPlace = false, drillLabel = null, onDrill = null} = {}) {
     const row = element('article', 'subscriptions-card');
-    const hasExample = typeof zone.example?.text === 'string' && Boolean(zone.example.text.trim());
-    const header = hasExample ? button('', 'subscriptions-row', () => showExample(zone)) : element('div', 'subscriptions-row');
+    const hasExample = !onDrill && typeof zone.example?.text === 'string' && Boolean(zone.example.text.trim());
+    const header = onDrill
+      ? button('', 'subscriptions-row subscriptions-drill-row', onDrill)
+      : hasExample
+        ? button('', 'subscriptions-row', () => showExample(zone))
+        : element('div', 'subscriptions-row');
     header.append(element('strong', '', zone.name));
-    if (hasExample) {
+    if (onDrill) {
+      header.disabled = Boolean(savingKey);
+      header.setAttribute('aria-label', `${zone.name}: ${drillLabel}`);
+    } else if (hasExample) {
       header.disabled = Boolean(savingKey);
       header.setAttribute('aria-label', 'Пример объявления: ' + zone.name);
       header.setAttribute('aria-haspopup', 'dialog');
     }
-    const detail = cardDetail(zone, active, saved);
+    const detail = onDrill && !active ? drillLabel : cardDetail(zone, active, saved);
     header.append(element('span', 'subscriptions-muted', detail));
     if (hasExample) header.setAttribute('aria-description', detail);
     const caption = active ? 'Отключить' : 'Подписаться';
     const action = button(savingKey === zone.key ? 'Сохраняем…' : caption,
-      active ? 'subscriptions-secondary' : 'subscriptions-primary', () => change(zone, active));
+      active ? 'subscriptions-secondary' : 'subscriptions-primary', () => change(zone, active, {stayInPlace}));
     action.setAttribute('aria-label', caption + ' · ' + zone.name);
     action.dataset.zoneKey = zone.key;
     action.disabled = Boolean(savingKey);
@@ -282,14 +348,190 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     return row;
   }
 
+  function folderCard(label, detail, onOpen) {
+    const row = element('article', 'subscriptions-card subscriptions-folder');
+    const btn = button('', 'subscriptions-row subscriptions-drill-row', onOpen);
+    btn.disabled = Boolean(savingKey);
+    btn.append(element('strong', '', label), element('span', 'subscriptions-muted', detail));
+    row.append(btn);
+    return row;
+  }
+
+  function breadcrumbBar(backLabel, currentLabel, onBackClick) {
+    const nav = element('div', 'subscriptions-breadcrumb');
+    const backBtn = button('← ' + backLabel, 'subscriptions-crumb-back', onBackClick);
+    backBtn.disabled = Boolean(savingKey);
+    nav.append(backBtn, element('span', 'subscriptions-crumb-current', currentLabel));
+    return nav;
+  }
+
+  function appendPaginatedZones(items, savedByKey, {stayInPlace = false} = {}) {
+    for (const zone of items.slice(0, visibleLimit)) {
+      const saved = savedByKey.get(zone.key) ?? null;
+      lists.append(card(zone, Boolean(saved), saved, {stayInPlace}));
+    }
+    const remaining = items.length - visibleLimit;
+    if (remaining > 0) {
+      const more = button(`Показать ещё (${Math.min(remaining, PAGE_SIZE)} из ${remaining})`,
+        'subscriptions-secondary subscriptions-more', () => {
+          visibleLimit += PAGE_SIZE;
+          render();
+        });
+      more.disabled = Boolean(savingKey);
+      lists.append(more);
+    }
+  }
+
+  function renderTree(savedByKey, query) {
+    if (selectedCityDistrictId) {
+      const node = tree.cityDistrictsById.get(selectedCityDistrictId);
+      if (!node) {
+        selectedCityDistrictId = null;
+        return renderTree(savedByKey, query);
+      }
+      search.placeholder = `Поиск в «${node.name}»`;
+      lists.append(breadcrumbBar('Грозный', node.name, () => openTerritory('грозный')));
+      if (query) {
+        const localMatches = node.streets.filter(zone => zoneSearchTerms(zone).some(term => term.includes(query)));
+        if (localMatches.length) {
+          localMatches.sort((a, b) => {
+            const aPrefix = zoneSearchTerms(a).some(term => term.startsWith(query));
+            const bPrefix = zoneSearchTerms(b).some(term => term.startsWith(query));
+            return Number(bPrefix) - Number(aPrefix);
+          });
+          lists.append(element('h2', 'subscriptions-section', `Улицы · найдено ${localMatches.length}`));
+          appendPaginatedZones(localMatches, savedByKey, {stayInPlace: true});
+          return;
+        }
+        renderEmptySearch(query, {
+          hint: `В «${node.name}» ничего не найдено.`,
+          globalFallback: true,
+        });
+        return;
+      }
+      if (node.zone) {
+        const saved = savedByKey.get(node.zone.key) ?? null;
+        lists.append(card(node.zone, Boolean(saved), saved, {stayInPlace: true}));
+      }
+      lists.append(element('h2', 'subscriptions-section', `Улицы района · ${node.streets.length}`));
+      appendPaginatedZones(node.streets, savedByKey, {stayInPlace: true});
+      return;
+    }
+
+    if (selectedTerritoryId) {
+      const node = tree.byId.get(selectedTerritoryId);
+      if (!node) {
+        selectedTerritoryId = null;
+        return renderTree(savedByKey, query);
+      }
+      search.placeholder = `Поиск в «${node.name}»`;
+      lists.append(breadcrumbBar('Все территории', node.name, () => {
+        selectedTerritoryId = null;
+        search.value = '';
+        visibleLimit = PAGE_SIZE;
+        render();
+        onNavigate();
+      }));
+      if (query) {
+        const scopedPool = [
+          ...(node.primaryZone ? [node.primaryZone] : []),
+          ...node.cityDistricts.map(d => d.zone),
+          ...node.settlements,
+          ...node.cityDistricts.flatMap(d => d.streets),
+        ];
+        const localMatches = scopedPool.filter(zone => zoneSearchTerms(zone).some(term => term.includes(query)));
+        if (localMatches.length) {
+          localMatches.sort((a, b) => {
+            const aPrefix = zoneSearchTerms(a).some(term => term.startsWith(query));
+            const bPrefix = zoneSearchTerms(b).some(term => term.startsWith(query));
+            return Number(bPrefix) - Number(aPrefix);
+          });
+          lists.append(element('h2', 'subscriptions-section', `Найдено в «${node.name}» · ${localMatches.length}`));
+          appendPaginatedZones(localMatches, savedByKey, {stayInPlace: true});
+          return;
+        }
+        renderEmptySearch(query, {
+          hint: `В «${node.name}» ничего не найдено.`,
+          globalFallback: true,
+        });
+        return;
+      }
+      if (node.primaryZone) {
+        const saved = savedByKey.get(node.primaryZone.key) ?? null;
+        lists.append(card(node.primaryZone, Boolean(saved), saved, {stayInPlace: true}));
+      }
+      if (node.cityDistricts.length) {
+        lists.append(element('h2', 'subscriptions-section', 'Районы Грозного · нажмите, чтобы открыть улицы'));
+        for (const district of node.cityDistricts) {
+          const saved = savedByKey.get(district.zone.key) ?? null;
+          lists.append(card(district.zone, Boolean(saved), saved, {
+            stayInPlace: true,
+            drillLabel: `Улицы: ${district.streets.length}`,
+            onDrill: () => openCityDistrict(district.id),
+          }));
+        }
+      }
+      if (node.settlements.length) {
+        const heading = node.id === 'грозный'
+          ? `Пригороды и посёлки · ${node.settlements.length}`
+          : `Населённые пункты · ${node.settlements.length}`;
+        lists.append(element('h2', 'subscriptions-section', heading));
+        appendPaginatedZones(node.settlements, savedByKey, {stayInPlace: true});
+      }
+      return;
+    }
+
+    search.placeholder = 'Район, село или улица Грозного';
+    lists.append(element('h2', 'subscriptions-section', 'Города и районы Чечни'));
+    for (const node of tree.territories) {
+      lists.append(folderCard(node.name, node.detail, () => openTerritory(node.id)));
+    }
+    const extraZones = tree.otherZones.filter(zone => !savedByKey.has(zone.key));
+    if (extraZones.length) {
+      lists.append(element('h2', 'subscriptions-section', 'Ориентиры из объявлений'));
+      for (const zone of extraZones) lists.append(card(zone, false, null));
+    }
+  }
+
+  function renderEmptySearch(query, {hint = null, globalFallback = false} = {}) {
+    const empty = element('div');
+    empty.setAttribute('role', 'status');
+    const queryLabel = search.value.trim();
+    empty.append(
+      element('h2', 'subscriptions-empty-title', queryLabel
+        ? 'По запросу «' + queryLabel + '» ничего не найдено'
+        : 'В этой категории пока нет доступных зон'),
+      element('p', 'subscriptions-empty-hint', hint || (activeKind !== 'all'
+        ? 'Попробуйте переключить фильтр на «Все» или уточнить название.'
+        : 'Проверьте название района, населённого пункта или улицы Грозного.'))
+    );
+    lists.append(empty);
+    if (globalFallback) {
+      lists.append(button('Искать по всей Чечне', 'subscriptions-primary subscriptions-reset', () => {
+        activeKind = 'all';
+        resetTreePath();
+        render();
+        onNavigate();
+      }));
+    }
+    lists.append(button('Сбросить поиск', 'subscriptions-secondary subscriptions-reset', () => {
+      search.value = '';
+      if (!globalFallback) activeKind = defaultKind();
+      visibleLimit = PAGE_SIZE;
+      render();
+      search.focus();
+    }));
+  }
+
   function render() {
     if (!data) return;
     backButton.disabled = Boolean(savingKey);
     lists.replaceChildren();
     const catalog = new Map(data.zones.map(zone => [zone.key, zone]));
+    const savedByKey = new Map(data.subscriptions.map(item => [item.key, item]));
     const home = data.subscriptions.length > 0 && !adding;
     title.textContent = home ? 'Мои зоны' : adding ? 'Добавить зону' : 'Поиск зон';
-    backButton.textContent = adding ? 'Назад' : 'Открыть карту';
+    backButton.textContent = (adding || selectedTerritoryId || selectedCityDistrictId) ? 'Назад' : 'Открыть карту';
     search.hidden = filters.hidden = lead.hidden = home;
     search.disabled = Boolean(savingKey);
     lists.classList.toggle('subscriptions-saved-list', home);
@@ -302,6 +544,26 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
       lists.append(add);
       return;
     }
+
+    const hasCategories = data.zones.some(zone => zone.kind === 'district' || zone.kind === 'street');
+    const hasTree = tree.territories.length > 0;
+    if (activeKind === 'tree' && !hasTree) activeKind = 'all';
+    filters.hidden = !hasCategories;
+    for (const [kind, tab] of filterButtons.entries()) {
+      tab.hidden = kind === 'tree' && !hasTree;
+      const selected = activeKind === kind;
+      tab.classList.toggle('is-active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.disabled = Boolean(savingKey);
+    }
+
+    const query = searchText(search.value);
+    if (activeKind === 'tree' && (!query || selectedTerritoryId || selectedCityDistrictId)) {
+      renderTree(savedByKey, query);
+      return;
+    }
+
+    search.placeholder = 'Район, село или улица Грозного';
     for (const saved of data.subscriptions) catalog.delete(saved.key);
     if (!catalog.size) {
       search.hidden = filters.hidden = true;
@@ -310,16 +572,6 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
       return;
     }
     const available = [...catalog.values()];
-    const hasCategories = available.some(zone => zone.kind === 'district' || zone.kind === 'street');
-    filters.hidden = !hasCategories;
-    for (const [kind, tab] of filterButtons.entries()) {
-      const selected = activeKind === kind;
-      tab.classList.toggle('is-active', selected);
-      tab.setAttribute('aria-selected', String(selected));
-      tab.disabled = Boolean(savingKey);
-    }
-
-    const query = searchText(search.value);
     const matches = available.filter(zone => {
       if (!matchesKind(zone, activeKind)) return false;
       if (!query) return true;
@@ -340,37 +592,10 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
         : activeKind === 'street' ? 'Улицы Грозного'
         : 'Доступные зоны';
       lists.append(element('h2', 'subscriptions-section', heading));
-      for (const zone of matches.slice(0, visibleLimit)) lists.append(card(zone, false));
-      const remaining = matches.length - visibleLimit;
-      if (remaining > 0) {
-        const more = button(`Показать ещё (${Math.min(remaining, PAGE_SIZE)} из ${remaining})`,
-          'subscriptions-secondary subscriptions-more', () => {
-            visibleLimit += PAGE_SIZE;
-            render();
-          });
-        more.disabled = Boolean(savingKey);
-        lists.append(more);
-      }
+      appendPaginatedZones(matches, new Map());
       return;
     }
-    const empty = element('div');
-    empty.setAttribute('role', 'status');
-    const queryLabel = search.value.trim();
-    empty.append(
-      element('h2', 'subscriptions-empty-title', queryLabel
-        ? 'По запросу «' + queryLabel + '» ничего не найдено'
-        : 'В этой категории пока нет доступных зон'),
-      element('p', 'subscriptions-empty-hint', activeKind !== 'all'
-        ? 'Попробуйте переключить фильтр на «Все» или уточнить название.'
-        : 'Проверьте название района, населённого пункта или улицы Грозного.')
-    );
-    lists.append(empty, button('Сбросить поиск', 'subscriptions-secondary subscriptions-reset', () => {
-      search.value = '';
-      activeKind = 'all';
-      visibleLimit = PAGE_SIZE;
-      render();
-      search.focus();
-    }));
+    renderEmptySearch(query);
   }
 
   return {
@@ -386,7 +611,7 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, setDis
     setAdminVisible(visible) {
       adminButton.hidden = !visible;
     },
-    get canGoBack() { return adding || dialog.open; },
+    get canGoBack() { return Boolean(adding || dialog.open || selectedTerritoryId || selectedCityDistrictId); },
     get active() { return !root.hidden; }
   };
 }

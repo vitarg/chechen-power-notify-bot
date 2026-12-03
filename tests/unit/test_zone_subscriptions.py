@@ -7,7 +7,13 @@ from unittest.mock import AsyncMock
 from sqlalchemy.dialects import postgresql
 
 from app.bot.handlers import format_zone_example
-from app.bot.keyboards import zone_catalog_keyboard, zone_subscriptions_keyboard
+from app.bot.keyboards import (
+    zone_catalog_keyboard,
+    zone_city_district_keyboard,
+    zone_subscriptions_keyboard,
+    zone_territories_keyboard,
+    zone_territory_detail_keyboard,
+)
 from app.db import repositories as repo
 from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
@@ -368,3 +374,42 @@ def test_zone_subscriptions_keyboard_adds_mode_toggle_only_for_districts() -> No
     assert [btn.callback_data for btn in markup.inline_keyboard[1]] == ["zone:mode:2", "zone:delete:2"]
     assert "все упоминания" in markup.inline_keyboard[1][0].text
     assert [btn.callback_data for btn in markup.inline_keyboard[2]] == ["zone:delete:3"]
+
+
+def test_catalog_hierarchy_territories_and_bot_tree_keyboards() -> None:
+    catalog = ZoneCatalog.with_reference([])
+    territories = catalog.territories()
+    assert len(territories) == 17
+    assert territories[0].id == "грозный"
+    assert territories[0].district_count == 5
+    assert territories[0].settlement_count == 32
+    assert territories[0].street_count == 1029
+    assert territories[1].id == "аргун"
+    assert territories[1].settlement_count == 4
+
+    # All Telegram callback_data values stay strictly within the 64-byte UTF-8 limit.
+    for page in range(2):
+        markup = zone_territories_keyboard(territories, page=page)
+        for row in markup.inline_keyboard:
+            for btn in row:
+                assert len(btn.callback_data.encode("utf-8")) <= 64
+
+    grozny_entries = catalog.entries_for_territory("грозный")
+    assert grozny_entries[0].normalized_name == "грозный"
+    grozny_markup = zone_territory_detail_keyboard(
+        grozny_entries,
+        page=0,
+        territory_id="грозный",
+        city_districts=catalog.city_districts(),
+    )
+    assert any(btn.callback_data == "zone:cd:akhmatovsky" for row in grozny_markup.inline_keyboard for btn in row)
+
+    vedeno_entries = catalog.entries_for_territory("веденский")
+    assert vedeno_entries[0].normalized_name == "district:веденский"
+    assert len(vedeno_entries) == 51  # district + 50 settlements
+
+    akhmat_entries = catalog.entries_for_city_district("akhmatovsky")
+    assert akhmat_entries[0].normalized_name == "district:akhmatovsky"
+    assert len(akhmat_entries) == 308  # district + 307 streets
+    akhmat_markup = zone_city_district_keyboard(akhmat_entries, page=0)
+    assert any(btn.callback_data == "zone:t:грозный" for row in akhmat_markup.inline_keyboard for btn in row)

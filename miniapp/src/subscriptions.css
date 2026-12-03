@@ -144,6 +144,31 @@ button.subscriptions-row strong::after {
   background: var(--ink);
   color: var(--surface);
 }
+.subscriptions-lists .subscriptions-folder {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 12px;
+}
+.subscriptions-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.subscriptions-crumb-back {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.subscriptions-crumb-current {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
 .subscriptions-primary { min-width: 140px; background: var(--ink); color: var(--surface); }
 .subscriptions-secondary { min-width: 120px; border: 1px solid var(--ink); }
 .subscriptions-primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }

@@ -63,6 +63,7 @@ class ZoneCatalogEntry:
     subtitle: str | None = None
     aliases: tuple[str, ...] = ()
     map_id: str | None = None
+    group_id: str | None = None
 
     @property
     def selection_key(self) -> str:
@@ -82,6 +83,8 @@ class ZoneCatalogEntry:
             payload["aliases"] = list(self.aliases)
         if self.map_id:
             payload["map_id"] = self.map_id
+        if self.group_id:
+            payload["group_id"] = self.group_id
         return payload
 
     @classmethod
@@ -99,7 +102,18 @@ class ZoneCatalogEntry:
             subtitle=str(payload["subtitle"]) if payload.get("subtitle") else None,
             aliases=tuple(str(item) for item in raw_aliases if item),
             map_id=str(payload["map_id"]) if payload.get("map_id") else None,
+            group_id=str(payload["group_id"]) if payload.get("group_id") else None,
         )
+
+
+@dataclass(frozen=True)
+class ZoneTerritory:
+    id: str
+    name: str
+    kind: str  # "city" | "municipal"
+    settlement_count: int
+    district_count: int = 0
+    street_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -172,6 +186,7 @@ class ZoneCatalog:
                 kind="district",
                 subtitle=district.subtitle,
                 map_id=district.id,
+                group_id="грозный" if district.scope == "city" else district.id,
             )
 
         for settlement in registry.settlements:
@@ -184,6 +199,7 @@ class ZoneCatalog:
                 kind="settlement",
                 subtitle=settlement.subtitle,
                 aliases=settlement.aliases,
+                group_id=settlement.district_slug,
             )
 
         for street in registry.streets:
@@ -197,6 +213,7 @@ class ZoneCatalog:
                 subtitle=street.subtitle,
                 aliases=(street.bare_name,),
                 map_id=street.district_id,
+                group_id=street.district_id,
             )
 
         for term, label in raw_labels.items():
@@ -230,6 +247,119 @@ class ZoneCatalog:
         if kind == "settlement":
             return tuple(entry for entry in self._entries if entry.kind in {"settlement", "zone"})
         return tuple(entry for entry in self._entries if entry.kind == kind)
+
+    def territories(self) -> tuple[ZoneTerritory, ...]:
+        """Возвращает 17 верхнеуровневых территорий (Грозный, округ Аргун, 15 районов)."""
+        by_group: dict[str, list[ZoneCatalogEntry]] = {}
+        for entry in self._entries:
+            if entry.group_id:
+                by_group.setdefault(entry.group_id, []).append(entry)
+
+        result: list[ZoneTerritory] = []
+        grozny_items = by_group.get("грозный", [])
+        if grozny_items:
+            city_districts = [item for item in grozny_items if item.kind == "district"]
+            suburbs = [
+                item
+                for item in grozny_items
+                if item.kind == "settlement" and item.normalized_name != "грозный"
+            ]
+            city_district_ids = {d.map_id for d in city_districts}
+            street_count = sum(
+                1 for item in self._entries if item.kind == "street" and item.group_id in city_district_ids
+            )
+            result.append(
+                ZoneTerritory(
+                    id="грозный",
+                    name="Грозный",
+                    kind="city",
+                    settlement_count=len(suburbs),
+                    district_count=len(city_districts),
+                    street_count=street_count,
+                )
+            )
+
+        argun_items = [item for item in by_group.get("аргун", []) if item.kind == "settlement"]
+        if argun_items:
+            result.append(
+                ZoneTerritory(
+                    id="аргун",
+                    name="Городской округ Аргун",
+                    kind="city",
+                    settlement_count=len(argun_items),
+                )
+            )
+
+        municipal = [
+            entry
+            for entry in self._entries
+            if entry.kind == "district" and entry.group_id and entry.group_id != "грозный"
+        ]
+        municipal.sort(key=lambda item: item.display_name.casefold())
+        for district in municipal:
+            settlements = [
+                item for item in by_group.get(district.group_id or "", []) if item.kind == "settlement"
+            ]
+            result.append(
+                ZoneTerritory(
+                    id=district.group_id or district.map_id or district.normalized_name,
+                    name=district.display_name,
+                    kind="municipal",
+                    settlement_count=len(settlements),
+                )
+            )
+        return tuple(result)
+
+    def city_districts(self) -> tuple[ZoneCatalogEntry, ...]:
+        items = [
+            entry
+            for entry in self._entries
+            if entry.kind == "district" and entry.group_id == "грозный"
+        ]
+        items.sort(key=lambda item: item.display_name.casefold())
+        return tuple(items)
+
+    def entries_for_territory(self, territory_id: str) -> tuple[ZoneCatalogEntry, ...]:
+        """Возвращает записи внутри территории: сначала саму территорию/город, затем сёла/пригороды."""
+        if territory_id == "грозный":
+            city = [e for e in self._entries if e.normalized_name == "грозный"]
+            suburbs = [
+                e
+                for e in self._entries
+                if e.group_id == "грозный" and e.kind == "settlement" and e.normalized_name != "грозный"
+            ]
+            suburbs.sort(key=lambda e: (e.last_mentioned_on is None, e.display_name.casefold()))
+            return tuple([*city, *suburbs])
+
+        if territory_id == "аргун":
+            argun_city = [e for e in self._entries if e.normalized_name == "аргун"]
+            others = [
+                e
+                for e in self._entries
+                if e.group_id == "аргун" and e.kind == "settlement" and e.normalized_name != "аргун"
+            ]
+            others.sort(key=lambda e: (e.last_mentioned_on is None, e.display_name.casefold()))
+            return tuple([*argun_city, *others])
+
+        district_entry = [
+            e for e in self._entries if e.kind == "district" and e.group_id == territory_id
+        ]
+        settlements = [
+            e for e in self._entries if e.kind == "settlement" and e.group_id == territory_id
+        ]
+        settlements.sort(key=lambda e: (e.last_mentioned_on is None, e.display_name.casefold()))
+        return tuple([*district_entry, *settlements])
+
+    def entries_for_city_district(self, district_id: str) -> tuple[ZoneCatalogEntry, ...]:
+        """Возвращает сам район Грозного и все улицы внутри него."""
+        district_entry = [
+            e for e in self._entries if e.kind == "district" and e.map_id == district_id
+        ]
+        streets = [
+            e for e in self._entries if e.kind == "street" and e.group_id == district_id
+        ]
+        streets.sort(key=lambda e: (e.last_mentioned_on is None, e.display_name.casefold()))
+        return tuple([*district_entry, *streets])
 
     def search(self, query: str, *, kind: str | None = None) -> ZoneSearchResult:
         normalized_query = normalize_zone_term(query)

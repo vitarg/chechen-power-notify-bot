@@ -18,7 +18,10 @@ from app.bot.keyboards import (
     broadcast_confirm_keyboard,
     start_keyboard,
     zone_catalog_keyboard,
+    zone_city_district_keyboard,
     zone_subscriptions_keyboard,
+    zone_territories_keyboard,
+    zone_territory_detail_keyboard,
 )
 from app.bot.states import AddAddress, BroadcastFlow, ZoneSubscription
 from app.db import repositories as repo
@@ -284,6 +287,137 @@ async def zone_kind_filter(callback: CallbackQuery, state: FSMContext, container
             active_kind=next_kind,
         )
     )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:tree")
+@user_router.callback_query(ZoneSubscription.waiting_for_search, F.data == "zone:tree")
+async def zone_tree(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    catalog = await _load_zone_catalog(container)
+    territories = catalog.territories()
+    if not territories:
+        await callback.answer("Справочник территорий пуст.", show_alert=True)
+        return
+    await state.set_state(ZoneSubscription.waiting_for_selection)
+    await state.update_data(zone_view="tree", zone_page=0, zone_territory=None, zone_city_district=None)
+    await callback.message.edit_text(
+        "Выберите территорию — Грозный (с районами и улицами) или муниципальный район:",
+        reply_markup=zone_territories_keyboard(territories, page=0),
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:tpage:"))
+async def zone_tree_page(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    catalog = await _load_zone_catalog(container)
+    territories = catalog.territories()
+    page = int(callback.data.rsplit(":", 1)[1])
+    if not territories or page < 0 or page * 9 >= len(territories):
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    await state.update_data(zone_view="tree", zone_page=page)
+    await callback.message.edit_reply_markup(reply_markup=zone_territories_keyboard(territories, page=page))
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:t:"))
+async def zone_territory_open(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    territory_id = callback.data.split(":", 2)[2]
+    catalog = await _load_zone_catalog(container)
+    territory = next((item for item in catalog.territories() if item.id == territory_id), None)
+    entries = catalog.entries_for_territory(territory_id)
+    if territory is None or not entries:
+        await callback.answer("Территория не найдена.", show_alert=True)
+        return
+    await state.update_data(
+        zone_view="territory",
+        zone_territory=territory_id,
+        zone_city_district=None,
+        zone_page=0,
+    )
+    city_districts = catalog.city_districts() if territory_id == "грозный" else ()
+    prompt = (
+        f"{territory.name}\nВыберите район Грозного (чтобы открыть улицы) или нажмите ➕ для подписки:"
+        if territory_id == "грозный"
+        else f"{territory.name}\nПодпишитесь на весь район или выберите конкретный населённый пункт:"
+    )
+    await callback.message.edit_text(
+        prompt,
+        reply_markup=zone_territory_detail_keyboard(
+            entries,
+            page=0,
+            territory_id=territory_id,
+            city_districts=city_districts,
+        ),
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:tdpage:"))
+async def zone_territory_page(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    data = await state.get_data()
+    territory_id = data.get("zone_territory")
+    if not territory_id:
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    catalog = await _load_zone_catalog(container)
+    entries = catalog.entries_for_territory(str(territory_id))
+    page = int(callback.data.rsplit(":", 1)[1])
+    if not entries or page < 0 or page * 8 >= len(entries):
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    await state.update_data(zone_page=page)
+    city_districts = catalog.city_districts() if territory_id == "грозный" else ()
+    await callback.message.edit_reply_markup(
+        reply_markup=zone_territory_detail_keyboard(
+            entries,
+            page=page,
+            territory_id=str(territory_id),
+            city_districts=city_districts,
+        )
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:cd:"))
+async def zone_city_district_open(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    district_id = callback.data.split(":", 2)[2]
+    catalog = await _load_zone_catalog(container)
+    entries = catalog.entries_for_city_district(district_id)
+    if not entries:
+        await callback.answer("Район не найден.", show_alert=True)
+        return
+    await state.update_data(
+        zone_view="city_district",
+        zone_territory="грозный",
+        zone_city_district=district_id,
+        zone_page=0,
+    )
+    district_name = entries[0].display_name
+    street_count = sum(1 for item in entries if item.kind == "street")
+    await callback.message.edit_text(
+        f"Грозный · {district_name} (улиц: {street_count})\n"
+        "Можно подписаться на весь район или выбрать конкретную улицу:",
+        reply_markup=zone_city_district_keyboard(entries, page=0),
+    )
+    await callback.answer()
+
+
+@user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data.startswith("zone:cdpage:"))
+async def zone_city_district_page(callback: CallbackQuery, state: FSMContext, container: AppContainer) -> None:
+    data = await state.get_data()
+    district_id = data.get("zone_city_district")
+    if not district_id:
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    catalog = await _load_zone_catalog(container)
+    entries = catalog.entries_for_city_district(str(district_id))
+    page = int(callback.data.rsplit(":", 1)[1])
+    if not entries or page < 0 or page * 8 >= len(entries):
+        await callback.answer("Список устарел. Откройте /zones заново.", show_alert=True)
+        return
+    await state.update_data(zone_page=page)
+    await callback.message.edit_reply_markup(reply_markup=zone_city_district_keyboard(entries, page=page))
     await callback.answer()
 
 
