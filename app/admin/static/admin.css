@@ -129,6 +129,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   background: var(--surface);
   color: var(--ink);
   font: 500 13px/1.2 inherit;
+  text-decoration: none;
   cursor: pointer;
   transition: transform .08s ease, background .15s ease, border-color .15s ease;
 }

@@ -7,6 +7,7 @@
   overflow-wrap: anywhere;
 }
 .subscriptions-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.subscriptions-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .subscriptions-heading button {
   flex: none;
   min-height: 44px;
@@ -15,6 +16,10 @@
   background: var(--surface);
   font-size: 14px;
   font-weight: 600;
+}
+.subscriptions-heading button.subscriptions-admin {
+  background: var(--accent);
+  color: #fff;
 }
 .subscriptions-content {
   flex: 1;

@@ -156,6 +156,17 @@ h1, h2, h3 { line-height: 1.24; }
   white-space: nowrap;
 }
 .subscriptions-label { display: none; }
+.admin-link {
+  flex: none;
+  min-height: 40px;
+  padding: 0 11px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 
 @media (min-width: 480px) {
   .subscriptions-label { display: inline; }

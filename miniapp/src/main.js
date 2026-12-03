@@ -55,14 +55,41 @@ const subscriptions = installSubscriptions({
     startMap();
     updateBackButton();
   },
-  onNavigate: updateBackButton
+  onNavigate: updateBackButton,
+  onOpenAdmin: openAdmin
 });
 function openSubscriptions() {
   setMapInfoOpen(false);
   el('map-screen').hidden = true;
   subscriptions.open();
 }
+function openAdmin() {
+  const raw = initData();
+  if (raw) {
+    try { sessionStorage.setItem('cpn_tma_init_data', raw); } catch {}
+  }
+  location.assign('/admin/' + (location.hash || ''));
+}
+let adminCheckStarted = false;
+async function checkAdminAccess() {
+  if (demo || adminCheckStarted) return;
+  const raw = initData();
+  if (!raw) return;
+  adminCheckStarted = true;
+  try {
+    const res = await fetch('/admin/api/me', {
+      headers: {Authorization: 'tma ' + raw},
+      cache: 'no-store'
+    });
+    if (res.ok) {
+      el('admin-open').hidden = false;
+      subscriptions.setAdminVisible(true);
+      measureMap();
+    }
+  } catch {}
+}
 el('subscriptions-open').addEventListener('click', openSubscriptions);
+el('admin-open').addEventListener('click', openAdmin);
 
 el('context').textContent = demo ? 'Чечня · демоданные' : 'Чечня · Чеченэнерго';
 if (demo) el('schedule-source').textContent = 'Демонстрационное расписание · UTC+3';
@@ -414,6 +441,7 @@ colorScheme.addEventListener('change', applyTheme);
 connectTelegram(webApp => {
   telegram = webApp;
   noticeSubscriptions.show(notices[index]);
+  checkAdminAccess();
   applyTheme();
   telegram.onEvent('themeChanged', applyTheme);
   if (telegram.isVersionAtLeast('6.1')) {
@@ -509,6 +537,7 @@ async function startMap() {
   }
 }
 const view = query.get('view');
+checkAdminAccess();
 if (view === 'subscriptions' || (view !== 'map' && isTelegramLaunch())) {
   openSubscriptions();
 } else {

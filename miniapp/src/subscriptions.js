@@ -23,14 +23,18 @@ function searchText(value) {
   return value.toLocaleLowerCase('ru').replaceAll('ё', 'е').replace(/[\s‐‑‒–—-]+/gu, ' ').trim();
 }
 
-export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate}) {
+export function installSubscriptions({root, load, subscribe, unsubscribe, onClose, onNavigate, onOpenAdmin}) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-heading');
+  const actions = element('div', 'subscriptions-actions');
+  const adminButton = button('Админка', 'subscriptions-admin', () => onOpenAdmin?.());
+  adminButton.hidden = true;
   const backButton = button('Открыть карту', '', back);
+  actions.append(adminButton, backButton);
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
-  bar.append(title, backButton);
+  bar.append(title, actions);
   const search = element('input', 'subscriptions-search');
   search.type = 'search';
   search.placeholder = 'Например, Алхан-Чурт';
@@ -224,6 +228,9 @@ export function installSubscriptions({root, load, subscribe, unsubscribe, onClos
       return refresh();
     },
     back,
+    setAdminVisible(visible) {
+      adminButton.hidden = !visible;
+    },
     get canGoBack() { return adding || dialog.open; },
     get active() { return !root.hidden; }
   };

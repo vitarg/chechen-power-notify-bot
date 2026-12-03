@@ -85,9 +85,20 @@ async function api(path, options = {}) {
   return data;
 }
 
+function getTmaInitData() {
+  const tgData = window.Telegram?.WebApp?.initData;
+  if (tgData) return tgData;
+  const hashData = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
+  if (hashData) return hashData;
+  try {
+    return sessionStorage.getItem('cpn_tma_init_data') || '';
+  } catch {
+    return '';
+  }
+}
+
 async function tryAuthenticate() {
-  const tg = window.Telegram?.WebApp;
-  const initData = tg?.initData;
+  const initData = getTmaInitData();
   if (initData) {
     state.authHeader = `tma ${initData}`;
     try {
@@ -136,6 +147,16 @@ function onAuthenticated(me) {
   $('#auth-screen').hidden = true;
   $('#app').hidden = false;
   $('#logout-btn').hidden = me.authMode !== 'token';
+  const backLink = $('#back-miniapp-btn');
+  if (backLink) {
+    backLink.hidden = false;
+    backLink.href = '/miniapp/' + (location.hash || '');
+  }
+  const tg = window.Telegram?.WebApp;
+  if (me.authMode === 'tma' && tg?.isVersionAtLeast?.('6.1')) {
+    tg.BackButton.onClick(() => location.assign('/miniapp/' + (location.hash || '')));
+    tg.BackButton.show();
+  }
   const modeLabel = me.authMode === 'tma' ? 'Telegram Mini App' : 'Браузер (токен)';
   $('#identity-line').textContent = `${me.displayName} · ${modeLabel}`;
   loadActiveTab(true);
