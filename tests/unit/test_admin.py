@@ -206,6 +206,74 @@ async def test_overview_stats_calculates_channel_popular_zones_and_multi_zone_us
     dist = {item["bucket"]: item["count"] for item in subs["distribution"]}
     assert dist == {"0": 1, "1": 1, "2": 1, "3": 1, "4+": 0}
 
+    by_kind = {item["kind"]: item for item in subs["byKind"]}
+    assert by_kind["settlement"]["count"] == 1
+    assert by_kind["settlement"]["users"] == 1
+    assert by_kind["zone"]["count"] == 5
+    assert by_kind["district"]["count"] == 0
+    assert by_kind["street"]["count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_unmatched_segments_identifies_only_unrecognized_notices(fake_session_factory):
+    from datetime import date
+    from datetime import time as dt_time
+
+    factory, session = fake_session_factory
+    settings = make_settings()
+    bot = AsyncMock()
+    container = AppContainer(settings=settings, session_factory=factory, bot=bot)
+    app = create_app(factory, container=container)
+
+    recognized_district = SimpleNamespace(
+        id=1,
+        event_date=date(2026, 12, 3),
+        starts_at=dt_time(9, 0),
+        ends_at=dt_time(16, 0),
+        duration_text=None,
+        raw_zone="Весь Веденский район",
+        locality=None,
+        landmarks=[],
+    )
+    recognized_street = SimpleNamespace(
+        id=2,
+        event_date=date(2026, 12, 3),
+        starts_at=dt_time(9, 0),
+        ends_at=dt_time(16, 0),
+        duration_text=None,
+        raw_zone="Ахматовский район: ул. Попова",
+        locality="грозный",
+        landmarks=[],
+    )
+    unmatched = SimpleNamespace(
+        id=3,
+        event_date=date(2026, 12, 3),
+        starts_at=dt_time(10, 0),
+        ends_at=None,
+        duration_text="1,5–2 часа",
+        raw_zone="Отдельные объекты ПС-110 кВ Новая",
+        locality=None,
+        landmarks=[],
+    )
+
+    result = admin_service.find_unmatched_segments([recognized_district, recognized_street, unmatched])
+    assert result["scanned"] == 3
+    assert result["unmatchedCount"] == 1
+    assert [item["id"] for item in result["items"]] == [3]
+    assert result["items"][0]["durationText"] == "1,5–2 часа"
+
+    session.scalars = AsyncMock(return_value=[recognized_district, unmatched])
+    async with TestClient(TestServer(app)) as client:
+        resp = await client.get(
+            "/admin/api/unmatched-segments?limit=10",
+            headers={"Authorization": "Bearer super-secret-admin-key"},
+        )
+        assert resp.status == 200
+        body = await resp.json()
+        assert body["scanned"] == 2
+        assert body["unmatchedCount"] == 1
+        assert body["items"][0]["rawZone"] == "Отдельные объекты ПС-110 кВ Новая"
+
 
 @pytest.mark.asyncio
 async def test_log_hub_captures_logs_and_sends_telegram_alerts_with_dedup():

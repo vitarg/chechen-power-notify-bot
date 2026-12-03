@@ -56,6 +56,8 @@ export function installSubscriptions({
   unsubscribe,
   setDistrictMode,
   loadOutageStats,
+  loadSettings,
+  updateSettings,
   onClose,
   onNavigate,
   onOpenAdmin,
@@ -63,12 +65,14 @@ export function installSubscriptions({
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-heading');
   const actions = element('div', 'subscriptions-actions');
+  const settingsButton = button('Настройки', 'subscriptions-stats-btn', openSettings);
+  settingsButton.hidden = !loadSettings;
   const statsButton = button('Рейтинг', 'subscriptions-stats-btn', openStats);
   statsButton.hidden = !loadOutageStats;
   const adminButton = button('Админка', 'subscriptions-admin', () => onOpenAdmin?.());
   adminButton.hidden = true;
   const backButton = button('Открыть карту', '', back);
-  actions.append(statsButton, adminButton, backButton);
+  actions.append(settingsButton, statsButton, adminButton, backButton);
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
@@ -115,7 +119,9 @@ export function installSubscriptions({
   dialog.setAttribute('aria-labelledby', 'zone-example-heading');
   const statsDialog = element('dialog', 'subscriptions-card subscriptions-stats-dialog');
   statsDialog.setAttribute('aria-labelledby', 'zone-stats-heading');
-  root.replaceChildren(content, dialog, statsDialog);
+  const settingsDialog = element('dialog', 'subscriptions-card subscriptions-stats-dialog');
+  settingsDialog.setAttribute('aria-labelledby', 'zone-settings-heading');
+  root.replaceChildren(content, dialog, statsDialog, settingsDialog);
   let data;
   let tree = buildZoneTree([]);
   let savingKey;
@@ -126,6 +132,9 @@ export function installSubscriptions({
   let statsData = null;
   let statsLoading = false;
   let statsError = false;
+  let settingsData = null;
+  let settingsBusy = false;
+  let settingsError = '';
 
   function resetTreePath() {
     selectedTerritoryId = null;
@@ -171,6 +180,7 @@ export function installSubscriptions({
   }
 
   function back() {
+    if (settingsDialog.open) return settingsDialog.close();
     if (statsDialog.open) return statsDialog.close();
     if (dialog.open) return dialog.close();
     if (root.hidden || savingKey) return;
@@ -209,6 +219,98 @@ export function installSubscriptions({
   }
   dialog.addEventListener('close', onNavigate);
   statsDialog.addEventListener('close', onNavigate);
+  settingsDialog.addEventListener('close', onNavigate);
+
+  const QUIET_PRESETS = [
+    ['Выкл', null, null],
+    ['22:00–08:00', 22, 8],
+    ['23:00–07:00', 23, 7],
+    ['21:00–09:00', 21, 9],
+  ];
+
+  function renderSettingsDialog() {
+    const heading = element('h2', '', 'Настройки уведомлений');
+    heading.id = 'zone-settings-heading';
+    const body = element('div', 'subscriptions-stats-list');
+
+    if (settingsBusy && !settingsData) {
+      body.append(element('p', 'subscriptions-muted', 'Загружаем настройки…'));
+    } else if (settingsError && !settingsData) {
+      body.append(element('p', 'subscriptions-muted', settingsError));
+    } else if (settingsData) {
+      const remTitle = element('h3', 'subscriptions-section', 'Утреннее напоминание');
+      const remHint = element('p', 'subscriptions-muted', 'Напоминание в 08:00 в день планового отключения.');
+      const remRow = element('div', 'subscriptions-stats-chips');
+      for (const [val, label] of [[true, 'Включено'], [false, 'Отключено']]) {
+        const chip = button(label, 'subscriptions-filter' + (settingsData.remindersEnabled === val ? ' is-active' : ''), () => {
+          if (settingsData.remindersEnabled === val || settingsBusy) return;
+          saveSettings({remindersEnabled: val});
+        });
+        chip.disabled = settingsBusy;
+        remRow.append(chip);
+      }
+
+      const quietTitle = element('h3', 'subscriptions-section', 'Тихие часы (МСК)');
+      const quietHint = element(
+        'p',
+        'subscriptions-muted',
+        'В тихие часы несрочные уведомления (на будущие дни, напоминания и backfill) приходят без звука. Отключения на сегодня доставляются как обычно.'
+      );
+      const quietRow = element('div', 'subscriptions-stats-chips');
+      for (const [label, start, end] of QUIET_PRESETS) {
+        const active = settingsData.quietHoursStart === start && settingsData.quietHoursEnd === end;
+        const chip = button(label, 'subscriptions-filter' + (active ? ' is-active' : ''), () => {
+          if (active || settingsBusy) return;
+          saveSettings({quietHoursStart: start, quietHoursEnd: end});
+        });
+        chip.disabled = settingsBusy;
+        quietRow.append(chip);
+      }
+
+      body.append(remTitle, remHint, remRow, quietTitle, quietHint, quietRow);
+      if (settingsError) body.append(element('p', 'subscriptions-muted', settingsError));
+    }
+
+    settingsDialog.replaceChildren(
+      heading,
+      body,
+      button('Закрыть', 'subscriptions-primary', () => settingsDialog.close())
+    );
+  }
+
+  async function saveSettings(patch) {
+    if (!updateSettings || settingsBusy) return;
+    settingsBusy = true;
+    settingsError = '';
+    renderSettingsDialog();
+    try {
+      const result = await updateSettings(patch);
+      settingsData = result.settings;
+    } catch (error) {
+      settingsError = failure(error, 'Не удалось сохранить настройки.');
+    } finally {
+      settingsBusy = false;
+      if (settingsDialog.open) renderSettingsDialog();
+    }
+  }
+
+  async function openSettings() {
+    if (!loadSettings) return;
+    settingsError = '';
+    if (!settingsDialog.open) settingsDialog.showModal();
+    settingsBusy = true;
+    renderSettingsDialog();
+    onNavigate();
+    try {
+      const result = await loadSettings();
+      settingsData = result.settings;
+    } catch (error) {
+      settingsError = failure(error, 'Не удалось загрузить настройки.');
+    } finally {
+      settingsBusy = false;
+      if (settingsDialog.open) renderSettingsDialog();
+    }
+  }
 
   function renderStatsDialog() {
     const heading = element('h2', '', 'Частые отключения');
@@ -769,7 +871,7 @@ export function installSubscriptions({
     setAdminVisible(visible) {
       adminButton.hidden = !visible;
     },
-    get canGoBack() { return Boolean(adding || dialog.open || statsDialog.open || selectedTerritoryId || selectedCityDistrictId); },
+    get canGoBack() { return Boolean(adding || dialog.open || statsDialog.open || settingsDialog.open || selectedTerritoryId || selectedCityDistrictId); },
     get active() { return !root.hidden; }
   };
 }

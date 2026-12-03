@@ -16,6 +16,7 @@ from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
 from app.domain import NotificationType, ParsedOutageSegment
 from app.miniapp.snapshot import build_map_snapshot
 from app.services.messages import NOTIFICATION_LABELS, format_segment_message
+from app.services.notification_prefs import is_silent_delivery, should_skip_notification
 from app.sources.chechenenergo import ChechenenergoClient
 from app.subscriptions.zones import segment_subscription_match
 
@@ -175,6 +176,8 @@ class SyncService:
         zones: list[UserZoneSubscription],
         notification_type: NotificationType,
     ) -> int:
+        if should_skip_notification(user, notification_type):
+            return 0
         titles = [address.title for address in addresses]
         match = segment_subscription_match(repo._segment_to_domain(segment))
         zone_names = [
@@ -195,10 +198,14 @@ class SyncService:
         if notification is None:
             return 0
         kind = NOTIFICATION_LABELS[notification_type]
+        now = datetime.now(self.settings.tz)
+        silent = is_silent_delivery(user, segment, notification_type, now)
+        send_kwargs = {"disable_notification": True} if silent else {}
         try:
             await self.bot.send_message(
                 user.telegram_id,
                 format_segment_message(segment, titles, zone_names, kind=kind),
+                **send_kwargs,
             )
         except TelegramForbiddenError:
             user.is_active = False

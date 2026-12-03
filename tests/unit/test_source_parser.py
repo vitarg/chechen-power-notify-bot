@@ -165,3 +165,68 @@ async def test_consistent_calendar_pages_and_explicit_empty_calendar_are_complet
 async def test_incomplete_calendar_response_does_not_publish_a_successful_snapshot(pages):
     with pytest.raises(ValueError):
         await _fetch_pages(pages)
+
+
+async def test_backup_telegram_channel_parses_preview_html_and_cross_checks_site() -> None:
+    from app.domain import ParsedEvent
+    from app.sources.telegram_channel import (
+        TelegramChannelSource,
+        cross_check_with_site_events,
+        normalize_channel_username,
+        parse_channel_html,
+    )
+
+    assert normalize_channel_username("@chechenenergo_official") == "chechenenergo_official"
+    assert normalize_channel_username("https://t.me/s/chechenenergo_official/") == "chechenenergo_official"
+    with pytest.raises(ValueError):
+        normalize_channel_username("not a valid channel!")
+
+    html = """
+    <div class="tgme_widget_message" data-post="chechenenergo/101">
+      <div class="tgme_widget_message_text">
+        Плановые ограничения на 04.12.2026:<br>
+        с 09:00 до 16:00 — Веденский район: с. Дарго, с. Белгатой
+      </div>
+      <time datetime="2026-12-03T12:00:00+00:00"></time>
+    </div>
+    <div class="tgme_widget_message" data-post="chechenenergo/102">
+      <div class="tgme_widget_message_text">Уважаемые абоненты, оплатите счета вовремя.</div>
+      <time datetime="2026-12-03T13:00:00+00:00"></time>
+    </div>
+    """
+
+    def respond(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=html)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        source = TelegramChannelSource("@chechenenergo", client=http)
+        posts = await source.fetch_posts()
+
+    assert len(posts) == 2
+    assert posts[0].post_id == "101"
+    assert posts[0].url == "https://t.me/chechenenergo/101"
+    assert posts[0].event_date == date(2026, 12, 4)
+    assert len(posts[0].segments) == 1
+    assert posts[0].segments[0].district == "веденский"
+    assert posts[1].segments == []
+
+    # Parse direct HTML too and cross-check against a site event on Dec 3
+    parsed_direct = parse_channel_html(html, "chechenenergo")
+    site_event = ParsedEvent(
+        external_id="1",
+        title="Ограничения 03.12.2026",
+        url="https://chechenenergo.ru/event/1/",
+        rest_url=None,
+        published_at=None,
+        modified_at=None,
+        event_date=date(2026, 12, 3),
+        raw_text="с 09:00 до 16:00 — с. Валерик",
+        content_hash="h",
+        segments=parse_segments(date(2026, 12, 3), "с 09:00 до 16:00 — с. Валерик"),
+    )
+    report = cross_check_with_site_events(parsed_direct, [site_event])
+    assert report.total_posts == 2
+    assert report.outage_posts == 1
+    assert report.dates_only_in_channel == (date(2026, 12, 4),)
+    assert report.dates_only_on_site == (date(2026, 12, 3),)
+    assert report.matched_dates == ()

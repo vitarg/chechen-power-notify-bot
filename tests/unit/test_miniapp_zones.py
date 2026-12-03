@@ -3,6 +3,7 @@ import json
 import time
 from datetime import date
 from datetime import time as local_time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -285,3 +286,63 @@ async def test_public_miniapp_stats_endpoint_validates_period_and_caches(api, mo
     assert "max-age=300" in ok.headers["Cache-Control"]
     assert (await ok.json())["period"] == "30d"
     fake_stats.assert_awaited_once()
+
+
+async def test_miniapp_settings_endpoint_reads_validates_and_updates(api, monkeypatch):
+    client, _, _ = api
+    stored = SimpleNamespace(reminders_enabled=True, quiet_hours_start=None, quiet_hours_end=None)
+    monkeypatch.setattr(web.repo, "get_user_by_telegram_id", AsyncMock(return_value=stored))
+    monkeypatch.setattr(web.repo, "upsert_user", AsyncMock(return_value=stored))
+
+    async def fake_update(
+        session,
+        user,
+        *,
+        reminders_enabled=None,
+        quiet_hours_start=None,
+        quiet_hours_end=None,
+        update_quiet_hours=False,
+    ):
+        del session
+        if reminders_enabled is not None:
+            user.reminders_enabled = reminders_enabled
+        if update_quiet_hours:
+            user.quiet_hours_start = quiet_hours_start
+            user.quiet_hours_end = quiet_hours_end
+        return user
+
+    monkeypatch.setattr(web.repo, "update_user_notification_settings", fake_update)
+
+    assert (await client.get("/miniapp/api/settings")).status == 401
+    initial = await client.get("/miniapp/api/settings", headers=headers())
+    assert initial.status == 200
+    assert await initial.json() == {
+        "settings": {"remindersEnabled": True, "quietHoursStart": None, "quietHoursEnd": None}
+    }
+
+    invalid = await client.patch(
+        "/miniapp/api/settings",
+        headers=headers(),
+        json={"quietHoursStart": 22, "quietHoursEnd": 22},
+    )
+    assert invalid.status == 400
+
+    updated = await client.patch(
+        "/miniapp/api/settings",
+        headers=headers(),
+        json={"remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8},
+    )
+    assert updated.status == 200
+    assert await updated.json() == {
+        "settings": {"remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8}
+    }
+
+    cleared = await client.patch(
+        "/miniapp/api/settings",
+        headers=headers(),
+        json={"quietHoursStart": None, "quietHoursEnd": None},
+    )
+    assert cleared.status == 200
+    assert await cleared.json() == {
+        "settings": {"remindersEnabled": False, "quietHoursStart": None, "quietHoursEnd": None}
+    }

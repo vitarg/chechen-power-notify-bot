@@ -212,6 +212,42 @@ async function loadOutageStats() {
   renderOutageStats();
 }
 
+function renderUnmatchedSegments(data) {
+  const pillEl = $('#unmatched-segments-pill');
+  const listEl = $('#unmatched-segments-list');
+  if (!pillEl || !listEl) return;
+  pillEl.textContent = `Найдено: ${fmtNum(data.unmatchedCount)} из ${fmtNum(data.scanned)}`;
+  const items = data.items || [];
+  if (!items.length) {
+    listEl.innerHTML = '<p class="muted">Все недавние активные участки успешно распознаны по справочнику.</p>';
+    return;
+  }
+  listEl.innerHTML = items.map((seg) => {
+    const timeRange = seg.endsAt
+      ? `${seg.startsAt}–${seg.endsAt}`
+      : `${seg.startsAt || ''} (${seg.durationText || 'без конца'})`;
+    const fallbackParts = [];
+    if (seg.locality) fallbackParts.push(`locality: ${seg.locality}`);
+    if (seg.landmarks?.length) fallbackParts.push(`landmarks: ${seg.landmarks.join(', ')}`);
+    const meta = fallbackParts.length ? `<div class="muted">${esc(fallbackParts.join(' · '))}</div>` : '';
+    return `
+      <div class="check-item">
+        <div class="check-top">
+          <strong>${esc(seg.eventDate || '—')} · ${esc(timeRange)}</strong>
+          ${seg.id ? `<span class="pill">#${fmtNum(seg.id)}</span>` : ''}
+        </div>
+        <div>${esc(seg.rawZone)}</div>
+        ${meta}
+      </div>
+    `;
+  }).join('');
+}
+
+async function loadUnmatchedSegments() {
+  const data = await api('/admin/api/unmatched-segments?limit=20');
+  renderUnmatchedSegments(data);
+}
+
 async function copyOutageStatsForChannel() {
   const data = state.outageStats;
   if (!data) return;
@@ -243,6 +279,7 @@ async function loadOverview(refresh = false) {
   const data = await api(`/admin/api/overview${refresh ? '?refresh=1' : ''}`);
   state.overview = data;
   loadOutageStats().catch(() => {});
+  loadUnmatchedSegments().catch(() => {});
 
   const dot = $('#source-dot');
   dot.className = 'brand-dot ' + (data.source?.status === 'success' ? 'ok' : data.source ? 'err' : '');
@@ -305,6 +342,22 @@ async function loadOverview(refresh = false) {
           <span class="bar-val"><strong>${fmtNum(z.subscribers)}</strong> · ${z.sharePct}%</span>
         </div>
         <div class="bar-track"><div class="bar-fill" style="width:${Math.max(3, (z.subscribers / maxCount) * 100)}%"></div></div>
+      </div>
+    `).join('');
+  }
+
+  // Подписки по категориям
+  const kindsEl = $('#subscription-kinds-list');
+  if (kindsEl) {
+    const kinds = subs.byKind || [];
+    const maxKind = Math.max(1, ...kinds.map((k) => k.count));
+    kindsEl.innerHTML = kinds.map((k) => `
+      <div class="bar-row">
+        <div class="bar-top">
+          <span class="bar-name">${esc(k.label)}</span>
+          <span class="bar-val"><strong>${fmtNum(k.count)}</strong> · ${k.sharePct}% (${fmtNum(k.users)} чел.)</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${k.count ? Math.max(3, (k.count / maxKind) * 100) : 0}%"></div></div>
       </div>
     `).join('');
   }

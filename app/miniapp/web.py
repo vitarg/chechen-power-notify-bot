@@ -22,6 +22,7 @@ from app.jobs.scheduler import source_sync_trigger
 from app.miniapp.snapshot import snapshot_districts
 from app.miniapp.streets import with_notice_streets
 from app.services.container import AppContainer
+from app.services.notification_prefs import serialize_notification_settings, validate_quiet_hours
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
 from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
@@ -106,20 +107,26 @@ def create_app(
             }
         )
 
-    async def zones(request: web.Request) -> web.Response:
+    def _auth_tma(request: web.Request):
         scheme, _, raw = request.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "tma" or not raw:
-            return _json({"error": "unauthorized"}, status=401)
+            return None, _json({"error": "unauthorized"}, status=401)
         if container is None:
-            return _json({"error": "source_unavailable"}, status=503)
+            return None, _json({"error": "source_unavailable"}, status=503)
         try:
             launch = safe_parse_webapp_init_data(container.settings.bot_token, raw)
         except (TypeError, ValueError):
-            return _json({"error": "unauthorized"}, status=401)
+            return None, _json({"error": "unauthorized"}, status=401)
         age = datetime.now(MOSCOW).timestamp() - launch.auth_date.timestamp()
         if launch.user is None or not -60 <= age <= timedelta(days=1).total_seconds():
-            return _json({"error": "unauthorized"}, status=401)
-        telegram_user = launch.user
+            return None, _json({"error": "unauthorized"}, status=401)
+        return launch.user, None
+
+    async def zones(request: web.Request) -> web.Response:
+        telegram_user, auth_error = _auth_tma(request)
+        if auth_error is not None:
+            return auth_error
+        assert container is not None and telegram_user is not None
         key = None
         requested_mode = None
         if request.method in {"POST", "DELETE", "PATCH"}:
@@ -229,6 +236,68 @@ def create_app(
             return _json({"subscription": subscription, "backfillPending": True})
         return _json({"subscription": subscription})
 
+    async def user_settings(request: web.Request) -> web.Response:
+        telegram_user, auth_error = _auth_tma(request)
+        if auth_error is not None:
+            return auth_error
+        assert container is not None and telegram_user is not None
+        if request.method == "GET":
+            try:
+                async with container.session_factory() as session:
+                    user = await repo.get_user_by_telegram_id(session, telegram_user.id)
+            except (OSError, PostgresError, SQLAlchemyError):
+                logger.warning("Cannot load mini app user settings", exc_info=True)
+                return _json({"error": "source_unavailable"}, status=503)
+            return _json({"settings": serialize_notification_settings(user)})
+
+        try:
+            payload = await request.json()
+        except ValueError:
+            return _json({"error": "invalid_settings"}, status=400)
+        if not isinstance(payload, dict):
+            return _json({"error": "invalid_settings"}, status=400)
+
+        reminders_enabled = None
+        if "remindersEnabled" in payload:
+            if not isinstance(payload["remindersEnabled"], bool):
+                return _json({"error": "invalid_settings"}, status=400)
+            reminders_enabled = payload["remindersEnabled"]
+
+        update_quiet = "quietHoursStart" in payload or "quietHoursEnd" in payload
+        quiet_start = None
+        quiet_end = None
+        if update_quiet:
+            try:
+                quiet_start, quiet_end = validate_quiet_hours(
+                    payload.get("quietHoursStart"),
+                    payload.get("quietHoursEnd"),
+                )
+            except ValueError:
+                return _json({"error": "invalid_quiet_hours"}, status=400)
+
+        try:
+            async with container.session_factory() as session:
+                user = await repo.upsert_user(
+                    session,
+                    telegram_id=telegram_user.id,
+                    first_name=telegram_user.first_name,
+                    username=telegram_user.username,
+                )
+                await repo.update_user_notification_settings(
+                    session,
+                    user,
+                    reminders_enabled=reminders_enabled,
+                    quiet_hours_start=quiet_start,
+                    quiet_hours_end=quiet_end,
+                    update_quiet_hours=update_quiet,
+                )
+                result = serialize_notification_settings(user)
+                await session.commit()
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Cannot update mini app user settings", exc_info=True)
+            return _json({"error": "source_unavailable"}, status=503)
+        return _json({"settings": result})
+
     async def stats(request: web.Request) -> web.Response:
         try:
             days = parse_stats_period(request.query.get("days"))
@@ -264,6 +333,8 @@ def create_app(
 
     app.router.add_get("/miniapp/api/outages", outages)
     app.router.add_get("/miniapp/api/stats", stats)
+    app.router.add_get("/miniapp/api/settings", user_settings, allow_head=False)
+    app.router.add_patch("/miniapp/api/settings", user_settings)
     app.router.add_get("/miniapp/api/zones", zones, allow_head=False)
     app.router.add_post("/miniapp/api/zones", zones)
     app.router.add_patch("/miniapp/api/zones", zones)

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     Time,
@@ -41,6 +42,9 @@ class User(TimestampMixin, Base):
     first_name: Mapped[str | None] = mapped_column(String(255))
     username: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    quiet_hours_start: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    quiet_hours_end: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
 
     addresses: Mapped[list[UserAddress]] = relationship(
         back_populates="user",

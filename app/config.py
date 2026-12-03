@@ -31,10 +31,11 @@ class Settings(BaseSettings):
     miniapp_port: int = Field(default=8080, ge=1, le=65535, alias="MINIAPP_PORT")
     admin_token: str | None = Field(default=None, alias="ADMIN_TOKEN")
     channel_id: str | None = Field(default=None, alias="CHANNEL_ID")
+    backup_telegram_channel: str | None = Field(default=None, alias="BACKUP_TELEGRAM_CHANNEL")
     admin_log_chat_id: int | None = Field(default=None, alias="ADMIN_LOG_CHAT_ID")
     admin_notify_events: bool = Field(default=True, alias="ADMIN_NOTIFY_EVENTS")
 
-    @field_validator("admin_token", "channel_id", mode="before")
+    @field_validator("admin_token", "channel_id", "backup_telegram_channel", mode="before")
     @classmethod
     def parse_optional_str(cls, value: object) -> str | None:
         if value is None:

@@ -330,9 +330,27 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
             return _json({"error": "db_error"}, status=503)
         return _json(data)
 
+    async def unmatched_segments(request: web.Request) -> web.Response:
+        _, error = authenticate_admin(request, container)
+        if error:
+            return error
+        assert container is not None
+        try:
+            limit = int(request.query.get("limit", "30"))
+        except ValueError:
+            limit = 30
+        try:
+            async with container.session_factory() as session:
+                data = await admin_service.list_unmatched_segments(session, limit=limit)
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Failed to list unmatched segments", exc_info=True)
+            return _json({"error": "db_error"}, status=503)
+        return _json(data)
+
     app.router.add_get("/admin/api/me", me)
     app.router.add_get("/admin/api/overview", overview)
     app.router.add_get("/admin/api/outage-stats", outage_stats)
+    app.router.add_get("/admin/api/unmatched-segments", unmatched_segments)
     app.router.add_get("/admin/api/timeseries", timeseries)
     app.router.add_get("/admin/api/users", users)
     app.router.add_get("/admin/api/logs", logs)

@@ -94,6 +94,7 @@ async function buildDemoZones() {
 export function createZoneApi({demo, initData}) {
   let demoData;
   let demoSubscriptions = [];
+  let demoSettings = {remindersEnabled: true, quietHoursStart: null, quietHoursEnd: null};
   let cached = null;
   let inflight = null;
   const listeners = new Set();
@@ -234,6 +235,49 @@ export function createZoneApi({demo, initData}) {
         const url = new URL('api/stats?days=' + encodeURIComponent(String(days)), document.baseURI);
         const result = await fetch(url, {headers: {Accept: 'application/json'}, signal: controller.signal});
         if (!result.ok) throw Object.assign(new Error('Stats request failed'), {status: result.status});
+        return await result.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async loadSettings() {
+      if (demo) return {settings: {...demoSettings}};
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const result = await fetch(new URL('api/settings', document.baseURI), {
+          headers: {Accept: 'application/json', Authorization: 'tma ' + initData()},
+          cache: 'no-store',
+          redirect: 'error',
+          signal: controller.signal,
+        });
+        if (!result.ok) throw Object.assign(new Error('Settings request failed'), {status: result.status});
+        return await result.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async updateSettings(patch) {
+      if (demo) {
+        demoSettings = {...demoSettings, ...patch};
+        return {settings: {...demoSettings}};
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const result = await fetch(new URL('api/settings', document.baseURI), {
+          method: 'PATCH',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            Authorization: 'tma ' + initData(),
+          },
+          cache: 'no-store',
+          redirect: 'error',
+          body: JSON.stringify(patch),
+          signal: controller.signal,
+        });
+        if (!result.ok) throw Object.assign(new Error('Settings update failed'), {status: result.status});
         return await result.json();
       } finally {
         clearTimeout(timer);

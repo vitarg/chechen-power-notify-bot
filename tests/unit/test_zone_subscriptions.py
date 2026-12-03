@@ -577,3 +577,115 @@ def test_address_wizard_suggests_exact_catalog_entries_without_guessing() -> Non
     typo = suggest_zones_for_address("Алхан Чурд", catalog)
     assert typo.entries == ()
     assert "не угадывает" in format_address_suggestions(typo.raw_text, typo.entries)
+
+
+def test_notification_preferences_reminders_and_quiet_hours() -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    import pytest
+
+    from app.bot.handlers import format_notification_settings
+    from app.bot.keyboards import notification_settings_keyboard
+    from app.domain import NotificationType
+    from app.services.notification_prefs import (
+        is_in_quiet_hours,
+        is_silent_delivery,
+        should_skip_notification,
+        validate_quiet_hours,
+    )
+
+    tz = ZoneInfo("Europe/Moscow")
+    assert validate_quiet_hours(None, None) == (None, None)
+    assert validate_quiet_hours(22, 8) == (22, 8)
+    with pytest.raises(ValueError):
+        validate_quiet_hours(22, 22)
+    with pytest.raises(ValueError):
+        validate_quiet_hours(22, None)
+
+    assert is_in_quiet_hours(23, 22, 8) is True
+    assert is_in_quiet_hours(7, 22, 8) is True
+    assert is_in_quiet_hours(8, 22, 8) is False
+    assert is_in_quiet_hours(14, 22, 8) is False
+    assert is_in_quiet_hours(14, 13, 15) is True
+    assert is_in_quiet_hours(16, 13, 15) is False
+
+    user_muted = SimpleNamespace(reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8)
+    assert should_skip_notification(user_muted, NotificationType.REMINDER) is True
+    assert should_skip_notification(user_muted, NotificationType.INITIAL) is False
+
+    late_night = datetime(2026, 12, 3, 23, 15, tzinfo=tz)
+    today_seg = segment(event_date=date(2026, 12, 3))
+    tomorrow_seg = segment(event_date=date(2026, 12, 4))
+    # Urgent today INITIAL/UPDATE stays audible; future INITIAL, BACKFILL, REMINDER are silent
+    assert is_silent_delivery(user_muted, today_seg, NotificationType.INITIAL, late_night) is False
+    assert is_silent_delivery(user_muted, tomorrow_seg, NotificationType.INITIAL, late_night) is True
+    assert is_silent_delivery(user_muted, today_seg, NotificationType.BACKFILL, late_night) is True
+    assert is_silent_delivery(user_muted, today_seg, NotificationType.REMINDER, late_night) is True
+
+    text = format_notification_settings(reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8)
+    assert "отключены" in text and "22:00–08:00" in text
+    kb = notification_settings_keyboard(reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8)
+    assert kb.inline_keyboard[0][0].callback_data == "settings:reminders"
+    assert any("✓ 22:00–08:00" in btn.text for btn in kb.inline_keyboard[1])
+
+
+async def test_sync_service_respects_reminders_toggle_and_quiet_hours(monkeypatch) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from app.config import Settings
+    from app.domain import NotificationType
+    from app.services import sync as sync_module
+    from app.services.sync import SyncService
+
+    tz = ZoneInfo("Europe/Moscow")
+    settings = Settings(
+        BOT_TOKEN="123:test",
+        DATABASE_URL="postgresql+asyncpg://u:p@127.0.0.1:5432/db",
+    )
+    bot = AsyncMock()
+    service = SyncService(settings=settings, session_factory=Mock(), bot=bot)
+    session = AsyncMock()
+
+    seg = SimpleNamespace(
+        id=10,
+        event_date=date(2026, 12, 4),
+        starts_at=time(9, 0),
+        ends_at=time(16, 0),
+        duration_text=None,
+        raw_zone="Весь Веденский район",
+        normalized_zone="весь веденский район",
+        district="веденский",
+        locality=None,
+        streets=[],
+        landmarks=[],
+        segment_hash="h",
+        version=1,
+    )
+    sub = UserZoneSubscription(id=1, display_name="Веденский район", normalized_name="district:веденский")
+    user_no_rem = SimpleNamespace(
+        id=1, telegram_id=101, is_active=True, reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8
+    )
+
+    create_notif = AsyncMock(return_value=SimpleNamespace(id=1))
+    monkeypatch.setattr(sync_module.repo, "create_notification", create_notif)
+
+    # Disabled reminders skip before creating a DB notification
+    sent = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.REMINDER)
+    assert sent == 0
+    create_notif.assert_not_awaited()
+    bot.send_message.assert_not_awaited()
+
+    # Backfill during quiet hours sends silently (disable_notification=True)
+    fixed_now = datetime(2026, 12, 3, 23, 30, tzinfo=tz)
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed_now
+
+    monkeypatch.setattr(sync_module, "datetime", FixedDateTime)
+    sent_backfill = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.BACKFILL)
+    assert sent_backfill == 1
+    assert bot.send_message.await_args.kwargs.get("disable_notification") is True

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
 from app.bot.commands import MINIAPP_BUTTON_TEXT
+from app.services.notification_prefs import QUIET_HOURS_PRESETS
 from app.subscriptions.catalog import ZoneCatalogEntry, ZoneTerritory
 from app.subscriptions.reference import district_subscription_mode
 
@@ -307,6 +308,39 @@ def zone_subscriptions_keyboard(subscriptions: Sequence) -> InlineKeyboardMarkup
                     )
                 ]
             )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def notification_settings_keyboard(
+    *,
+    reminders_enabled: bool,
+    quiet_hours_start: int | None,
+    quiet_hours_end: int | None,
+) -> InlineKeyboardMarkup:
+    reminder_label = (
+        "🔔 Утреннее напоминание (08:00): Вкл"
+        if reminders_enabled
+        else "🔕 Утреннее напоминание (08:00): Выкл"
+    )
+    quiet_row = [
+        InlineKeyboardButton(
+            text=f"✓ {label}" if (quiet_hours_start, quiet_hours_end) == (start, end) else label,
+            callback_data=f"settings:quiet:{start}:{end}",
+        )
+        for label, start, end in QUIET_HOURS_PRESETS
+    ]
+    off_active = quiet_hours_start is None or quiet_hours_end is None
+    rows = [
+        [InlineKeyboardButton(text=reminder_label, callback_data="settings:reminders")],
+        quiet_row,
+        [
+            InlineKeyboardButton(
+                text="✓ Тихие часы выкл." if off_active else "Выключить тихие часы",
+                callback_data="settings:quiet:off",
+            )
+        ],
+        [InlineKeyboardButton(text="Готово", callback_data="settings:done")],
+    ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

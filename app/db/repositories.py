@@ -54,6 +54,24 @@ async def get_user_by_telegram_id(session: AsyncSession, telegram_id: int) -> Us
     return await session.scalar(select(User).where(User.telegram_id == telegram_id))
 
 
+async def update_user_notification_settings(
+    session: AsyncSession,
+    user: User,
+    *,
+    reminders_enabled: bool | None = None,
+    quiet_hours_start: int | None = None,
+    quiet_hours_end: int | None = None,
+    update_quiet_hours: bool = False,
+) -> User:
+    if reminders_enabled is not None:
+        user.reminders_enabled = reminders_enabled
+    if update_quiet_hours:
+        user.quiet_hours_start = quiet_hours_start
+        user.quiet_hours_end = quiet_hours_end
+    await session.flush()
+    return user
+
+
 async def add_user_address(
     session: AsyncSession,
     *,

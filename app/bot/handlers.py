@@ -16,6 +16,7 @@ from app.bot.keyboards import (
     addresses_keyboard,
     admin_panel_keyboard,
     broadcast_confirm_keyboard,
+    notification_settings_keyboard,
     start_keyboard,
     zone_catalog_keyboard,
     zone_city_district_keyboard,
@@ -29,6 +30,7 @@ from app.db import repositories as repo
 from app.db.models import Broadcast
 from app.services.container import AppContainer
 from app.services.messages import format_history_item, format_interval, source_excerpt
+from app.services.notification_prefs import format_quiet_hours, validate_quiet_hours
 from app.services.sync import SyncService
 from app.subscriptions.address_wizard import suggest_zones_for_address
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, zone_selection_key
@@ -604,6 +606,135 @@ async def delete_address(callback: CallbackQuery, container: AppContainer) -> No
     await callback.message.answer("Адрес удален." if deleted else "Адрес не найден.")
 
 
+def format_notification_settings(
+    *,
+    reminders_enabled: bool,
+    quiet_hours_start: int | None,
+    quiet_hours_end: int | None,
+) -> str:
+    reminder_text = "включены (08:00 в день отключения)" if reminders_enabled else "отключены"
+    quiet_text = format_quiet_hours(quiet_hours_start, quiet_hours_end)
+    return (
+        "Настройки уведомлений\n\n"
+        f"• Утреннее напоминание: {reminder_text}\n"
+        f"• Тихие часы (МСК): {quiet_text}\n\n"
+        "В тихие часы несрочные уведомления (на будущие дни, напоминания и backfill) "
+        "приходят без звука. Срочные отключения на сегодня доставляются как обычно."
+    )
+
+
+@user_router.message(Command("settings"))
+async def settings_command(message: Message, container: AppContainer) -> None:
+    async with container.session_factory() as session:
+        user = await repo.upsert_user(
+            session,
+            telegram_id=message.from_user.id,
+            first_name=message.from_user.first_name,
+            username=message.from_user.username,
+        )
+        await session.commit()
+        reminders_enabled = user.reminders_enabled
+        quiet_start = user.quiet_hours_start
+        quiet_end = user.quiet_hours_end
+    await message.answer(
+        format_notification_settings(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+        reply_markup=notification_settings_keyboard(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+    )
+
+
+@user_router.callback_query(F.data == "settings:reminders")
+async def toggle_reminders_setting(callback: CallbackQuery, container: AppContainer) -> None:
+    async with container.session_factory() as session:
+        user = await repo.upsert_user(
+            session,
+            telegram_id=callback.from_user.id,
+            first_name=callback.from_user.first_name,
+            username=callback.from_user.username,
+        )
+        await repo.update_user_notification_settings(
+            session,
+            user,
+            reminders_enabled=not user.reminders_enabled,
+        )
+        await session.commit()
+        reminders_enabled = user.reminders_enabled
+        quiet_start = user.quiet_hours_start
+        quiet_end = user.quiet_hours_end
+    await callback.message.edit_text(
+        format_notification_settings(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+        reply_markup=notification_settings_keyboard(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+    )
+    await callback.answer("Утренние напоминания включены" if reminders_enabled else "Утренние напоминания отключены")
+
+
+@user_router.callback_query(F.data.startswith("settings:quiet:"))
+async def set_quiet_hours_setting(callback: CallbackQuery, container: AppContainer) -> None:
+    raw = callback.data[len("settings:quiet:") :]
+    if raw == "off":
+        quiet_start, quiet_end = None, None
+    else:
+        parts = raw.split(":")
+        if len(parts) != 2 or not all(p.isdigit() for p in parts):
+            await callback.answer("Неверный интервал", show_alert=True)
+            return
+        try:
+            quiet_start, quiet_end = validate_quiet_hours(int(parts[0]), int(parts[1]))
+        except ValueError:
+            await callback.answer("Неверный интервал", show_alert=True)
+            return
+    async with container.session_factory() as session:
+        user = await repo.upsert_user(
+            session,
+            telegram_id=callback.from_user.id,
+            first_name=callback.from_user.first_name,
+            username=callback.from_user.username,
+        )
+        await repo.update_user_notification_settings(
+            session,
+            user,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+            update_quiet_hours=True,
+        )
+        await session.commit()
+        reminders_enabled = user.reminders_enabled
+    await callback.message.edit_text(
+        format_notification_settings(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+        reply_markup=notification_settings_keyboard(
+            reminders_enabled=reminders_enabled,
+            quiet_hours_start=quiet_start,
+            quiet_hours_end=quiet_end,
+        ),
+    )
+    await callback.answer(f"Тихие часы: {format_quiet_hours(quiet_start, quiet_end)}")
+
+
+@user_router.callback_query(F.data == "settings:done")
+async def finish_settings(callback: CallbackQuery) -> None:
+    await callback.answer("Настройки сохранены")
+    await callback.message.answer("Настройки уведомлений сохранены. Изменить их можно командой /settings.")
+
+
 @user_router.message(Command("history"))
 async def history(message: Message, container: AppContainer) -> None:
     async with container.session_factory() as session:
@@ -620,6 +751,7 @@ async def help_command(message: Message) -> None:
         "Уведомления\n"
         "/zones — выбрать зоны отключений\n"
         "/add_address — подобрать подписки по адресу\n"
+        "/settings — настроить напоминания и тихие часы\n"
         "/history — посмотреть последние уведомления\n\n"
         "Личные данные\n"
         "/delete_me — удалить мои данные"
@@ -841,6 +973,9 @@ def _format_admin_overview(overview: dict) -> str:
     lines.append(
         f"Подписки на зоны: {bot_info['subscribedUsers']} чел. ({subs['totalSubscriptions']} подписок)"
     )
+    by_kind = [item for item in subs.get("byKind", []) if item.get("count")]
+    if by_kind:
+        lines.append("По типам: " + " · ".join(f"{item['label']}: {item['count']}" for item in by_kind))
     lines.append(
         f"Несколько районов (2+): {subs['multiZoneUsers']} чел. ({subs['multiZoneSharePct']}% от подписчиков)"
     )

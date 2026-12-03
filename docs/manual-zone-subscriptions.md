@@ -241,6 +241,10 @@ python scripts/build_places.py --check  # проверить актуально�
 - `DELETE /miniapp/api/zones` — удаление подписки.
 - `GET /miniapp/api/stats?days=30|90|all` — публичный рейтинг самых часто
   отключаемых мест (`Cache-Control: public, max-age=300`).
+- `GET /miniapp/api/settings`, `PATCH /miniapp/api/settings` — настройки
+  уведомлений пользователя (`remindersEnabled`, `quietHoursStart`,
+  `quietHoursEnd`; авторизация `Authorization: tma <initData>`). Та же
+  функциональность доступна в боте через `/settings`.
 
 Старый строковый матчинг пользовательских адресов выключен по умолчанию
 (`LEGACY_ADDRESS_MATCHING_ENABLED=false`) и не должен включаться без отдельного

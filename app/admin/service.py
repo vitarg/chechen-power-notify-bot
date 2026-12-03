@@ -26,7 +26,17 @@ from app.db.models import (
     SourceCheck,
     User,
 )
-from app.subscriptions.reference import DISTRICT_FULL_PREFIX
+from app.sources.district_coverage import district_coverage
+from app.sources.notice_streets import parse_notice_streets
+from app.subscriptions.places import match_notice_places
+from app.subscriptions.reference import DISTRICT_FULL_PREFIX, subscription_kind
+
+_SUBSCRIPTION_KIND_LABELS: tuple[tuple[str, str], ...] = (
+    ("district", "Районы"),
+    ("settlement", "Населённые пункты"),
+    ("street", "Улицы Грозного"),
+    ("zone", "Прочие зоны"),
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,9 +137,11 @@ async def get_overview_stats(
     users_with_addresses = sum(1 for u in users if u.addresses)
     total_addresses = sum(len(u.addresses) for u in users)
 
-    # Распределение подписок по зонам/районам
+    # Распределение подписок по зонам/районам и категориям
     zone_counts: Counter[str] = Counter()
     zone_display_names: dict[str, Counter[str]] = defaultdict(Counter)
+    kind_counts: Counter[str] = Counter()
+    kind_users: dict[str, set[int]] = defaultdict(set)
     pair_counts: Counter[tuple[str, str]] = Counter()
     bucket_counts = {"0": 0, "1": 0, "2": 0, "3": 0, "4+": 0}
     subscribed_users = 0
@@ -162,6 +174,9 @@ async def get_overview_stats(
         for sub in subs:
             zone_counts[sub.normalized_name] += 1
             zone_display_names[sub.normalized_name][sub.display_name] += 1
+            kind = subscription_kind(sub.normalized_name)
+            kind_counts[kind] += 1
+            kind_users[kind].add(user.id)
         if len(unique_norms) >= 2:
             for a, b in combinations(unique_norms[:10], 2):
                 pair_counts[(a, b)] += 1
@@ -190,6 +205,19 @@ async def get_overview_stats(
         }
         for (a, b), count in pair_counts.most_common(8)
         if count >= 1
+    ]
+
+    by_kind = [
+        {
+            "kind": kind,
+            "label": label,
+            "count": kind_counts.get(kind, 0),
+            "users": len(kind_users.get(kind, ())),
+            "sharePct": round((kind_counts.get(kind, 0) / total_subscriptions) * 100, 1)
+            if total_subscriptions
+            else 0.0,
+        }
+        for kind, label in _SUBSCRIPTION_KIND_LABELS
     ]
 
     distribution = [
@@ -279,6 +307,7 @@ async def get_overview_stats(
             "avgPerSubscribedUser": round(total_subscriptions / subscribed_users, 2) if subscribed_users else 0.0,
             "multiZoneUsers": multi_zone_users,
             "multiZoneSharePct": round((multi_zone_users / subscribed_users) * 100, 1) if subscribed_users else 0.0,
+            "byKind": by_kind,
             "distribution": distribution,
             "topZones": top_zones,
             "popularPairs": popular_pairs,
@@ -624,6 +653,60 @@ async def record_metrics_snapshot(
     session.add(snapshot)
     await session.commit()
     return snapshot
+
+
+def find_unmatched_segments(segments: list[Any], *, limit: int = 30) -> dict[str, Any]:
+    """Возвращает недавние сегменты, где не нашлось ни района, ни населённого пункта, ни улицы."""
+    limit = max(1, min(limit, 100))
+    unmatched: list[dict[str, Any]] = []
+    unmatched_count = 0
+    for seg in segments:
+        raw_zone = getattr(seg, "raw_zone", "") or ""
+        if (
+            district_coverage(raw_zone)["districtIds"]
+            or match_notice_places(raw_zone)
+            or parse_notice_streets(raw_zone, include_aliases=True)
+        ):
+            continue
+        unmatched_count += 1
+        if len(unmatched) < limit:
+            starts_at = getattr(seg, "starts_at", None)
+            ends_at = getattr(seg, "ends_at", None)
+            event_date = getattr(seg, "event_date", None)
+            unmatched.append(
+                {
+                    "id": getattr(seg, "id", None),
+                    "eventDate": event_date.isoformat() if event_date else None,
+                    "startsAt": starts_at.strftime("%H:%M") if starts_at else None,
+                    "endsAt": ends_at.strftime("%H:%M") if ends_at else None,
+                    "durationText": getattr(seg, "duration_text", None),
+                    "rawZone": raw_zone,
+                    "locality": getattr(seg, "locality", None),
+                    "landmarks": list(getattr(seg, "landmarks", None) or ()),
+                }
+            )
+    return {
+        "scanned": len(segments),
+        "unmatchedCount": unmatched_count,
+        "items": unmatched,
+    }
+
+
+async def list_unmatched_segments(
+    session: AsyncSession,
+    *,
+    limit: int = 30,
+    scan_limit: int = 300,
+) -> dict[str, Any]:
+    segments = list(
+        await session.scalars(
+            select(OutageSegment)
+            .where(OutageSegment.status == "active")
+            .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
+            .limit(scan_limit)
+        )
+    )
+    return find_unmatched_segments(segments, limit=limit)
 
 
 def _to_tz(dt: datetime, settings: Settings) -> datetime:
