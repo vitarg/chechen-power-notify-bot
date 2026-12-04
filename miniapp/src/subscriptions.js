@@ -64,6 +64,7 @@ export function installSubscriptions({
 }) {
   root.classList.add('subscriptions');
   const bar = element('header', 'subscriptions-heading');
+  const titleRow = element('div', 'subscriptions-title-row');
   const actions = element('div', 'subscriptions-actions');
   const settingsButton = button('Настройки', 'subscriptions-stats-btn', openSettings);
   settingsButton.hidden = !loadSettings;
@@ -72,11 +73,12 @@ export function installSubscriptions({
   const adminButton = button('Админка', 'subscriptions-admin', () => onOpenAdmin?.());
   adminButton.hidden = true;
   const backButton = button('Открыть карту', '', back);
-  actions.append(settingsButton, statsButton, adminButton, backButton);
+  actions.append(settingsButton, statsButton, adminButton);
   const content = element('main', 'subscriptions-content');
   const title = element('h1', '', 'Мои подписки');
   title.tabIndex = -1;
-  bar.append(title, actions);
+  titleRow.append(title, backButton);
+  bar.append(titleRow, actions);
   const search = element('input', 'subscriptions-search');
   search.type = 'search';
   search.placeholder = 'Район, село или улица Грозного';
