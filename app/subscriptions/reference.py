@@ -290,7 +290,16 @@ def reference_registry() -> ReferenceRegistry:
     streets_by_term: dict[str, StreetRecord] = {}
     streets_by_kind_and_name_tmp: dict[tuple[str, str], list[StreetRecord]] = defaultdict(list)
 
-    for raw in streets_data["streets"]:
+    # Additional names explicitly listed under Висаитовский район by Чеченэнерго:
+    # https://chechenenergo.ru/event/ogranicheniya-03-12-2026/
+    notice_names = (
+        "улица Ключевая", "улица Библиотечная", "улица Автоматчиков",
+        "улица Шаптукаева", "улица Изумрудная", "улица Отрадная", "улица Прохладная",
+        "улица Радиальная", "улица Эльзы Кунгаевой",
+        *(f"{n}-й переулок Автоматчиков" for n in range(1, 5)),
+    )
+    notice_streets = ({"name": name, "districtId": "visaitovsky"} for name in notice_names)
+    for raw in (*streets_data["streets"], *notice_streets):
         district_id = raw.get("districtId")
         district_record = districts_by_id.get(district_id)
         if district_record is None or district_record.scope != "city":
@@ -321,6 +330,8 @@ def reference_registry() -> ReferenceRegistry:
         streets.append(record)
         streets_by_term[norm] = record
         streets_by_kind_and_name_tmp[(kind, bare_name)].append(record)
+        if norm == "street:visaitovsky:street:а. д. дукуева":
+            streets_by_kind_and_name_tmp[(kind, "дукуева")].append(record)
 
     streets.sort(key=lambda item: (item.bare_name, item.district_name.casefold(), item.kind))
     streets_by_kind_and_name = {

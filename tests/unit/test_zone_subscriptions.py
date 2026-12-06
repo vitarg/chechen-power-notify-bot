@@ -235,7 +235,7 @@ def test_reference_catalog_contains_all_categories_even_without_saved_outages() 
 
     assert len(catalog.filter_by_kind("district")) == len(registry.districts) == 20
     assert len(catalog.filter_by_kind("settlement")) == len(registry.settlements) == 417
-    assert len(catalog.filter_by_kind("street")) == len(registry.streets) == 1029
+    assert len(catalog.filter_by_kind("street")) == len(registry.streets) == 1042
 
     # Search by alias and bare street name without fuzzy typo matching
     assert catalog.search("катыр-юрт").entries[0].normalized_name == "катар-юрт"
@@ -387,7 +387,7 @@ def test_catalog_hierarchy_territories_and_bot_tree_keyboards() -> None:
     assert territories[0].id == "грозный"
     assert territories[0].district_count == 5
     assert territories[0].settlement_count == 32
-    assert territories[0].street_count == 1029
+    assert territories[0].street_count == 1042
     assert territories[1].id == "аргун"
     assert territories[1].settlement_count == 4
 
@@ -481,6 +481,30 @@ def test_outage_stats_computes_frequency_duration_and_canonical_rankings() -> No
     assert streets["street:visaitovsky:street:тепсаева"]["outages"] == 1
     assert streets["street:visaitovsky:lane:1-й арбатский"]["outages"] == 1
     assert streets["street:visaitovsky:street:пограничная"]["outages"] == 1
+
+
+def test_december_7_city_street_list_matches_subscriptions_with_its_limits() -> None:
+    text = (Path(__file__).parents[1] / "fixtures/chechenenergo_2026_12_07.txt").read_text()
+    [segment] = parse_segments(date(2026, 12, 7), text)
+    match = segment_subscription_match(segment)
+    assert (segment.starts_at, segment.ends_at) == (time(9), time(14))
+    for name in ("а. д. дукуева", "ключевая", "тепсаева"):
+        assert match.matches(f"street:visaitovsky:street:{name}")
+    for number in range(1, 5):
+        assert match.matches(f"street:visaitovsky:lane:{number}-й автоматчиков")
+    assert not match.matches("street:visaitovsky:lane:автоматчиков")
+    assert not match.full_city_districts
+    assert not match.matches("street:visaitovsky:street:дождевая")
+    assert "Янгулбаева; между ул. Библиотечная и Дождевая" in match.reason_for(
+        "street:visaitovsky:street:пограничная"
+    )
+    assert "дома: 108, 110, 112, 113, 120, 121, 125" in match.reason_for("street:visaitovsky:street:библиотечная")
+
+    [without_houses] = parse_segments(date(2026, 12, 7), text.split(", МКД")[0])
+    endpoints = segment_subscription_match(without_houses)
+    for name in ("библиотечная", "дождевая"):
+        assert not endpoints.matches(name)
+        assert not endpoints.matches(f"street:visaitovsky:street:{name}")
 
 
 def test_parenthetical_street_aliases_match_subscriptions_and_card_options() -> None:

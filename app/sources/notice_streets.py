@@ -12,6 +12,7 @@ CITY_DISTRICT_IDS = {
 _DISTRICT = "|".join(CITY_DISTRICT_IDS).replace("-", "[ -]")
 _GROZNY = r"Грозн(?:ый|ого|ом|ому)"
 _CITY_PREFIX = r"(?:г\.\s*|город(?:а|е)?\s+)"
+_STREET_HEADING = re.compile(r"\b(?:часть\s+улиц|улицы)\s+$", re.I)
 _AREA = re.compile(
     rf"\b(?P<district>{_DISTRICT})(?:ий|ого|ом)\s+(?:район(?:а|е)?|р-н)"
     rf"(?:\s+{_CITY_PREFIX}{_GROZNY})?\b"
@@ -62,17 +63,25 @@ def _area_sections(text: str):
     active = False
     district_id = None
     start = 0
+    prefix = ""
     for match in _AREA.finditer(text):
         if active:
-            yield district_id, text[start:match.start()]
+            yield district_id, prefix + text[start:match.start()]
         stem = match["district"]
         clause_start = max(text.rfind(";", 0, match.start()), text.rfind("\n", 0, match.start())) + 1
         excluded = _EXCEPT.search(text, clause_start, match.start())
         active = bool(stem or match["grozny"]) and not excluded
         district_id = CITY_DISTRICT_IDS[stem.casefold().replace(" ", "-")] if stem else None
         start = match.end()
+        prefix = ""
+        if (
+            match["grozny"]
+            and text[start:].lstrip().startswith(":")
+            and _STREET_HEADING.search(text, clause_start, match.start())
+        ):
+            prefix = "улицы"
     if active:
-        yield district_id, text[start:]
+        yield district_id, prefix + text[start:]
 
 
 def _restrict(street: dict | None, detail: str) -> None:
@@ -111,9 +120,10 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
     # Number lists immediately before "пер." enumerate lanes, not houses.
     text = _NUMBERED_LANES.sub(_expand_lanes, text)
     houses = False
+    house_list = False
     last = None
     for clause in re.split(r"[;\n]", text):
-        list_kind = None
+        list_kind = "street" if house_list else None
         list_limit = ""
         exception = _EXCEPT.search(clause)
         included = clause[:exception.start()] if exception else clause
@@ -131,10 +141,11 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
             if re.match(r"^(?:между|от|до)\s", item, re.I):
                 _restrict(last, item)
                 continue
-            building_heading = re.match(r"^МКД\b\s*:?\s*", item, re.I)
+            building_heading = re.match(r"^МКД\b(?:\s+(по улицам))?\s*:?\s*", item, re.I)
             if building_heading:
                 houses = True
-                list_kind = None
+                house_list = bool(building_heading[1])
+                list_kind = "street" if house_list else None
                 item = item[building_heading.end():]
             partial = re.match(r"^(?:часть|частично|участок)\s+", item, re.I)
             partial_text = partial[0].strip() if partial else ""
@@ -147,6 +158,7 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
                 list_limit = partial_text
                 if not building_heading:
                     houses = False
+                    house_list = False
             kind = marker.lastgroup if marker else list_kind
             name = item[marker.end():].lstrip(" :") if marker else item
             limit = _LIMIT.search(name) or _HOUSE_SUFFIX.search(name)
