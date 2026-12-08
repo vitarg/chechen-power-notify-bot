@@ -8,6 +8,7 @@ import districts from './geo/districts.json' with {type: 'json'};
 const VILLAGE_ZOOM = 11;
 const SMALL_PLACE_ZOOM = 13;
 const STREET_DETAIL_ZOOM = 14;
+const COMPACT_STREET_ZOOM = 16;
 
 export const visibleSettlements = ['any',
   ['>=', ['zoom'], SMALL_PLACE_ZOOM],
@@ -24,6 +25,20 @@ const land = themed('#eeeae0', '#222a2e');
 const ink = themed('#464641', '#d4d9d9');
 const waterInk = themed('#496f7b', '#99c7d6');
 const regionalName = ['coalesce', ['get', 'name:ru'], ['get', 'name']];
+const streetTypes = [['улица', 'ул.'], ['переулок', 'пер.']];
+const namedStreets = ['all', ['!=', ['coalesce', regionalName, ''], ''],
+  ['match', ['get', 'class'],
+    ['tertiary', 'minor'], true,
+    'path', ['==', ['get', 'subclass'], 'pedestrian'],
+    'service', ['>=', ['zoom'], COMPACT_STREET_ZOOM],
+    false]];
+const streetLabelLayout = {
+  'symbol-placement': 'line', 'symbol-spacing': 260,
+  'text-font': ['Arial', 'sans-serif'],
+  'text-size': ['interpolate', ['linear'], ['zoom'], STREET_DETAIL_ZOOM, 11, COMPACT_STREET_ZOOM, 12, 18, 13],
+  'text-offset': [0, -0.75], 'text-padding': 3
+};
+const streetLabelPaint = {'text-color': themed('#736b5a', '#a8afb0'), 'text-halo-color': land, 'text-halo-width': 1.6};
 const settlementNames = ['literal', [...new Set(settlements.features.flatMap(({properties}) =>
   [properties.name, properties.registeredName, ...(properties.aliases ?? [])].filter(Boolean)))].sort()];
 const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['within', republic.geometry]]];
@@ -65,6 +80,14 @@ function label(kind, size, color, {minzoom = 0, maxzoom = 24, layout = {}} = {})
     },
     paint: {'text-color': color, 'text-halo-color': land, 'text-halo-width': 1.6}
   };
+}
+
+function compactStreetName(name) {
+  return ['let', 'name', name, ['case', ...streetTypes.flatMap(([type, abbreviation]) => {
+    const index = ['index-of', ` ${type} `, ['concat', ' ', ['downcase', ['var', 'name']], ' ']];
+    return [['>=', index, 0], ['concat', ['slice', ['var', 'name'], 0, index], abbreviation,
+      ['slice', ['var', 'name'], ['+', index, type.length]]]];
+  }), ['var', 'name']]];
 }
 
 export function createMapStyle(theme, baseUrl) {
@@ -279,22 +302,60 @@ export function installStreetDetail(map) {
     map.addLayer({
       id: 'detail-street-names', type: 'symbol', source: 'buildings',
       'source-layer': 'transportation_name', minzoom: STREET_DETAIL_ZOOM,
-      filter: ['all', ['!=', ['coalesce', regionalName, ''], ''],
-        ['match', ['get', 'class'],
-          ['tertiary', 'minor'], true,
-          'path', ['==', ['get', 'subclass'], 'pedestrian'],
-          'service', ['>=', ['zoom'], 16],
-          false]],
+      filter: namedStreets,
       layout: {
-        'symbol-placement': 'line', 'symbol-spacing': 260,
+        ...streetLabelLayout,
         'symbol-sort-key': ['match', ['get', 'class'], 'tertiary', 0, 'minor', 1, 2],
-        'text-field': regionalName, 'text-font': ['Arial', 'sans-serif'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], STREET_DETAIL_ZOOM, 11, 16, 12, 18, 13],
-        'text-offset': [0, -0.75], 'text-padding': 3
+        'text-field': ['step', ['zoom'], regionalName, COMPACT_STREET_ZOOM, compactStreetName(regionalName)]
       },
-      paint: {'text-color': themed('#736b5a', '#a8afb0'), 'text-halo-color': land, 'text-halo-width': 1.6}
+      paint: streetLabelPaint
     }, 'notice-street-names');
+
+    function showCityStreetNames() {
+      if (map.getZoom() < COMPACT_STREET_ZOOM) return;
+      const {lng, lat} = map.getCenter();
+      const [west, south, east, north] = basemap.detailBounds;
+      if (lng < west || lng > east || lat < south || lat > north) return;
+      map.off('moveend', showCityStreetNames);
+      void addCityStreetNames(map);
+    }
+    map.on('moveend', showCityStreetNames);
+    showCityStreetNames();
   }
   map.on('zoom', showDetail);
   showDetail();
+}
+
+async function addCityStreetNames(map) {
+  let removed = false;
+  function onRemove() { removed = true; }
+  map.once('remove', onRemove);
+  let catalog;
+  try {
+    catalog = (await import('../../app/data/grozny_streets.json', {with: {type: 'json'}})).default;
+  } catch (error) {
+    if (!removed) console.warn('Could not load Grozny street names', error);
+    return;
+  } finally {
+    if (!removed) map.off('remove', onRemove);
+  }
+  if (removed) return;
+
+  const features = catalog.streets.filter(({name}) => /(?:^| )(?:улица|переулок)(?: |$)/i.test(name))
+    .map(({name, lines}) => ({
+      type: 'Feature', properties: {name}, geometry: {type: 'MultiLineString', coordinates: lines}
+    }));
+  map.addSource('grozny-street-names', {
+    type: 'geojson', data: {type: 'FeatureCollection', features}, attribution: catalog.attribution
+  });
+  map.addLayer({
+    id: 'grozny-street-names', type: 'symbol', source: 'grozny-street-names', minzoom: COMPACT_STREET_ZOOM,
+    layout: {...streetLabelLayout, 'text-field': compactStreetName(['get', 'name'])}, paint: streetLabelPaint
+  }, 'detail-street-names');
+
+  const names = ['literal', [...new Set(features.map(feature => feature.properties.name))]];
+  const city = {type: 'MultiPolygon', coordinates: districts.features.map(district => district.geometry.coordinates)};
+  map.setFilter('detail-street-names', ['all', namedStreets, ['!', ['all',
+    ['>=', ['zoom'], COMPACT_STREET_ZOOM], ['in', regionalName, names], ['<', ['distance', city], 1]
+  ]]]);
 }

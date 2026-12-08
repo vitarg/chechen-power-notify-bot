@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {stat} from 'node:fs/promises';
 import test from 'node:test';
-import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
+import {createPropertyExpression, featureFilter, latest} from '@maplibre/maplibre-gl-style-spec';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
 import {createMapStyle, installStreetDetail, visibleSettlements} from '../src/map-style.js';
@@ -78,6 +78,15 @@ test('street detail adds residential street and alley names as the map zooms in'
   assert.equal(visible(14, {class: 'minor'}), false);
   assert.equal(visible(15, {class: 'service', name: 'Рубежный переулок'}), false);
   assert.equal(visible(16, {class: 'service', name: 'Рубежный переулок'}), true);
+
+  const expression = createPropertyExpression(streets.layout['text-field'], 'text-field', latest.layout_symbol['text-field']);
+  assert.equal(expression.result, 'success');
+  const caption = (zoom, name) => expression.value.evaluate({zoom}, {type: 2, properties: {name}}).toString();
+  assert.equal(caption(15, 'улица Грибоедова'), 'улица Грибоедова');
+  assert.equal(caption(16, 'улица Грибоедова'), 'ул. Грибоедова');
+  assert.equal(caption(16, 'Больничный переулок'), 'Больничный пер.');
+  assert.equal(caption(17, '1-й переулок Бородина'), '1-й пер. Бородина');
+  assert.equal(caption(18, 'бульвар Эсамбаева'), 'бульвар Эсамбаева');
 });
 
 async function checkTileCoverage(zoom, bounds) {
