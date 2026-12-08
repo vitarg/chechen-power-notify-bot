@@ -7,6 +7,7 @@ import districts from './geo/districts.json' with {type: 'json'};
 
 const VILLAGE_ZOOM = 11;
 const SMALL_PLACE_ZOOM = 13;
+const STREET_DETAIL_ZOOM = 14;
 
 export const visibleSettlements = ['any',
   ['>=', ['zoom'], SMALL_PLACE_ZOOM],
@@ -263,20 +264,37 @@ export function createMapStyle(theme, baseUrl) {
   };
 }
 
-export function installBuildings(map) {
-  const minzoom = 14;
-  function showBuildings() {
-    if (map.getZoom() < minzoom) return;
-    map.off('zoom', showBuildings);
+export function installStreetDetail(map) {
+  function showDetail() {
+    if (map.getZoom() < STREET_DETAIL_ZOOM) return;
+    map.off('zoom', showDetail);
     map.addSource('buildings', {type: 'vector', url: 'https://tiles.openfreemap.org/planet'});
     map.addLayer({
-      id: 'buildings', type: 'fill', source: 'buildings', 'source-layer': 'building', minzoom,
+      id: 'buildings', type: 'fill', source: 'buildings', 'source-layer': 'building', minzoom: STREET_DETAIL_ZOOM,
       paint: {
         'fill-color': themed('#ccbdad', '#455259'),
         'fill-outline-color': themed('#a49381', '#68767c')
       }
     }, 'minor');
+    map.addLayer({
+      id: 'detail-street-names', type: 'symbol', source: 'buildings',
+      'source-layer': 'transportation_name', minzoom: STREET_DETAIL_ZOOM,
+      filter: ['all', ['!=', ['coalesce', regionalName, ''], ''],
+        ['match', ['get', 'class'],
+          ['tertiary', 'minor'], true,
+          'path', ['==', ['get', 'subclass'], 'pedestrian'],
+          'service', ['>=', ['zoom'], 16],
+          false]],
+      layout: {
+        'symbol-placement': 'line', 'symbol-spacing': 260,
+        'symbol-sort-key': ['match', ['get', 'class'], 'tertiary', 0, 'minor', 1, 2],
+        'text-field': regionalName, 'text-font': ['Arial', 'sans-serif'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], STREET_DETAIL_ZOOM, 11, 16, 12, 18, 13],
+        'text-offset': [0, -0.75], 'text-padding': 3
+      },
+      paint: {'text-color': themed('#736b5a', '#a8afb0'), 'text-halo-color': land, 'text-halo-width': 1.6}
+    }, 'notice-street-names');
   }
-  map.on('zoom', showBuildings);
-  showBuildings();
+  map.on('zoom', showDetail);
+  showDetail();
 }

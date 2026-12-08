@@ -4,7 +4,7 @@ import test from 'node:test';
 import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
-import {createMapStyle, visibleSettlements} from '../src/map-style.js';
+import {createMapStyle, installStreetDetail, visibleSettlements} from '../src/map-style.js';
 import municipalities from '../src/geo/municipal-districts.json' with {type: 'json'};
 import {loadSchedule} from '../src/schedule.js';
 
@@ -58,6 +58,26 @@ test('ordinary settlement labels and dots are progressively revealed with zoom',
     const {properties} = towns.find(town => town.properties.name === name);
     assert.equal(townFilter.filter({zoom}, {type: 1, properties}), expected, name);
   }
+});
+
+test('street detail adds residential street and alley names as the map zooms in', () => {
+  const layers = [];
+  installStreetDetail({
+    getZoom: () => 14,
+    on() {}, off() {}, addSource() {},
+    addLayer(layer) { layers.push(layer); },
+  });
+  const buildings = layers.find(layer => layer.id === 'buildings');
+  const streets = layers.find(layer => layer.id === 'detail-street-names');
+  assert.equal(streets.source, buildings.source);
+  assert.equal(streets['source-layer'], 'transportation_name');
+  assert.equal(streets.minzoom, 14);
+  const {filter} = featureFilter(streets.filter, 'layers[detail-street-names].filter');
+  const visible = (zoom, properties) => filter({zoom}, {type: 2, properties});
+  assert.equal(visible(14, {class: 'minor', 'name:ru': 'улица Грибоедова'}), true);
+  assert.equal(visible(14, {class: 'minor'}), false);
+  assert.equal(visible(15, {class: 'service', name: 'Рубежный переулок'}), false);
+  assert.equal(visible(16, {class: 'service', name: 'Рубежный переулок'}), true);
 });
 
 async function checkTileCoverage(zoom, bounds) {

@@ -6,7 +6,7 @@ import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
-import {createMapStyle, installBuildings} from './map-style.js';
+import {createMapStyle, installStreetDetail} from './map-style.js';
 import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
 import {createMapPlacePopup} from './map-place-popup.js';
 import {installSettlementMap, PLACE_HIT_LAYERS} from './settlement-map.js';
@@ -49,7 +49,7 @@ function visiblePadding(container) {
   };
 }
 
-/** The overview is bundled with the Mini App. Building tiles load at street level. */
+/** The overview is bundled with the Mini App. Detailed tiles load at street level. */
 export async function createOutageMap(
   container,
   {theme = 'light', outageStyle, desktopLayout, zoneApi, authenticated, onSelect, onMove, onInteract, onPopupChange} = {}
@@ -121,7 +121,7 @@ export async function createOutageMap(
 
   try {
     await waitForLoad(map);
-    installBuildings(map);
+    installStreetDetail(map);
     const initialZoom = map.getZoom();
     map.addImage('outage-dots-full', renderFullDots(initialZoom, null), {pixelRatio: DOT_TILE_RATIO});
     map.addImage('outage-dots-partial', renderPartialDots(initialZoom, null), {pixelRatio: DOT_TILE_RATIO});
