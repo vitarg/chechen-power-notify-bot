@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {stat} from 'node:fs/promises';
 import test from 'node:test';
+import {featureFilter} from '@maplibre/maplibre-gl-style-spec';
 import basemap from '../src/geo/basemap.json' with {type: 'json'};
 import districts from '../src/geo/districts.json' with {type: 'json'};
-import {createMapStyle} from '../src/map-style.js';
+import {createMapStyle, visibleSettlements} from '../src/map-style.js';
 import municipalities from '../src/geo/municipal-districts.json' with {type: 'json'};
 import {loadSchedule} from '../src/schedule.js';
 
@@ -36,6 +37,26 @@ test('Chechen cities have named point labels throughout the regional and city vi
   assert.equal(names.size, points.length);
   for (const name of ['Грозный', 'Аргун', 'Шали', 'Гудермес', 'Урус-Мартан']) {
     assert.ok(points.some(p => p.properties.name === name && p.geometry.type === 'Point'), name);
+  }
+});
+
+test('ordinary settlement labels and dots are progressively revealed with zoom', () => {
+  const {filter} = featureFilter(visibleSettlements, 'layers[settlements].filter');
+  const visible = (zoom, properties) => filter({zoom}, {type: 1, properties});
+  assert.equal(visible(10.99, {kind: 'village', registeredType: 'село'}), false);
+  assert.equal(visible(11, {kind: 'hamlet', registeredType: 'село'}), true);
+  assert.equal(visible(11, {kind: 'village', registeredType: 'станица'}), true);
+  assert.equal(visible(11, {kind: 'village'}), true);
+  assert.equal(visible(12.99, {kind: 'village', registeredType: 'хутор'}), false);
+  assert.equal(visible(12.99, {kind: 'suburb'}), false);
+  assert.equal(visible(13, {kind: 'hamlet', registeredType: 'хутор'}), true);
+
+  const style = createMapStyle('light', '/miniapp/');
+  const townFilter = featureFilter(style.layers.find(layer => layer.id === 'town-names').filter, 'layers[town-names].filter');
+  const towns = style.sources.towns.data.features;
+  for (const [name, zoom, expected] of [['Шатой', 8, true], ['Толстой-Юрт', 8, true], ['Гойты', 10, false], ['Гойты', 11, true]]) {
+    const {properties} = towns.find(town => town.properties.name === name);
+    assert.equal(townFilter.filter({zoom}, {type: 1, properties}), expected, name);
   }
 });
 

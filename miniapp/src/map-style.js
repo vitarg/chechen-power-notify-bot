@@ -5,6 +5,16 @@ import settlements from './geo/settlements.json' with {type: 'json'};
 import municipalities from './geo/municipal-districts.json' with {type: 'json'};
 import districts from './geo/districts.json' with {type: 'json'};
 
+const VILLAGE_ZOOM = 11;
+const SMALL_PLACE_ZOOM = 13;
+
+export const visibleSettlements = ['any',
+  ['>=', ['zoom'], SMALL_PLACE_ZOOM],
+  ['all', ['>=', ['zoom'], VILLAGE_ZOOM],
+    ['match', ['coalesce', ['get', 'registeredType'], ['get', 'kind']],
+      ['село', 'станица', 'village'], true, false]]
+];
+
 const baseLayer = {source: 'grozny', 'source-layer': 'basemap'};
 const themed = (light, dark) => ['case', ['==', ['global-state', 'theme'], 'dark'], dark, light];
 const scale = (at10, at12, at14) => ['interpolate', ['linear'], ['zoom'], 10, at10, 12, at12, 14, at14];
@@ -17,7 +27,7 @@ const settlementNames = ['literal', [...new Set(settlements.features.flatMap(({p
   [properties.name, properties.registeredName, ...(properties.aliases ?? [])].filter(Boolean)))].sort()];
 const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['within', republic.geometry]]];
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
-const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], 8]];
+const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], VILLAGE_ZOOM]];
 const noticeColor = themed('#d4243e', '#ff4d66');
 const noticeTint = themed('#d4243e', '#e1243e');
 const partialLineColor = themed('#f19a04', '#bd7800');
@@ -111,7 +121,9 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'region-towns', type: 'symbol', source: 'region', 'source-layer': 'place',
-        filter: ['all', ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+        filter: ['all', ['any',
+          ['match', ['get', 'class'], ['city', 'town'], true, false],
+          ['all', ['==', ['get', 'class'], 'village'], ['>=', ['zoom'], VILLAGE_ZOOM]]],
           backgroundPlace(regionalName)],
         layout: {'symbol-sort-key': ['coalesce', ['get', 'rank'], 20],
           'text-field': regionalName, 'text-font': ['Arial', 'sans-serif'],
@@ -216,12 +228,12 @@ export function createMapStyle(theme, baseUrl) {
         minzoom: 12.4,
         layout: {'symbol-placement': 'line', 'symbol-spacing': 300, 'text-offset': [0, -0.65]}
       }),
-      label('other-place', 12, ink, {minzoom: 11.7}),
+      label('other-place', 12, ink, {minzoom: SMALL_PLACE_ZOOM}),
       label('street-point', 10.5, themed('#736b5a', '#a8afb0'), {minzoom: 10.85, maxzoom: 12.4}),
       label('lake-label', 11, waterInk, {minzoom: 11.35, layout: {'text-max-width': 10}}),
-      label('district-place', 12, ink, {minzoom: 10.85}),
+      label('district-place', 12, ink, {minzoom: SMALL_PLACE_ZOOM}),
       label('river-label', scale(11, 12, 14), waterInk),
-      label('place', scale(11.5, 13.5, 15), ink),
+      label('place', scale(11.5, 13.5, 15), ink, {minzoom: VILLAGE_ZOOM}),
       {
         id: 'town-centres', type: 'circle', source: 'towns', filter: visibleTowns,
         paint: {'circle-radius': 2.3, 'circle-color': ink, 'circle-stroke-color': land, 'circle-stroke-width': 1.2}

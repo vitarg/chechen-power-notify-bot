@@ -1,6 +1,7 @@
 import settlements from './geo/settlements.json';
 import towns from './geo/towns.json';
 import {noticePlaces} from './notice-places.js';
+import {visibleSettlements} from './map-style.js';
 import './settlement-map.css';
 
 export const PLACE_HIT_LAYERS = [
@@ -22,23 +23,25 @@ export function installSettlementMap(map, {onPickPlace} = {}) {
   const accent = themed('#ac4129', '#ff967d');
   map.addSource('settlements', {type: 'geojson', data: collection(base)});
   map.addSource('selected-places', {type: 'geojson', data: collection([])});
-  function points(id, source, minzoom, radius, color, stroke) {
-    map.addLayer({id, source, type: 'circle', minzoom, paint: {
+  const ordinary = {source: 'settlements', filter: visibleSettlements};
+  const selected = {source: 'selected-places'};
+  function points(id, layer, radius, color, stroke) {
+    map.addLayer({id, ...layer, type: 'circle', paint: {
       'circle-radius': radius, 'circle-color': color,
       'circle-stroke-color': paper, 'circle-stroke-width': stroke
     }});
   }
-  function names(id, source, color, size, beforeId) {
-    map.addLayer({id, source, type: 'symbol', layout: {
+  function names(id, layer, color, size, beforeId) {
+    map.addLayer({id, ...layer, type: 'symbol', layout: {
       'text-field': ['get', 'name'], 'text-font': ['Arial', 'sans-serif'], 'text-size': size,
       'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 0.6,
       'text-padding': 2
     }, paint: {'text-color': color, 'text-halo-color': paper, 'text-halo-width': 1.5}}, beforeId);
   }
-  points('settlement-dots', 'settlements', 0, ['interpolate', ['linear'], ['zoom'], 6, 1, 10, 2.5], ink, 0.75);
-  names('settlement-names', 'settlements', ink, 12, 'town-centres');
-  points('selected-place-dots', 'selected-places', 0, 5, accent, 2);
-  names('selected-place-names', 'selected-places', accent, 14);
+  points('settlement-dots', ordinary, 2.5, ink, 0.75);
+  names('settlement-names', ordinary, ink, 12, 'town-centres');
+  points('selected-place-dots', selected, 5, accent, 2);
+  names('selected-place-names', selected, accent, 14);
   const picker = document.getElementById('place-picker');
   // Put settlements last so town IDs inherit full settlement properties (including district).
   const catalog = new Map([...towns.features, ...settlements.features].map(place => [String(place.id), place]));
