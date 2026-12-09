@@ -1,0 +1,9 @@
+{
+  "name": "chechen-power-telegram",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-07-14",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "bot.net-sveta.ru", "custom_domain": true }],
+  "observability": { "enabled": false }
+}

@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, HttpUrl, field_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     bot_token: str = Field(alias="BOT_TOKEN")
     telegram_proxy_url: str | None = Field(default=None, alias="TELEGRAM_PROXY_URL")
+    telegram_relay_url: str | None = Field(default=None, alias="TELEGRAM_RELAY_URL")
+    telegram_relay_key: SecretStr | None = Field(default=None, alias="TELEGRAM_RELAY_KEY")
     database_url: str = Field(alias="DATABASE_URL")
     admin_ids: list[int] = Field(default_factory=list, alias="ADMIN_IDS")
     source_api_url: str = Field(
@@ -49,6 +51,16 @@ class Settings(BaseSettings):
         if value is None or str(value).strip() == "":
             return None
         return int(str(value).strip())
+
+    @field_validator("telegram_relay_url", mode="before")
+    @classmethod
+    def parse_telegram_relay_url(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        url = HttpUrl(value.strip())
+        if url.scheme != "https" or url.username or url.password or url.path != "/" or url.query or url.fragment:
+            raise ValueError("TELEGRAM_RELAY_URL must be an HTTPS origin")
+        return str(url).rstrip("/")
 
     @field_validator("miniapp_url", mode="before")
     @classmethod

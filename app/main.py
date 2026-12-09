@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from aiogram import Bot, Dispatcher
-from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram import Dispatcher
 from aiohttp import web
 
 from app.bot.commands import setup_bot_commands
 from app.bot.handlers import include_routers
+from app.bot.transport import create_bot
 from app.config import get_settings
 from app.db.session import create_session_factory
 from app.jobs.scheduler import create_scheduler
@@ -23,8 +23,7 @@ async def main() -> None:
     )
     settings = get_settings()
     session_factory = create_session_factory(settings.database_url)
-    session = AiohttpSession(proxy=settings.telegram_proxy_url) if settings.telegram_proxy_url else None
-    bot = Bot(token=settings.bot_token, session=session)
+    bot = create_bot(settings)
     container = AppContainer(settings=settings, session_factory=session_factory, bot=bot)
     container.log_hub.bind(settings=settings, session_factory=session_factory, bot=bot)
     container.log_hub.install_logging_handler(logging.INFO)
