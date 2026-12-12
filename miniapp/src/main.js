@@ -90,6 +90,11 @@ async function checkAdminAccess() {
   } catch {}
 }
 el('subscriptions-open').addEventListener('click', openSubscriptions);
+el('outage-stats-open').addEventListener('click', () => {
+  setMapInfoOpen(false);
+  el('map-info-open').focus();
+  subscriptions.openStats();
+});
 el('admin-open').addEventListener('click', openAdmin);
 
 el('context').textContent = demo ? 'Чечня · демоданные' : 'Чечня · Чеченэнерго';
@@ -452,7 +457,7 @@ connectTelegram(webApp => {
   telegram.onEvent('themeChanged', applyTheme);
   if (telegram.isVersionAtLeast('6.1')) {
     telegram.BackButton.onClick(() => {
-      if (subscriptions.active) subscriptions.back();
+      if (subscriptions.active || subscriptions.statsOpen) subscriptions.back();
       else if (calendar.open) calendar.close();
       else if (map?.hasPlacePopup()) map.closePlacePopup();
       else if (mapInfoOpen) setMapInfoOpen(false);

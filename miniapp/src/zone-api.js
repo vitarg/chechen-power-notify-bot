@@ -2,10 +2,11 @@ import {DEMO_DISTRICT_SUBSCRIPTION} from './schedule.js';
 import {todayInGrozny} from './dates.js';
 
 async function buildDemoZones() {
-  const [{default: districts}, {default: municipalities}, {default: settlements}] = await Promise.all([
+  const [{default: districts}, {default: municipalities}, {default: settlements}, {default: roads}] = await Promise.all([
     import('./geo/districts.json', {with: {type: 'json'}}),
     import('./geo/municipal-districts.json', {with: {type: 'json'}}),
     import('./geo/settlements.json', {with: {type: 'json'}}),
+    import('../../app/data/grozny_streets.json', {with: {type: 'json'}}),
   ]);
   const today = todayInGrozny();
   const example = {
@@ -68,17 +69,21 @@ async function buildDemoZones() {
     };
   });
 
-  const street = {
-    key: 'demo-street-popova',
-    name: 'улица Попова · Ахматовский р-н',
-    kind: 'street',
-    subtitle: 'Грозный',
-    mapId: 'akhmatovsky',
-    groupId: 'akhmatovsky',
-    aliases: ['попова'],
-  };
-
-  const zones = [...districtZones, example, ...settlementZones, street];
+  // The map can contain several geometries for the same street.
+  const streetZones = new Map();
+  const districtNames = new Map(districts.features.map(area => [area.id, area.properties.name]));
+  for (const {name, districtId} of roads.streets) {
+    const type = /(?:^| )(?:улица|переулок|бульвар|шоссе|проезд|проспект)(?= |$)/giu;
+    if (name.match(type)?.length !== 1) continue;
+    const key = districtId === 'akhmatovsky' && name === 'улица Попова'
+      ? 'demo-street-popova' : 'demo-street-' + districtId + '-' + name;
+    const district = districtNames.get(districtId).replace(/ район$/u, ' р-н');
+    streetZones.set(key, {
+      key, name: name + ' · ' + district, kind: 'street', subtitle: 'Грозный',
+      mapId: districtId, groupId: districtId, aliases: [name.replace(type, '').trim()],
+    });
+  }
+  const zones = [...districtZones, example, ...settlementZones, ...streetZones.values()];
   const groznyKey = settlementZones.find(item => item.name === 'Грозный')?.key;
   const popular = [
     {key: DEMO_DISTRICT_SUBSCRIPTION.key, subscribers: 18},
@@ -97,6 +102,7 @@ export function createZoneApi({demo, initData}) {
   let demoSettings = {remindersEnabled: true, quietHoursStart: null, quietHoursEnd: null};
   let cached = null;
   let inflight = null;
+  let revision = 0;
   const listeners = new Set();
 
   function notify() {
@@ -134,6 +140,39 @@ export function createZoneApi({demo, initData}) {
     }
   }
 
+  function applyChange(key, subscription) {
+    if (!cached) return;
+    revision++;
+    const subscriptions = cached.subscriptions.slice();
+    const index = subscriptions.findIndex(item => item.key === key);
+    if (subscription) subscriptions[index < 0 ? subscriptions.length : index] = subscription;
+    else if (index >= 0) subscriptions.splice(index, 1);
+    cached = {...cached, subscriptions};
+    notify();
+  }
+
+  async function change(key, method, districtMode, onCheck) {
+    let result;
+    try {
+      result = await request(key, method, districtMode ? {districtMode} : null);
+    } catch (error) {
+      if (error.status && error.status < 500) throw error;
+      // The write may have committed before the connection dropped. A cached
+      // list or an older in-flight GET cannot confirm it. Merge only this key.
+      onCheck?.();
+      const current = await request();
+      const subscription = current.subscriptions.find(item => item.key === key);
+      applyChange(key, subscription);
+      const confirmed = method === 'DELETE'
+        ? !subscription
+        : subscription && (!districtMode || subscription.districtMode === districtMode);
+      if (!confirmed) throw error;
+      return subscription ? {subscription} : {removedKey: key};
+    }
+    applyChange(key, result.subscription);
+    return result;
+  }
+
   return {
     getCached() {
       return cached ? {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular} : null;
@@ -153,7 +192,9 @@ export function createZoneApi({demo, initData}) {
         return {zones: cached.zones, subscriptions: cached.subscriptions, popular: cached.popular};
       }
       if (!inflight) {
+        const startedAt = revision;
         inflight = request().then(data => {
+          if (startedAt !== revision) return cached;
           const popular = Array.isArray(data.popular) ? data.popular : [];
           cached = {zones: data.zones, subscriptions: data.subscriptions, popular};
           notify();
@@ -164,29 +205,20 @@ export function createZoneApi({demo, initData}) {
       }
       return inflight;
     },
-    async subscribe(key) {
+    async subscribe(key, {districtMode, onCheck} = {}) {
       if (demo) {
         demoData ??= await buildDemoZones();
         const zone = demoData.zones.find(item => item.key === key);
         if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
-        const subscription = {key, name: zone.name, ...(zone.kind === 'district' ? {districtMode: 'all'} : {})};
+        const subscription = {key, name: zone.name, ...(zone.kind === 'district' ? {districtMode: districtMode || 'all'} : {})};
         if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
         cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
         return {subscription};
       }
-      const data = await request(key);
-      if (cached && !cached.subscriptions.some(item => item.key === key)) {
-        cached = {
-          zones: cached.zones,
-          subscriptions: [...cached.subscriptions, data.subscription],
-          popular: cached.popular,
-        };
-        notify();
-      }
-      return data;
+      return change(key, 'POST', districtMode, onCheck);
     },
-    async setDistrictMode(key, districtMode) {
+    async setDistrictMode(key, districtMode, {onCheck} = {}) {
       if (demo) {
         demoData ??= await buildDemoZones();
         const existing = demoSubscriptions.find(item => item.key === key);
@@ -197,16 +229,7 @@ export function createZoneApi({demo, initData}) {
         notify();
         return {subscription: updated};
       }
-      const data = await request(key, 'PATCH', {districtMode});
-      if (cached) {
-        cached = {
-          zones: cached.zones,
-          subscriptions: cached.subscriptions.map(item => item.key === key ? data.subscription : item),
-          popular: cached.popular,
-        };
-        notify();
-      }
-      return data;
+      return change(key, 'PATCH', districtMode, onCheck);
     },
     async loadOutageStats(days = '30') {
       if (demo) {
@@ -283,7 +306,7 @@ export function createZoneApi({demo, initData}) {
         clearTimeout(timer);
       }
     },
-    async unsubscribe(key) {
+    async unsubscribe(key, {onCheck} = {}) {
       if (demo) {
         demoData ??= await buildDemoZones();
         demoSubscriptions = demoSubscriptions.filter(zone => zone.key !== key);
@@ -291,16 +314,7 @@ export function createZoneApi({demo, initData}) {
         notify();
         return {removedKey: key};
       }
-      const data = await request(key, 'DELETE');
-      if (cached) {
-        cached = {
-          zones: cached.zones,
-          subscriptions: cached.subscriptions.filter(item => item.key !== key),
-          popular: cached.popular,
-        };
-        notify();
-      }
-      return data;
+      return change(key, 'DELETE', undefined, onCheck);
     }
   };
 }

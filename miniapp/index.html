@@ -79,7 +79,7 @@
               <button id="zoom-out" aria-label="Отдалить карту" type="button" disabled><span class="icon minus-icon"></span></button>
             </div>
             <div class="map-info-wrap">
-              <button id="map-info-open" class="map-info-button" type="button" aria-expanded="false" aria-controls="map-info-popover" aria-label="Условные обозначения и источники карты" title="Обозначения и источники">
+              <button id="map-info-open" class="map-info-button" type="button" aria-expanded="false" aria-controls="map-info-popover" aria-label="Обозначения, рейтинг отключений и источники карты" title="Обозначения, рейтинг и источники">
                 <span class="icon info-icon" aria-hidden="true"></span>
               </button>
               <aside id="map-info-popover" class="map-info-popover" aria-label="Условные обозначения и источники карты" hidden>
@@ -90,6 +90,7 @@
                   <span class="legend-street" id="street-legend" hidden>Улица из объявления</span>
                   <span class="legend-unknown">Охват не уточнён</span>
                 </div>
+                <button id="outage-stats-open" type="button" aria-haspopup="dialog">Рейтинг отключений</button>
                 <footer class="credits" aria-label="Источники карты">
                   <span id="context" class="credits-context">Чечня · Чеченэнерго</span>
                   <span class="credits-links">
@@ -168,7 +169,7 @@
       </main>
     </div>
 
-    <section id="subscriptions" aria-label="Подписки на зоны" hidden></section>
+    <section id="subscriptions" aria-label="Мои подписки" hidden></section>
     <dialog id="calendar" aria-labelledby="calendar-title">
       <div class="dialog-heading">
         <h2 id="calendar-title">Выбрать дату</h2>

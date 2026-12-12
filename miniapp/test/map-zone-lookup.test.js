@@ -51,9 +51,15 @@ test('every mapped district, settlement (including homonyms), and Grozny street 
     zones
   );
   assert.equal(popova?.key, 'demo-street-popova');
+  const otherPopova = findCatalogZoneForMapTarget(
+    {kind: 'street', bareName: 'Попова', districtId: 'visaitovsky', roadKind: 'street'},
+    zones
+  );
+  assert.equal(otherPopova?.mapId, 'visaitovsky');
+  assert.notEqual(otherPopova.key, popova.key);
   assert.equal(
     findCatalogZoneForMapTarget(
-      {kind: 'street', bareName: 'Попова', districtId: 'visaitovsky', roadKind: 'street'},
+      {kind: 'street', bareName: 'Попова', districtId: 'baysangurovsky', roadKind: 'street'},
       zones
     ),
     null
@@ -97,7 +103,8 @@ test('buildZoneTree organizes all 17 territories, 5 Grozny districts, 417 settle
   assert.equal(tree.territories[0].cityDistricts.length, 5);
   assert.equal(tree.territories[0].primaryZone?.name, 'Грозный');
   assert.equal(tree.territories[0].settlements.length, 32);
-  assert.equal(tree.cityDistrictsById.get('akhmatovsky')?.streets[0]?.key, 'demo-street-popova');
+  assert.equal(tree.territories[0].streetCount, 1029);
+  assert.ok(tree.cityDistrictsById.get('akhmatovsky').streets.some(item => item.key === 'demo-street-popova'));
 
   assert.equal(tree.territories[1].id, 'аргун');
   assert.equal(tree.territories[1].primaryZone?.name, 'Аргун');
