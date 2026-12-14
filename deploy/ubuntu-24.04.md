@@ -87,8 +87,11 @@ sudo systemctl restart chechen-power-notify
 
 ## Автодеплой через GitHub Actions
 
-Workflow `.github/workflows/deploy.yml` запускается после каждого push в `main`.
-Перед деплоем он выполняет Ruff, Pytest, тесты и сборку карты, затем передаёт SHA проверенного коммита на сервер по SSH.
+GitHub Actions пропускает проверки и деплой, если push в `main` меняет только файлы `*.md` или содержимое `docs/`.
+Если в том же push меняется хотя бы один другой файл, запускается `.github/workflows/deploy.yml`.
+Ручной запуск через GitHub Actions доступен независимо от состава изменений.
+
+Перед деплоем GitHub Actions запускает Ruff, Pytest, тесты и сборку карты, затем передаёт SHA проверенного коммита на сервер по SSH.
 
 На сервере deploy-ключ должен быть ограничен forced command и не давать
 интерактивный shell. Workflow использует secrets `PROD_HOST`, `PROD_SSH_KEY` и
