@@ -102,39 +102,28 @@ def segment_subscription_match(segment: ParsedOutageSegment) -> SegmentSubscript
         detail = street.get("detail")
         base_reason = f"упомянута улица ({detail})" if detail else "упомянута улица"
 
-        for idx, raw_name in enumerate((street["name"], *street.get("aliases", ()))):
+        for raw_name in (street["name"], *street.get("aliases", ())):
             bare_name = street_name_key(raw_name)
             if not bare_name:
                 continue
-            if idx == 0:
-                reason = base_reason
-            elif detail:
-                reason = f"упомянута улица (указана как {street['name']}; {detail})"
-            else:
-                reason = f"упомянута улица (указана как {street['name']})"
-
+            candidates = registry.find_streets(kind, raw_name, district_id)
+            targets = {record.normalized_name: record.bare_name for record in candidates}
             if district_id and district_id in registry.city_district_ids:
-                term = street_term(district_id, kind, bare_name)
+                # Previously saved names stay valid even if the registry uses a newer name.
+                targets[street_term(district_id, kind, bare_name)] = bare_name
+            for term, target in targets.items():
+                direct = target == street_name_key(street["name"])
+                reason = base_reason
+                if not direct:
+                    suffix = f"; {detail}" if detail else ""
+                    reason = f"упомянута улица (указана как {street['name']}{suffix})"
+                if not district_id and len(candidates) > 1:
+                    reason += ", район не уточнён"
                 exact_terms.add(term)
-                if idx == 0:
+                if direct:
                     reasons[term] = reason
                 else:
                     reasons.setdefault(term, reason)
-                continue
-
-            candidates = registry.streets_by_kind_and_name.get((kind, bare_name), ())
-            if len(candidates) == 1:
-                term = candidates[0].normalized_name
-                exact_terms.add(term)
-                if idx == 0:
-                    reasons[term] = reason
-                else:
-                    reasons.setdefault(term, reason)
-            elif len(candidates) > 1:
-                for candidate in candidates:
-                    term = candidate.normalized_name
-                    exact_terms.add(term)
-                    reasons.setdefault(term, f"{reason}, район не уточнён")
 
     full_city_districts = frozenset(d for d in whole_districts if d in registry.city_district_ids)
     return SegmentSubscriptionMatch(

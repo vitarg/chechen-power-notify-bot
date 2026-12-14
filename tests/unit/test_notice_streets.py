@@ -4,7 +4,110 @@ from pathlib import Path
 import pytest
 
 from app.sources.chechenenergo import parse_event_payload
-from app.sources.notice_streets import parse_notice_streets
+from app.sources.notice_streets import expand_numbered_lanes, parse_notice_streets
+
+
+def test_december_14_notice_keeps_all_streets_in_source_order():
+    title = (Path(__file__).parents[1] / "fixtures/chechenenergo_2026_12_14.txt").read_text()
+    rows = parse_notice_streets(title)
+    assert [(r["name"], r["kind"]) for r in rows] == [
+        ("Шефская", "street"), ("Бородина", "street"), ("Нефтяная", "street"),
+        ("4-й Нефтяной", "lane"), ("5-й Нефтяной", "lane"), ("3-й Бородина", "lane"),
+        ("Халапова", "street"), ("11 линия", "street"), ("Вахи Алиева", "street"),
+        ("Ярославская", "street"), ("Эпроновская", "street"), ("Х.Кааева", "street"),
+        ("Энтузиастов", "street"), ("Салтыкова-Щедрина", "street"), ("Щербакова", "street"),
+        ("Шекспира", "street"),
+    ]
+    assert all(r["districtId"] is None for r in rows)
+    assert {r["name"]: r["detail"] for r in rows if r["restricted"]} == {
+        "Нефтяная": "между 6 и 8 линиями", "Шекспира": "между 9 и 11 линиями",
+    }
+
+
+@pytest.mark.parametrize("place", [
+    "с. Лазо", "х.Кааева", "село Лазо", "хутор Кааева", "г. Гудермес", "ст. Ассиновская",
+    "переулки с. Бердыкель", "улицы х. Кааева",
+])
+def test_initials_after_road_markers_do_not_hide_the_next_settlement(place):
+    text = (
+        "Ахматовский район: ул. Х. Кааева, пер.С.Лазо, ул. Г. Х. Ахматова, "
+        f"улица П.Мусорова, переулок Х.Кааева, ул.Мира, {place}, ул. Сельская"
+    )
+    rows = parse_notice_streets(text)
+    assert [(r["name"], r["kind"]) for r in rows] == [
+        ("Х. Кааева", "street"), ("С.Лазо", "lane"), ("Г. Х. Ахматова", "street"),
+        ("П.Мусорова", "street"), ("Х.Кааева", "lane"), ("Мира", "street"),
+    ]
+    assert all(r["districtId"] == "akhmatovsky" for r in rows)
+
+
+def test_initials_in_street_lists_do_not_swallow_following_names_or_villages():
+    text = "г.Грозный: улицы: П.Мусорова, С.Лазо, Х. Кааева, Алексеева, с. Самашки, ул. Сельская"
+    assert [s["name"] for s in parse_notice_streets(text)] == ["П.Мусорова", "С.Лазо", "Х. Кааева", "Алексеева"]
+    text = "г.Грозный: ул. Бородина, часть ул. с. Самашки, ул. Сельская"
+    assert [s["name"] for s in parse_notice_streets(text)] == ["Бородина"]
+
+
+def test_numbered_roads_keep_house_numbers_and_endpoints_out_of_the_list():
+    text = (
+        "г. Грозный: ул. Мира 14, 3-й пер. Бородина, д. 5, 7, 11 линия, "
+        "ул. 11-я линия (дома 2–8), ул. Нефтяная между 4 и 5 пер. Нефтяной"
+    )
+    rows = parse_notice_streets(text)
+    assert [(r["name"], r["kind"], r.get("detail")) for r in rows] == [
+        ("Мира", "street", "14"),
+        ("3-й Бородина", "lane", "д. 5, 7"),
+        ("11 линия", "street", None),
+        ("11-я линия", "street", "дома 2–8"),
+        ("Нефтяная", "street", "между 4 и 5 пер. Нефтяной"),
+    ]
+
+
+def test_numbered_lanes_cannot_take_numbers_from_an_explicit_house_list():
+    text = "г. Грозный: ул. Мира, д. 5, 7, 3 пер.Бородина, частично 4 и 5 пер. Нефтяной"
+    assert [(r["name"], r.get("detail")) for r in parse_notice_streets(text)] == [
+        ("Мира", "д. 5, 7"), ("3-й Бородина", None), ("4-й Нефтяной", "частично"), ("5-й Нефтяной", "частично"),
+    ]
+
+
+def test_numbered_lanes_in_an_address_without_a_city():
+    text = "3-й пер.Бородина; 4 и 5 пер. Нефтяной, ул. Мира, дома: 1, 2, 3 пер.Нахимова"
+    assert expand_numbered_lanes(text) == (
+        "пер. 3-й Бородина; пер. 4-й Нефтяной, пер. 5-й Нефтяной, ул. Мира, дома: 1, 2, пер. 3-й Нахимова"
+    )
+    assert parse_notice_streets(text) == []
+
+
+def test_a_street_list_and_one_partial_street_have_different_scopes():
+    text = (
+        "Часть улиц г.Грозного: ул.Моздокская, Кутузова; "
+        "часть улицы Даши Акаева (Катаяма), Соленая Балка, Газгородок, верхняя часть городка Дадийн Айбики"
+    )
+    assert [(r["name"], r.get("detail")) for r in parse_notice_streets(text)] == [
+        ("Моздокская", None), ("Кутузова", None), ("Даши Акаева", "часть"),
+    ]
+
+
+def test_november_mixed_street_list_keeps_lane_markers_local_to_each_name():
+    text = (
+        "Часть улиц и переулков г.Грозного: Калинина, Куйбышева, переулки Куйбышева, Узуева, "
+        "С.Лазо, переулки С.Лазо, Алексеева, пер-ки Магаданский, МКД: Библиотечная, д. 108, 110; "
+        "п.Даши Акаева, Соленая Балка, Газгородок"
+    )
+    rows = parse_notice_streets(text)
+    assert [(r["name"], r["kind"]) for r in rows] == [
+        ("Калинина", "street"), ("Куйбышева", "street"), ("Куйбышева", "lane"),
+        ("Узуева", "street"), ("С.Лазо", "street"), ("С.Лазо", "lane"),
+        ("Алексеева", "street"), ("Магаданский", "lane"), ("Библиотечная", "street"),
+    ]
+    assert rows[-1]["detail"] == "МКД, д. 108, 110"
+
+
+def test_abbreviated_avenues_and_street_parts():
+    rows = parse_notice_streets("Часть г.Грозного: пр. Путина, пр.Исаева, середина ул.Кадырова")
+    assert [(r["name"], r["kind"], r.get("detail")) for r in rows] == [
+        ("Путина", "avenue", None), ("Исаева", "avenue", None), ("Кадырова", "street", "середина"),
+    ]
 
 
 def test_real_december_notice_keeps_districts_types_and_limits():

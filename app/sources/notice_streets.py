@@ -12,26 +12,30 @@ CITY_DISTRICT_IDS = {
 _DISTRICT = "|".join(CITY_DISTRICT_IDS).replace("-", "[ -]")
 _GROZNY = r"Грозн(?:ый|ого|ом|ому)"
 _CITY_PREFIX = r"(?:г\.\s*|город(?:а|е)?\s+)"
-_STREET_HEADING = re.compile(r"\b(?:часть\s+улиц|улицы)\s+$", re.I)
+_STREET_HEADING = re.compile(r"\b(?:часть\s+улиц(?:\s+и\s+переулков)?|улицы)\s+$", re.I)
+# Keep initials case-sensitive inside _AREA so that "с. Самашки" still ends the city section.
+_INITIALS = re.compile(r"(?-i:(?:[А-ЯЁ]\. *)+)")
 _AREA = re.compile(
-    rf"\b(?P<district>{_DISTRICT})(?:ий|ого|ом)\s+(?:район(?:а|е)?|р-н)"
+    # A singular road marker disambiguates "ул.Х.Кааева"; "переулки с. ..." still names a village.
+    rf"(?P<initials>(?<![а-яё])(?:ул\.|пер\.|пр\.|улиц[аеу]\b|переул(?:ок|ка)\b) *{_INITIALS.pattern})"
+    rf"|\b(?P<district>{_DISTRICT})(?:ий|ого|ом)\s+(?:район(?:а|е)?|р-н)"
     rf"(?:\s+{_CITY_PREFIX}{_GROZNY})?\b"
     rf"|\b(?P<grozny>{_CITY_PREFIX}{_GROZNY}\b|{_GROZNY}(?=\s*:))"
-    r"|\b(?:г\.\s*|город(?:а|е)?\s+|с\.\s*|село\s+|ст\.\s*|станица\s+|х\.\s*)[А-ЯЁ][а-яё-]+"
+    r"|\b(?:г\.\s*|город(?:а|е)?\s+|с\.\s*|село\s+|ст\.\s*|станица\s+|х\.\s*|хутор\s+)[А-ЯЁ][а-яё-]+"
     r"|\b[а-яё-]+(?:ский|ского|ском|ские|ских)\s+район(?:а|е|ы|ов)?\b",
     re.I,
 )
 _TYPES = {
     "street": r"ул\.|улиц[аыуе]\b",
-    "lane": r"пер\.|переул(?:ок|ки|ка)\b",
-    "avenue": r"пр-т\.?|проспект(?:ы|а)?\b",
+    "lane": r"пер\.|пер-ки\b|переул(?:ок|ки|ка)\b",
+    "avenue": r"пр\.|пр-т\.?|проспект(?:ы|а)?\b",
     "highway": r"ш\.|шоссе\b",
     "boulevard": r"б-р\.?|бульвар(?:ы|а)?\b",
     "passage": r"проезд(?:ы|а)?\b",
 }
 _TYPED = re.compile("|".join(f"(?P<{k}>{v})" for k, v in _TYPES.items()), re.I)
 _AND_TYPED = re.compile(r"\s+и\s+(?=(?:" + "|".join(_TYPES.values()) + "))", re.I)
-_LIST = re.compile(r"^(улицы|переулки|проспекты|бульвары|проезды)\b\s*:?\s*", re.I)
+_LIST = re.compile(r"\b(улицы|переулки|проспекты|бульвары|проезды)\b\s*:?\s*", re.I)
 _POSTFIX = re.compile(r"\s+(улица|переулок|проспект|шоссе|бульвар|проезд)$", re.I)
 _EXCEPT = re.compile(r"\b(?:кроме|исключая|за исключением)\b", re.I)
 _HOUSE = re.compile(r"^(?:д\.|дом(?:а|ов)?\b|№|\d+[а-я]?(?:[-/]\d+[а-я]?)?$)", re.I)
@@ -50,13 +54,30 @@ _NON_STREET = re.compile(
     r"|^(?:пос|п|с|гор|г|ст|мкр)\.", re.I,
 )
 _NAME = re.compile(r"(?=.*[А-Яа-яЁё])[\w .Ёё'-]+", re.U)
+_NUMBERED_LINE = re.compile(r"\d+(?:-я)? линия", re.I)
+_PARTIAL = re.compile(r"(?:часть|частично|участок|середина) ", re.I)
 _NUMBERED_LANES = re.compile(
-    r"(?<![\w-])(?P<numbers>\d+(?:(?:\s*,\s*|\s+и\s+)\d+)+)\s*пер\.\s*(?P<name>[^,;:\n]+)", re.I,
+    rf"(?:^|(?<=[,;:\n]))(?P<space> *)(?P<partial>{_PARTIAL.pattern})?"
+    r"(?P<numbers>\d+-й|\d+(?:(?: *, *| и )\d+)*) *пер\. *(?P<name>[^,;:\n]+)", re.I,
 )
 
 
 def _expand_lanes(match: re.Match) -> str:
-    return ", ".join(f"пер. {number}-й {match['name']}" for number in re.findall(r"\d+", match["numbers"]))
+    numbers = match["numbers"]
+    prefix = match["space"]
+    if "," in numbers:
+        previous = re.split(r"[,;\n]", match.string[:match.start()].rstrip(" ,"))[-1].strip()
+        if _HOUSE.match(previous) or _HOUSE_SUFFIX.search(previous):
+            # "д. 5, 7, 3 пер." still qualifies the preceding street with both houses.
+            houses, _, numbers = numbers.rpartition(",")
+            prefix += houses + ", "
+    partial = match["partial"] or ""
+    return prefix + ", ".join(f"{partial}пер. {n}-й {match['name']}" for n in re.findall(r"\d+", numbers))
+
+
+def expand_numbered_lanes(text: str) -> str:
+    """Expand numbered lanes at address boundaries, leaving endpoints inside "между ..." alone."""
+    return _NUMBERED_LANES.sub(_expand_lanes, text)
 
 
 def _area_sections(text: str):
@@ -65,10 +86,16 @@ def _area_sections(text: str):
     start = 0
     prefix = ""
     for match in _AREA.finditer(text):
+        if match["initials"]:
+            continue
+        clause_start = max(text.rfind(";", 0, match.start()), text.rfind("\n", 0, match.start())) + 1
+        # A list heading also supplies the road marker in "улицы: П.Мусорова, С.Лазо".
+        if active and not match["grozny"] and _INITIALS.match(match[0]):
+            if (prefix and start >= clause_start) or _LIST.search(text, max(start, clause_start), match.start()):
+                continue
         if active:
             yield district_id, prefix + text[start:match.start()]
         stem = match["district"]
-        clause_start = max(text.rfind(";", 0, match.start()), text.rfind("\n", 0, match.start())) + 1
         excluded = _EXCEPT.search(text, clause_start, match.start())
         active = bool(stem or match["grozny"]) and not excluded
         district_id = CITY_DISTRICT_IDS[stem.casefold().replace(" ", "-")] if stem else None
@@ -117,8 +144,6 @@ def _extract_parenthetical_alias(raw_qualifier: str, primary_name: str) -> str |
 
 def _section_streets(text: str, district_id: str | None, *, include_aliases: bool = False):
     rows = []
-    # Number lists immediately before "пер." enumerate lanes, not houses.
-    text = _NUMBERED_LANES.sub(_expand_lanes, text)
     houses = False
     house_list = False
     last = None
@@ -128,7 +153,8 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
         exception = _EXCEPT.search(clause)
         included = clause[:exception.start()] if exception else clause
         items = []
-        for item in included.strip(" :,-–—").split(","):
+        included = expand_numbered_lanes(included.strip(" :,-–—"))
+        for item in included.split(","):
             # "между ул. А и ул. Б" names endpoints of the previous street.
             items.extend([item] if _LIMIT.search(item) else _AND_TYPED.split(item))
         for raw in items:
@@ -145,17 +171,25 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
             if building_heading:
                 houses = True
                 house_list = bool(building_heading[1])
-                list_kind = "street" if house_list else None
+                if house_list:
+                    list_kind = "street"
                 item = item[building_heading.end():]
-            partial = re.match(r"^(?:часть|частично|участок)\s+", item, re.I)
+            partial = _PARTIAL.match(item)
             partial_text = partial[0].strip() if partial else ""
             if partial:
                 item = item[partial.end():]
             marker = _TYPED.match(item)
             plural = _LIST.match(item)
+            # "часть улицы X" is singular. Inline "переулки X" do not change the whole list.
+            if plural and ":" not in plural[0] and (
+                (list_kind == "street" and marker["lane"]) or (marker["street"] and partial_text.casefold() == "часть")
+            ):
+                plural = None
             if plural:
                 list_kind = marker.lastgroup
                 list_limit = partial_text
+                item = item[plural.end():]
+                marker = _TYPED.match(item)
                 if not building_heading:
                     houses = False
                     house_list = False
@@ -185,7 +219,11 @@ def _section_streets(text: str, district_id: str | None, *, include_aliases: boo
             if suffix:
                 kind = _TYPED.fullmatch(suffix[1]).lastgroup
                 name = name[:suffix.start()]
-            if not kind or not _NAME.fullmatch(name) or _NON_STREET.search(name):
+            if not kind and _NUMBERED_LINE.fullmatch(name):
+                kind = "street"
+            initials = _INITIALS.match(name)
+            surname = name[initials.end():] if initials else name
+            if not kind or not _NAME.fullmatch(surname) or _NON_STREET.search(surname):
                 last = None
                 continue
             detail = detail or partial_text or list_limit or ("МКД" if houses else "")

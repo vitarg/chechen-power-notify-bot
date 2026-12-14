@@ -289,6 +289,57 @@ async def test_unmatched_segments_identifies_only_unrecognized_notices(fake_sess
         assert body["items"][0]["rawZone"] == "Отдельные объекты ПС-110 кВ Новая"
 
 
+@pytest.mark.parametrize("neighbors", ["ул. Шефская", "ул. Шефская, ул. Бородина, ул. Гикало"])
+def test_street_report_does_not_infer_district_from_one_street_or_conflicting_streets(neighbors):
+    rows = [(datetime.now(MOSCOW).date(), f"Грозный: ул. Вахи Алиева, {neighbors}", "")]
+    report = admin_service.unmatched_streets(rows)
+    item = next(row for row in report if row["name"] == "ул. Вахи Алиева")
+    assert item["district"] is None and item["suggestion"] is None
+
+
+@pytest.mark.asyncio
+async def test_street_report_is_admin_only_and_counts_unmapped_names_in_recognized_notices(fake_session_factory):
+    from pathlib import Path
+
+    factory, session = fake_session_factory
+    container = AppContainer(settings=make_settings(), session_factory=factory, bot=AsyncMock())
+    app = create_app(factory, container=container)
+    today = datetime.now(MOSCOW).date()
+    title = (Path(__file__).parents[1] / "fixtures/chechenenergo_2026_12_14.txt").read_text()
+    url = "https://chechenenergo.ru/event/ogranicheniya-14-12-2026/"
+    session.execute.return_value = [
+        (today, title, url),
+        (today - timedelta(days=1), "Грозный: ул. Халапова, ул. Халапова, пер. Халапова", "javascript:void(0)"),
+        (today - timedelta(days=2), "Гудермес: ул. Халапова", url),
+    ]
+    path = "/admin/api/unmatched-streets"
+    headers = make_tma_header(ADMIN_ID)
+    async with TestClient(TestServer(app)) as client:
+        assert (await client.get(path)).status == 401
+        assert (await client.get(path, headers=make_tma_header(USER_ID))).status == 403
+        assert (await client.get(path + "?days=999", headers=headers)).status == 400
+        session.execute.assert_not_called()
+        response = await client.get(path + "?days=90", headers=headers)
+        assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+        data = await response.json()
+        assert data["scanned"] == 3 and data["days"] == 90
+        names = {item["name"]: item for item in data["items"]}
+        assert set(names) == {"ул. Вахи Алиева", "ул. Халапова", "пер. Халапова"}
+        assert names["ул. Халапова"]["count"] == 2
+        assert names["ул. Халапова"]["sourceUrl"] == url
+        assert names["ул. Халапова"]["lastDate"] == today.isoformat()
+        assert "Халаповых" in names["ул. Халапова"]["suggestion"]
+        assert names["пер. Халапова"]["sourceUrl"] is None
+        assert names["пер. Халапова"]["suggestion"] is None
+        assert "Висаитовский" in names["ул. Вахи Алиева"]["suggestion"]
+        assert not names["ул. Вахи Алиева"]["district"]
+        assert "район" in names["ул. Вахи Алиева"]["reason"]
+        session.execute.return_value = []
+        assert (await (await client.get(path, headers=headers)).json())["items"] == []
+        session.execute.side_effect = OSError("db offline")
+        assert (await client.get(path, headers=headers)).status == 503
+
+
 @pytest.mark.asyncio
 async def test_log_hub_captures_logs_and_sends_telegram_alerts_with_dedup():
     settings = make_settings(ADMIN_LOG_CHAT_ID=-100999888)

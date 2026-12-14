@@ -5,7 +5,12 @@ from dataclasses import dataclass
 
 from app.sources.chechenenergo import _LOCALITY_CASE_FORMS
 from app.sources.district_coverage import district_coverage
-from app.sources.notice_streets import _extract_parenthetical_alias, parse_notice_streets
+from app.sources.notice_streets import (
+    _NUMBERED_LINE,
+    _extract_parenthetical_alias,
+    expand_numbered_lanes,
+    parse_notice_streets,
+)
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry
 from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import (
@@ -15,8 +20,6 @@ from app.subscriptions.reference import (
     district_term,
     place_fold,
     reference_registry,
-    street_name_key,
-    street_term,
 )
 from app.subscriptions.zones import normalize_zone_term
 
@@ -104,7 +107,12 @@ def suggest_zones_for_address(
     for place in match_notice_places(cleaned_input):
         add_settlement(place)
 
-    fragments = [part.strip(" .;-–—") for part in _FRAGMENT_SPLIT_RE.split(cleaned_input) if part.strip(" .;-–—")]
+    # Keep the number with the road when a user omits the comma in "Грозный 3 пер. Бородина".
+    address = re.sub(r"^(Грозный) (?=\d)", r"\1, ", cleaned_input, flags=re.I)
+    fragments = [
+        part.strip(" .;-–—") for part in _FRAGMENT_SPLIT_RE.split(expand_numbered_lanes(address))
+        if part.strip(" .;-–—")
+    ]
     unmatched_fragments: list[str] = []
 
     for fragment in fragments:
@@ -170,25 +178,12 @@ def suggest_zones_for_address(
             matched_streets.append(record)
 
     def lookup_streets(kind: str | None, raw_name: str, explicit_district_id: str | None = None) -> bool:
-        bare = street_name_key(raw_name)
-        if not bare:
-            return False
         district_filter = {explicit_district_id} if explicit_district_id else city_district_ids
-        candidates: list[StreetRecord] = []
-        if kind:
-            if explicit_district_id:
-                rec = registry.streets_by_term.get(street_term(explicit_district_id, kind, bare))
-                if rec is not None:
-                    candidates.append(rec)
-            else:
-                candidates.extend(registry.streets_by_kind_and_name.get((kind, bare), ()))
-        else:
-            for road_kind in ("street", "lane", "avenue", "highway", "boulevard", "passage"):
-                candidates.extend(registry.streets_by_kind_and_name.get((road_kind, bare), ()))
-        if district_filter:
-            in_district = [c for c in candidates if c.district_id in district_filter]
-            if in_district:
-                candidates = in_district
+        kinds = (kind,) if kind else ("street", "lane", "avenue", "highway", "boulevard", "passage")
+        candidates = [
+            record for road_kind in kinds for record in registry.find_streets(road_kind, raw_name)
+            if not district_filter or record.district_id in district_filter
+        ]
         for rec in candidates:
             add_street_record(rec)
         return bool(candidates)
@@ -263,6 +258,8 @@ def _match_street_fragment(
     elif postfix := _STREET_POSTFIX_RE.search(text):
         kind = postfix.lastgroup
         text = text[: postfix.start()].strip()
+    elif _NUMBERED_LINE.fullmatch(_HOUSE_TAIL_RE.sub("", text)):
+        kind = "street"
     else:
         return
 

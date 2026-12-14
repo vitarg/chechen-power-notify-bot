@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import combinations
 from typing import Any
 
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.admin.logging_hub import AdminLogHub
+from app.admin.streets import unmatched_streets
 from app.config import Settings
 from app.db import repositories as repo
 from app.db.models import (
@@ -707,6 +708,20 @@ async def list_unmatched_segments(
         )
     )
     return find_unmatched_segments(segments, limit=limit)
+
+
+async def list_unmatched_streets(session: AsyncSession, *, today: date, days: int) -> dict[str, Any]:
+    query = (
+        select(OutageSegment.event_date, OutageSegment.raw_zone, Outage.source_url)
+        .join(Outage, OutageSegment.outage_id == Outage.id)
+        .where(
+            OutageSegment.status == "active",
+            OutageSegment.event_date.between(today - timedelta(days=days - 1), today),
+        )
+        .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
+    )
+    rows = list(await session.execute(query))
+    return {"days": days, "scanned": len(rows), "items": unmatched_streets(rows)}
 
 
 def _to_tz(dt: datetime, settings: Settings) -> datetime:

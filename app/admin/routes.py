@@ -352,10 +352,28 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
             return _json({"error": "db_error"}, status=503)
         return _json(data)
 
+    async def unmatched_streets(request: web.Request) -> web.Response:
+        _, error = authenticate_admin(request, container)
+        if error:
+            return error
+        assert container is not None
+        period = request.query.get("days", "90")
+        if period not in {"30", "90"}:
+            return _json({"error": "invalid_period"}, status=400)
+        today = datetime.now(container.settings.tz).date()
+        try:
+            async with container.session_factory() as session:
+                data = await admin_service.list_unmatched_streets(session, today=today, days=int(period))
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Failed to list unmatched streets", exc_info=True)
+            return _json({"error": "db_error"}, status=503)
+        return _json(data)
+
     app.router.add_get("/admin/api/me", me)
     app.router.add_get("/admin/api/overview", overview)
     app.router.add_get("/admin/api/outage-stats", outage_stats)
     app.router.add_get("/admin/api/unmatched-segments", unmatched_segments)
+    app.router.add_get("/admin/api/unmatched-streets", unmatched_streets)
     app.router.add_get("/admin/api/timeseries", timeseries)
     app.router.add_get("/admin/api/users", users)
     app.router.add_get("/admin/api/logs", logs)

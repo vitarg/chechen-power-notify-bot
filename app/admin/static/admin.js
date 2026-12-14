@@ -8,6 +8,7 @@ const state = {
   outageDays: '30',
   outageKind: 'districts',
   outageStats: null,
+  streetRequestId: 0,
   usersOffset: 0,
   usersLimit: 40,
   logsTimer: null,
@@ -249,6 +250,71 @@ async function loadUnmatchedSegments() {
   renderUnmatchedSegments(data);
 }
 
+const mentionPlurals = new Intl.PluralRules('ru');
+const mentionForms = { one: 'упоминание', few: 'упоминания', many: 'упоминаний' };
+
+function unmatchedStreetRow(item) {
+  const row = $('#unmatched-street-template').content.firstElementChild.cloneNode(true);
+  row.querySelector('.street-name').textContent = item.name;
+  row.querySelector('.street-district').textContent = item.district;
+  row.querySelector('.street-reason').textContent = item.reason;
+  if (item.suggestion) {
+    row.querySelector('.street-suggestion').textContent = `Вариант на карте — ${item.suggestion}`;
+  }
+  const mentions = mentionForms[mentionPlurals.select(item.count)];
+  row.querySelector('.street-count').textContent = `${fmtNum(item.count)} ${mentions}`;
+  const source = row.querySelector('a');
+  const date = item.lastDate.split('-').reverse().join('.');
+  source.textContent = `Отключение ${date}`;
+  if (/^https?:\/\//i.test(item.sourceUrl)) {
+    source.href = item.sourceUrl;
+    source.setAttribute('aria-label', `Открыть объявление об отключении ${date} — ${item.name}`);
+  } else {
+    source.replaceWith(source.textContent);
+  }
+  return row;
+}
+
+async function loadUnmatchedStreets() {
+  const requestId = ++state.streetRequestId;
+  const pill = $('#unmatched-streets-pill');
+  const list = $('#unmatched-streets-list');
+  const status = $('#unmatched-streets-status');
+  const retry = $('#unmatched-streets-retry');
+  const pager = $('#unmatched-streets-pager');
+  status.textContent = 'Загружаем улицы…';
+  retry.hidden = true;
+  try {
+    const { items } = await api('/admin/api/unmatched-streets?days=90');
+    if (requestId !== state.streetRequestId) return;
+    const limit = 5;
+    const prev = $('#unmatched-streets-prev');
+    const next = $('#unmatched-streets-next');
+    function showPage(offset) {
+      const end = Math.min(offset + limit, items.length);
+      list.replaceChildren(...items.slice(offset, end).map(unmatchedStreetRow));
+      if (items.length <= limit) return;
+      prev.disabled = offset === 0;
+      next.disabled = end === items.length;
+      $('#unmatched-streets-range').textContent = `${offset + 1}–${end} из ${fmtNum(items.length)}`;
+      prev.onclick = () => showPage(offset - limit);
+      next.onclick = () => showPage(end);
+    }
+    showPage(0);
+    pill.hidden = false;
+    pill.textContent = `Всего ${fmtNum(items.length)}`;
+    pager.hidden = items.length <= limit;
+    status.textContent = items.length ? '' : 'Нераспознанных улиц за этот период нет.';
+  } catch {
+    if (requestId !== state.streetRequestId) return;
+    list.replaceChildren();
+    pill.hidden = true;
+    pager.hidden = true;
+    status.textContent = 'Не удалось загрузить список улиц.';
+    retry.hidden = false;
+  }
+}
+
 async function copyOutageStatsForChannel() {
   const data = state.outageStats;
   if (!data) return;
@@ -281,6 +347,7 @@ async function loadOverview(refresh = false) {
   state.overview = data;
   loadOutageStats().catch(() => {});
   loadUnmatchedSegments().catch(() => {});
+  loadUnmatchedStreets();
 
   const dot = $('#source-dot');
   dot.className = 'brand-dot ' + (data.source?.status === 'success' ? 'ok' : data.source ? 'err' : '');
@@ -706,6 +773,7 @@ function bindEvents() {
   });
 
   $('#copy-outage-stats-btn')?.addEventListener('click', copyOutageStatsForChannel);
+  $('#unmatched-streets-retry').addEventListener('click', loadUnmatchedStreets);
   $$('#outage-period-group .seg').forEach((btn) => {
     btn.addEventListener('click', () => {
       $$('#outage-period-group .seg').forEach((b) => b.classList.toggle('is-active', b === btn));

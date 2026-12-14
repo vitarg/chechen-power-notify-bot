@@ -366,6 +366,25 @@ async def test_street_map_works_with_snapshot_saved_before_street_matching(clien
     assert "streets" not in row
 
 
+async def test_reparse_previous_street_snapshot_without_sync_or_notifications(client, session):
+    release = event("с 09:00 до 16:00 — г. Грозный: ул. Бородина, 3 пер.Бородина, ул.Х.Кааева, ул. Шефская")
+    snapshot = build_map_snapshot([release], DAY, DAY)
+    snapshot.pop("streetVersion", None)
+    [stored] = snapshot["days"][str(DAY)]
+    stored["streets"] = stored["streets"][:1]
+    stored["subscriptionZones"] = []
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    segment = OutageSegment(**vars(release.segments[0]))
+    segment.outage = Outage(external_id=release.external_id, source="chechenenergo")
+    session.scalars.return_value = [segment]
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    [item] = (await response.json())["outages"]
+    assert len(item["streets"]) == 4 and all(s.get("geometry") for s in item["streets"])
+    assert any("Хасана Кааева" in option["name"] for option in item["subscriptionZones"])
+    assert len(stored["streets"]) == 1 and stored["subscriptionZones"] == []
+    session.commit.assert_not_called()
+
+
 async def test_subscription_options_only_from_the_exact_snapshot_segment(client, session):
     release = event(
         "<p>с 08:00 до 10:00 Часть г. Грозного: ул. Мира, п. Алхан-Чурт</p>"

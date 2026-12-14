@@ -16,7 +16,7 @@ from app.sources.district_coverage import district_coverage
 from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.catalog import _is_covered_by_reference_settlement, zone_selection_key
 from app.subscriptions.places import match_notice_places
-from app.subscriptions.reference import reference_registry, street_name_key, street_term
+from app.subscriptions.reference import reference_registry
 from app.subscriptions.zones import normalize_zone_term
 
 _DURATION_HOURS_RE = re.compile(r"\d+(?:[.,]\d+)?")
@@ -149,31 +149,19 @@ def compute_top_outage_places(
         # 3. Grozny streets
         seen_streets: set[str] = set()
         for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
-            kind = street["kind"]
-            district_id = street["districtId"]
-            for raw_name in (street["name"], *street.get("aliases", ())):
-                bare_name = street_name_key(raw_name)
-                if not bare_name:
+            for record in registry.notice_streets(street):
+                if record.normalized_name in seen_streets:
                     continue
-                if district_id:
-                    record = registry.streets_by_term.get(street_term(district_id, kind, bare_name))
-                    matched_records = (record,) if record else ()
-                else:
-                    records = registry.streets_by_kind_and_name.get((kind, bare_name), ())
-                    matched_records = records if len(records) == 1 else ()
-                for record in matched_records:
-                    if record.normalized_name in seen_streets:
-                        continue
-                    seen_streets.add(record.normalized_name)
-                    acc = streets_acc.get(record.normalized_name)
-                    if acc is None:
-                        acc = _PlaceAccumulator(
-                            normalized_name=record.normalized_name,
-                            display_name=record.display_name,
-                            subtitle=record.subtitle,
-                        )
-                        streets_acc[record.normalized_name] = acc
-                    acc.record(event_date, minutes)
+                seen_streets.add(record.normalized_name)
+                acc = streets_acc.get(record.normalized_name)
+                if acc is None:
+                    acc = _PlaceAccumulator(
+                        normalized_name=record.normalized_name,
+                        display_name=record.display_name,
+                        subtitle=record.subtitle,
+                    )
+                    streets_acc[record.normalized_name] = acc
+                acc.record(event_date, minutes)
 
     def _rank(bucket: dict[str, _PlaceAccumulator], *, include_full: bool = False) -> list[dict[str, Any]]:
         ordered = sorted(

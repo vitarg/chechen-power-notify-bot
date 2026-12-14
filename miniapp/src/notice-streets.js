@@ -4,8 +4,9 @@ const districtNames = new Map(districts.features.map(area => [area.id, area.prop
 const kindNames = {street: 'ул.', lane: 'пер.', avenue: 'просп.', highway: 'ш.', boulevard: 'б-р', passage: 'проезд'};
 
 function lineFeature(street, label) {
-  const {geometry} = street;
-  if (street.restricted !== false || geometry?.type !== 'MultiLineString' ||
+  if (typeof street.restricted !== 'boolean') return null;
+  const geometry = street.restricted ? street.sectionGeometry : street.geometry;
+  if (geometry?.type !== 'MultiLineString' ||
       !Array.isArray(geometry.coordinates) || !geometry.coordinates.length) return null;
   const bbox = [Infinity, Infinity, -Infinity, -Infinity];
   for (const line of geometry.coordinates) {
@@ -24,7 +25,7 @@ function lineFeature(street, label) {
     type: 'Feature',
     properties: {
       name: label,
-      bareName: street.name.trim(),
+      bareName: street.catalogName || street.name.trim(),
       districtId: street.districtId || '',
       roadKind: street.kind || '',
     },

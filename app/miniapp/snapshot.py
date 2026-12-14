@@ -9,8 +9,10 @@ from app.miniapp.streets import with_notice_streets
 from app.sources.district_coverage import district_coverage, fold_district_text, full_city_district_id
 from app.subscriptions.catalog import segment_zone_options
 
+STREET_VERSION = 2
 
-def _source_url(value: str) -> str | None:
+
+def validated_source_url(value: str) -> str | None:
     try:
         url = HttpUrl(value)
     except ValidationError:
@@ -36,6 +38,21 @@ def snapshot_districts(row: dict) -> dict:
     }
 
 
+def snapshot_rows(rows: list[dict], street_version: int | None) -> list[dict]:
+    if street_version == STREET_VERSION:
+        return rows
+    result = []
+    for row in rows:
+        # Old snapshots can hold both incomplete geometry and stale subscription options.
+        refreshed = snapshot_districts(row).copy()
+        refreshed.pop("streets", None)
+        refreshed = with_notice_streets(refreshed)
+        if "streets" in row or "streets" in refreshed:
+            refreshed.pop("subscriptionZones", None)
+        result.append(refreshed)
+    return result
+
+
 def build_map_snapshot(events: list[ParsedEvent], start: date, end: date) -> dict:
     days: dict[str, list[dict]] = {}
     incomplete_days: set[str] = set()
@@ -57,6 +74,7 @@ def build_map_snapshot(events: list[ParsedEvent], start: date, end: date) -> dic
         rows.sort(key=lambda row: (row["startsAt"], row["endsAt"] or "", row["title"], row["id"]))
     return {
         "scope": "all-territories",
+        "streetVersion": STREET_VERSION,
         "from": start.isoformat(),
         "through": end.isoformat(),
         "days": days,
@@ -81,7 +99,7 @@ def _event_rows(event: ParsedEvent) -> list[dict]:
                 "startsAt": segment.starts_at.isoformat(timespec="minutes"),
                 "endsAt": segment.ends_at.isoformat(timespec="minutes") if segment.ends_at else None,
                 **({"durationText": segment.duration_text} if segment.duration_text else {}),
-                "sourceUrl": _source_url(event.url),
+                "sourceUrl": validated_source_url(event.url),
             }
         )
     return [with_notice_streets(row) for row in rows]

@@ -25,6 +25,22 @@ _ROAD_KINDS = {
     "проезд": "passage",
 }
 _ROAD_TYPE_RE = re.compile(r"\b(" + "|".join(_ROAD_KINDS) + r")\b")
+# Verified names in Grozny's street register (city council decision № 16, 2017)
+# and the city precinct boundaries, sections 421, 422, 425 and 502:
+# https://grozmer.ru/objavlenija/spisok-izbiratelnyh-uchastkov-s-ukazanie.html
+_STREET_ALIASES = {
+    "street:visaitovsky:street:а. д. дукуева": ("дукуева", "шахтеров"),
+    "street:visaitovsky:street:тепсаева": ("арбатская",),
+    "street:visaitovsky:street:хасана кааева": ("х. кааева", "х. ш. кааева", "ялтинская"),
+    "street:visaitovsky:street:дангиреева": ("6 линия", "6-я линия"),
+    "street:visaitovsky:street:завгаева": ("7 линия", "7-я линия"),
+    "street:visaitovsky:street:эсмурзаева": ("8 линия", "8-я линия"),
+    "street:visaitovsky:street:джабраилова": ("9 линия", "9-я линия"),
+    "street:visaitovsky:street:халаповых": ("10 линия", "10-я линия", "м. и в. халаповых"),
+    "street:visaitovsky:street:кочумарова": ("11 линия", "11-я линия"),
+    "street:visaitovsky:street:гисаева": ("12 линия", "12-я линия"),
+    "street:visaitovsky:street:а. м. кайсарова": ("13 линия", "13-я линия", "кайсарова"),
+}
 _DASHES = str.maketrans({dash: "-" for dash in "‐‑‒–—"})
 _DISTRICT_SUFFIX_RE = re.compile(r"\s+(?:муниципальн[а-я]+\s+)?(?:район|р-н)(?:а|е|ов|ах|ы)?$", re.IGNORECASE)
 _URBAN_OKRUG_RE = re.compile(r"^городской\s+округ\s+", re.IGNORECASE)
@@ -34,6 +50,16 @@ _DISTRICT_SHORT_RE = re.compile(r"\s+район$", re.IGNORECASE)
 def street_name_key(name: str) -> str:
     folded = unicodedata.normalize("NFC", name).casefold().replace("ё", "е").translate(_DASHES)
     return " ".join(re.sub(r"\b([а-я])\.\s*(?=[а-я])", r"\1. ", folded).split())
+
+
+def street_parts(name: str) -> tuple[str, str] | None:
+    folded = street_name_key(name)
+    types = list(_ROAD_TYPE_RE.finditer(folded))
+    if len(types) != 1:
+        return None
+    marker = types[0]
+    bare_name = " ".join((folded[:marker.start()] + " " + folded[marker.end():]).split())
+    return (_ROAD_KINDS[marker[0]], bare_name) if bare_name else None
 
 
 def place_fold(text: str) -> str:
@@ -165,6 +191,7 @@ class StreetRecord:
     kind: str
     bare_name: str
     subtitle: str
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -180,6 +207,21 @@ class ReferenceRegistry:
     streets: tuple[StreetRecord, ...]
     streets_by_term: Mapping[str, StreetRecord]
     streets_by_kind_and_name: Mapping[tuple[str, str], tuple[StreetRecord, ...]]
+
+    def find_streets(self, kind: str, name: str, district_id: str | None = None) -> tuple[StreetRecord, ...]:
+        records = self.streets_by_kind_and_name.get((kind, street_name_key(name)), ())
+        if not district_id:
+            return records
+        return tuple(record for record in records if record.district_id == district_id)
+
+    def notice_streets(self, street: dict) -> tuple[StreetRecord, ...]:
+        """Only unambiguous records, once per street even if the notice gives both names."""
+        records = []
+        for name in (street["name"], *street.get("aliases", ())):
+            matches = self.find_streets(street["kind"], name, street["districtId"])
+            if len(matches) == 1 and matches[0] not in records:
+                records.append(matches[0])
+        return tuple(records)
 
 
 def _short_district(name: str) -> str:
@@ -305,15 +347,10 @@ def reference_registry() -> ReferenceRegistry:
         if district_record is None or district_record.scope != "city":
             continue
         name = raw["name"].strip()
-        folded_name = street_name_key(name)
-        types = list(_ROAD_TYPE_RE.finditer(folded_name))
-        if len(types) != 1:
+        parts = street_parts(name)
+        if not parts:
             continue
-        marker = types[0]
-        kind = _ROAD_KINDS[marker[0]]
-        bare_name = " ".join((folded_name[: marker.start()] + " " + folded_name[marker.end() :]).split())
-        if not bare_name:
-            continue
+        kind, bare_name = parts
         norm = street_term(district_id, kind, bare_name)
         if norm in streets_by_term:
             continue
@@ -326,12 +363,12 @@ def reference_registry() -> ReferenceRegistry:
             kind=kind,
             bare_name=bare_name,
             subtitle="Грозный",
+            aliases=_STREET_ALIASES.get(norm, ()),
         )
         streets.append(record)
         streets_by_term[norm] = record
-        streets_by_kind_and_name_tmp[(kind, bare_name)].append(record)
-        if norm == "street:visaitovsky:street:а. д. дукуева":
-            streets_by_kind_and_name_tmp[(kind, "дукуева")].append(record)
+        for variant in (bare_name, *record.aliases):
+            streets_by_kind_and_name_tmp[(kind, variant)].append(record)
 
     streets.sort(key=lambda item: (item.bare_name, item.district_name.casefold(), item.kind))
     streets_by_kind_and_name = {

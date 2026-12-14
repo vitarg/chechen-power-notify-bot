@@ -15,7 +15,6 @@ from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import (
     reference_registry,
     street_name_key,
-    street_term,
     subscription_kind,
 )
 from app.subscriptions.zones import normalize_zone_term, segment_subscription_match
@@ -212,7 +211,7 @@ class ZoneCatalog:
                 example=example,
                 kind="street",
                 subtitle=street.subtitle,
-                aliases=(street.bare_name,),
+                aliases=(street.bare_name, *street.aliases),
                 map_id=street.district_id,
                 group_id=street.district_id,
             )
@@ -431,22 +430,10 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
     street_candidates: list[tuple[str, str]] = []
     seen_streets: set[str] = set()
     for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
-        kind = street["kind"]
-        district_id = street["districtId"]
-        for raw_name in (street["name"], *street.get("aliases", ())):
-            bare_name = street_name_key(raw_name)
-            if not bare_name:
-                continue
-            if district_id:
-                record = registry.streets_by_term.get(street_term(district_id, kind, bare_name))
-                matched_records = (record,) if record else ()
-            else:
-                records = registry.streets_by_kind_and_name.get((kind, bare_name), ())
-                matched_records = records if len(records) == 1 else ()
-            for record in matched_records:
-                if record.normalized_name not in seen_streets:
-                    seen_streets.add(record.normalized_name)
-                    street_candidates.append((record.normalized_name, record.display_name))
+        for record in registry.notice_streets(street):
+            if record.normalized_name not in seen_streets:
+                seen_streets.add(record.normalized_name)
+                street_candidates.append((record.normalized_name, record.display_name))
 
     if len(street_candidates) <= _CARD_MAX_STREETS:
         for term, name in street_candidates:
@@ -474,7 +461,7 @@ def _is_covered_by_reference_settlement(term: str, unambiguous_terms: frozenset[
 
 
 def _search_key(value: str) -> str:
-    return _SEARCH_SEP_RE.sub(" ", value.casefold().replace("ё", "е")).strip()
+    return _SEARCH_SEP_RE.sub(" ", street_name_key(value)).strip()
 
 
 def _entry_search_keys(entry: ZoneCatalogEntry) -> tuple[str, ...]:

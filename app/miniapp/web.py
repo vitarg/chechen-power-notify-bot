@@ -19,8 +19,7 @@ from app.admin.routes import register_admin_routes
 from app.db import repositories as repo
 from app.domain import SourceCheckStatus
 from app.jobs.scheduler import source_sync_trigger
-from app.miniapp.snapshot import snapshot_districts
-from app.miniapp.streets import with_notice_streets
+from app.miniapp.snapshot import snapshot_rows
 from app.services.container import AppContainer
 from app.services.notification_prefs import serialize_notification_settings, validate_quiet_hours
 from app.services.sync import SyncService
@@ -85,7 +84,7 @@ def create_app(
             or (not rows and not complete)
         ):
             return _json({"error": "source_unavailable"}, status=503)
-        rows = [with_notice_streets(snapshot_districts(row)) for row in rows]
+        rows = snapshot_rows(rows, snapshot.get("streetVersion"))
         if any("subscriptionZones" not in row for row in rows):
             try:
                 async with asyncio.timeout(5), session_factory() as session:

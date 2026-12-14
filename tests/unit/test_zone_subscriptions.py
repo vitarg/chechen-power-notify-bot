@@ -530,6 +530,32 @@ def test_parenthetical_street_aliases_match_subscriptions_and_card_options() -> 
     assert any(opt["kind"] == "street" and "Тепсаева" in opt["name"] for opt in options)
 
 
+def test_verified_street_names_use_the_same_subscription_everywhere():
+    catalog = ZoneCatalog.with_reference()
+    for name, canonical in (("Х.Кааева", "хасана кааева"), ("11 линия", "кочумарова"), ("11-я линия", "кочумарова")):
+        term = f"street:visaitovsky:street:{canonical}"
+        address = f"Висаитовский район, ул. {name}"
+        assert term in [e.normalized_name for e in suggest_zones_for_address(address, catalog).entries]
+        assert term in [e.normalized_name for e in catalog.search(name).entries]
+        item = segment(raw_zone=f"Висаитовский район: ул. {name}, ул. {canonical}")
+        assert matching_subscription_terms([term], segment(raw_zone=f"г.Грозный: ул.{name}")) == [term]
+        assert not matching_subscription_terms([term], segment(raw_zone=f"Ахматовский район: ул.{name}"))
+        [entry] = [opt for opt in segment_zone_options(item) if opt["kind"] == "street"]
+        assert entry["key"] == next(e.selection_key for e in catalog.entries if e.normalized_name == term)
+        [record] = compute_top_outage_places([item])["streets"]
+        assert record["normalizedName"] == term and record["outages"] == 1
+    for address in ("3 пер.Бородина", "3-й пер. Бородина", "Грозный, 3 пер.Бородина", "Грозный 3 пер.Бородина"):
+        streets = [e.normalized_name for e in suggest_zones_for_address(address, catalog).entries if e.kind == "street"]
+        assert streets == ["street:visaitovsky:lane:3-й бородина"]
+    for address in ("11 линия", "Грозный 11-я линия, д. 5"):
+        streets = [e.normalized_name for e in suggest_zones_for_address(address, catalog).entries if e.kind == "street"]
+        assert streets == ["street:visaitovsky:street:кочумарова"]
+    assert not any(e.kind == "street" for e in suggest_zones_for_address("Гудермес, 11 линия", catalog).entries)
+    assert not matching_subscription_terms(
+        ["street:visaitovsky:street:халаповых"], segment(raw_zone="г. Грозный: ул. Халапова")
+    )
+
+
 def test_catalog_and_stats_drop_legacy_junk_landmarks() -> None:
     dirty = segment(
         raw_zone="Часть г. Грозного: п. Алхан-Чурт, ТП-124, СОШ № 15, д. 14",

@@ -139,6 +139,40 @@
           <div id="unmatched-segments-list" class="checks-list"></div>
         </article>
 
+        <article class="card street-report" aria-labelledby="unmatched-streets-title">
+          <div class="card-head">
+            <div>
+              <h2 id="unmatched-streets-title">Нераспознанные улицы</h2>
+              <p class="muted">Из объявлений по Грозному за последние 90 дней</p>
+            </div>
+            <span class="pill" id="unmatched-streets-pill" hidden></span>
+          </div>
+          <span class="muted" id="unmatched-streets-status" role="status">Загружаем улицы…</span>
+          <button type="button" class="btn" id="unmatched-streets-retry" hidden>Повторить</button>
+          <ul id="unmatched-streets-list"></ul>
+          <template id="unmatched-street-template">
+            <li class="street-row">
+              <div>
+                <strong class="street-name"></strong>
+                <span class="street-district muted"></span>
+              </div>
+              <div>
+                <span class="street-reason"></span>
+                <span class="street-suggestion muted"></span>
+              </div>
+              <div class="street-meta">
+                <strong class="street-count"></strong>
+                <a target="_blank" rel="noopener noreferrer"></a>
+              </div>
+            </li>
+          </template>
+          <nav class="pager" id="unmatched-streets-pager" aria-label="Страницы нераспознанных улиц" hidden>
+            <button type="button" class="btn" id="unmatched-streets-prev">Назад</button>
+            <span class="muted" id="unmatched-streets-range" aria-live="polite"></span>
+            <button type="button" class="btn" id="unmatched-streets-next">Далее</button>
+          </nav>
+        </article>
+
         <div class="two-col">
           <article class="card">
             <div class="card-head">

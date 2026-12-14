@@ -374,6 +374,30 @@ textarea { width: 100%; resize: vertical; }
 .tag.inactive { color: var(--err); border-color: var(--err-soft); background: var(--err-soft); }
 .pager { display: flex; justify-content: center; gap: 8px; margin-top: 14px; }
 
+/* Unmatched streets */
+.street-report { margin: 14px 0; overflow-wrap: anywhere; }
+.street-report ul { list-style: none; margin: 0; padding: 0; }
+.street-report .btn { font: inherit; font-size: 13px; padding: 7px 12px; }
+.street-report .pager { margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.street-report .pager .btn { min-width: 78px; }
+.street-row {
+  display: grid;
+  grid-template-columns: 27% minmax(0, 1fr) max-content;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.street-row > div { display: flex; flex-direction: column; gap: 1px; }
+.street-row strong { font-weight: 600; }
+.street-row .street-meta { align-items: flex-end; font-size: 13px; font-variant-numeric: tabular-nums; }
+.street-meta a { color: inherit; text-underline-offset: 3px; }
+.street-meta a[href]:hover { text-decoration-color: var(--accent); }
+
+@media (max-width: 720px) {
+  .street-row { grid-template-columns: 1fr; gap: 4px; }
+  .street-row .street-meta { flex-flow: row wrap; gap: 6px; justify-content: space-between; }
+}
+
 /* Logs */
 .logs-list {
   display: flex;
