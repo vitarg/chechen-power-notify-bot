@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadSchedule} from '../src/schedule.js';
 import {createZoneApi} from '../src/zone-api.js';
 
-for (const base of ['https://net-sveta.ru/', 'https://ezarhi.ru/miniapp/']) {
+for (const base of ['https://net-sveta.ru/', 'http://127.0.0.1:8080/miniapp/']) {
   test(`requests stay under ${base} without launch parameters`, async t => {
     const original = globalThis.document;
     globalThis.document = {baseURI: base + '?startapp=map#tgWebAppData=test'};

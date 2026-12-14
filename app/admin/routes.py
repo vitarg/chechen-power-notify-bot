@@ -97,7 +97,7 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
             return error
         assert identity is not None and container is not None
         launch = urlsplit(container.settings.miniapp_url or "")
-        # Old Telegram buttons must stay on the origin where they were opened.
+        # The local server serves the Mini App under /miniapp/ without Caddy.
         use_root = launch.netloc == request.host and launch.path == "/"
         return _json(
             {

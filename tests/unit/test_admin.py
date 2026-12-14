@@ -104,7 +104,7 @@ async def test_admin_returns_to_the_launch_path_on_the_same_host(fake_session_fa
     settings = make_settings(MINIAPP_URL="https://net-sveta.ru/")
     container = AppContainer(settings=settings, session_factory=factory, bot=AsyncMock())
     async with TestClient(TestServer(create_app(factory, container=container))) as client:
-        for host, path in [("net-sveta.ru", "/"), ("ezarhi.ru", "/miniapp/")]:
+        for host, path in [("net-sveta.ru", "/"), ("127.0.0.1:8080", "/miniapp/")]:
             headers = {"Host": host, **make_tma_header(ADMIN_ID)}
             response = await client.get("/admin/api/me", headers=headers)
             assert response.status == 200
