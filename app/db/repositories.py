@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import fields
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import Row, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, selectinload
@@ -257,14 +258,26 @@ async def list_popular_zone_keys(
     ]
 
 
+# Читаем значения в порядке полей ParsedOutageSegment, минуя объекты из кэша сессии.
+_CATALOG_SEGMENTS = (
+    select(*(getattr(OutageSegment, field.name) for field in fields(ParsedOutageSegment)))
+    .where(OutageSegment.status == "active")
+    .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
+)
+_zone_catalog_cache: tuple[tuple[Row, ...], ZoneCatalog] | None = None
+
+
 async def get_available_zone_catalog(session: AsyncSession) -> ZoneCatalog:
     """Собирает постоянный каталог из справочника мест и активных сохранённых сегментов."""
-    segments = await session.scalars(
-        select(OutageSegment)
-        .where(OutageSegment.status == "active")
-        .order_by(OutageSegment.event_date.desc(), OutageSegment.id.desc())
-    )
-    return ZoneCatalog.with_reference(_segment_to_domain(segment) for segment in segments)
+    global _zone_catalog_cache
+    # Парсер может уточнить места без изменения id и segment_hash.
+    snapshot = tuple(await session.execute(_CATALOG_SEGMENTS))
+    cached = _zone_catalog_cache
+    if cached is not None and cached[0] == snapshot:
+        return cached[1]
+    catalog = ZoneCatalog.with_reference(ParsedOutageSegment(*row) for row in snapshot)
+    _zone_catalog_cache = snapshot, catalog
+    return catalog
 
 
 async def list_available_zone_terms(session: AsyncSession) -> list[str]:

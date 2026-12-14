@@ -21,6 +21,7 @@ from app.db.models import User, UserZoneSubscription
 from app.domain import ParsedOutageSegment
 from app.services.messages import format_segment_message
 from app.sources.chechenenergo import parse_event_payload, parse_segments
+from app.subscriptions import catalog as catalog_module
 from app.subscriptions.address_wizard import suggest_zones_for_address
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, segment_zone_options
 from app.subscriptions.outage_stats import compute_top_outage_places, parse_stats_period, segment_duration_minutes
@@ -112,6 +113,45 @@ def test_catalog_search_does_not_use_fuzzy_matching_or_unapproved_fields() -> No
     assert catalog.search("алхан чурд").entries == ()
     assert catalog.search("шатойская").entries == ()
     assert catalog.search("ахматовский").entries == ()
+
+
+def test_catalog_search_prepares_each_name_only_once(monkeypatch) -> None:
+    entry = ZoneCatalogEntry("Катар-Юрт", "катар-юрт", kind="settlement", aliases=("Катыр-Юрт",))
+    catalog = ZoneCatalog([entry])
+    prepare = Mock(wraps=catalog_module._entry_search_keys)
+    monkeypatch.setattr(catalog_module, "_entry_search_keys", prepare)
+
+    assert catalog.search("катыр юрт", kind="settlement").entries == (entry,)
+    assert catalog.search("катар").entries == (entry,)
+    assert catalog.search("другое").entries == ()
+    prepare.assert_called_once_with(entry)
+
+
+async def test_available_catalog_reuses_only_unchanged_active_segments() -> None:
+    active = [segment()]
+
+    def select_segments(statement):
+        names = statement.selected_columns.keys()
+        return [tuple(getattr(item, name) for name in names) for item in active]
+
+    session = AsyncMock()
+    session.execute.side_effect = select_segments
+
+    original = await repo.get_available_zone_catalog(session)
+    assert await repo.get_available_zone_catalog(session) is original
+    assert original.search("Алхан-Чурт").entries[0].example is not None
+
+    active[0] = segment(landmarks=["Новые Алды"])
+    corrected = await repo.get_available_zone_catalog(session)
+    assert corrected.entries == ZoneCatalog.with_reference(active).entries
+    assert corrected.search("Новые Алды").entries[0].example is not None
+
+    active.clear()
+    empty = await repo.get_available_zone_catalog(session)
+    assert empty.entries == ZoneCatalog.with_reference().entries
+    active.append(segment())
+    restored = await repo.get_available_zone_catalog(session)
+    assert restored.entries == original.entries
 
 
 def test_selected_catalog_entry_keeps_latest_source_example() -> None:

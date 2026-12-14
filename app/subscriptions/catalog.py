@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, time
+from functools import cached_property
 from hashlib import sha256
 from typing import Any
 
@@ -68,6 +69,10 @@ class ZoneCatalogEntry:
     @property
     def selection_key(self) -> str:
         return zone_selection_key(self.normalized_name)
+
+    @cached_property
+    def search_keys(self) -> tuple[str, ...]:
+        return _entry_search_keys(self)
 
     def to_payload(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -371,7 +376,7 @@ class ZoneCatalog:
         pool = self.filter_by_kind(kind)
         matched: list[tuple[bool, ZoneCatalogEntry]] = []
         for entry in pool:
-            haystacks = _entry_search_keys(entry)
+            haystacks = entry.search_keys
             if any(search_query in hay for hay in haystacks):
                 is_prefix = any(hay.startswith(search_query) for hay in haystacks)
                 matched.append((is_prefix, entry))
