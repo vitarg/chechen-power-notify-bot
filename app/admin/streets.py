@@ -5,8 +5,7 @@ from datetime import date
 from difflib import get_close_matches
 
 from app.miniapp.snapshot import validated_source_url
-from app.miniapp.streets import StreetLocation, locate_street
-from app.sources.notice_streets import parse_notice_streets
+from app.miniapp.streets import StreetLocation, locate_notice_streets
 from app.subscriptions.reference import reference_registry, street_name_key
 
 _TYPES = {
@@ -42,7 +41,7 @@ def unmatched_streets(rows: list[tuple[date, str, str]]) -> list[dict]:
     registry = reference_registry()
     items = {}
     for day, title, source in rows:
-        matches = [(s, locate_street(s)) for s in parse_notice_streets(title, include_aliases=True)]
+        matches = locate_notice_streets(title)
         neighbors = {loc.candidates[0] for _, loc in matches if len(loc.candidates) == 1 and loc.lines}
         districts = {record.district_id for record in neighbors}
         hint = next(iter(districts)) if len(neighbors) >= 2 and len(districts) == 1 else None
@@ -59,10 +58,13 @@ def unmatched_streets(rows: list[tuple[date, str, str]]) -> list[dict]:
                 items[key]["count"] += 1
                 continue
             district = registry.districts_by_id.get(district_id)
+            reason = location.reason
+            if location.estimated_lines:
+                reason += ". На карте показан предполагаемый участок"
             items[key] = {
                 "name": f"{_TYPES[street['kind']]} {street['name']}",
                 "district": district.name if district else None,
-                "reason": location.reason,
+                "reason": reason,
                 "suggestion": _suggestion(street, location, hint),
                 "count": 1,
                 "lastDate": day.isoformat(),

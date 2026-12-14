@@ -385,6 +385,21 @@ async def test_reparse_previous_street_snapshot_without_sync_or_notifications(cl
     session.commit.assert_not_called()
 
 
+async def test_previous_geometry_refresh_keeps_subscription_options(client, session):
+    release = event("с 09:00 до 16:00 — Грозный: ул. Вахи Алиева, ул. 11 линия, ул. Халаповых")
+    snapshot = build_map_snapshot([release], DAY, DAY)
+    snapshot["streetVersion"] = 2
+    [stored] = snapshot["days"][str(DAY)]
+    stored["streets"][0].pop("estimatedGeometry", None)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    [item] = (await response.json())["outages"]
+    assert "estimatedGeometry" in item["streets"][0] and "estimatedGeometry" not in stored["streets"][0]
+    assert item["subscriptionZones"] == stored["subscriptionZones"] and item["subscriptionZones"]
+    session.scalars.assert_not_called()
+    session.commit.assert_not_called()
+
+
 async def test_subscription_options_only_from_the_exact_snapshot_segment(client, session):
     release = event(
         "<p>с 08:00 до 10:00 Часть г. Грозного: ул. Мира, п. Алхан-Чурт</p>"

@@ -49,8 +49,12 @@
   line-height: 1.35;
   color: var(--muted);
 }
-.map-place-meta.has-outage {
+.map-place-meta.has-outage,
+.map-place-meta.is-estimated {
   color: var(--accent);
+}
+:root[data-theme='light'] .map-place-meta.is-estimated {
+  color: var(--outage-full-line);
 }
 .map-place-actions {
   display: grid;

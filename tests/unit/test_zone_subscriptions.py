@@ -556,6 +556,18 @@ def test_verified_street_names_use_the_same_subscription_everywhere():
     )
 
 
+def test_map_evidence_never_changes_subscription_matches_or_stats():
+    title = (Path(__file__).parents[1] / "fixtures/chechenenergo_2026_12_14.txt").read_text()
+    item = segment(raw_zone=title)
+    match = segment_subscription_match(item)
+    assert not match.matches("street:visaitovsky:street:халаповых")
+    for district in ("visaitovsky", "akhmatovsky", "putinsky"):
+        term = f"street:{district}:street:вахи алиева"
+        assert match.matches(term) and "район не уточнён" in match.reason_for(term)
+    stats = compute_top_outage_places([item], limit=50)["streets"]
+    assert all(not row["normalizedName"].endswith((":вахи алиева", ":халаповых")) for row in stats)
+
+
 def test_catalog_and_stats_drop_legacy_junk_landmarks() -> None:
     dirty = segment(
         raw_zone="Часть г. Грозного: п. Алхан-Чурт, ТП-124, СОШ № 15, д. 14",

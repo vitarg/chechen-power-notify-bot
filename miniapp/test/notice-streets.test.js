@@ -46,3 +46,30 @@ test('uses only the verified section and keeps the original label for a renamed 
   assert.deepEqual(searchZones([zone], renamed.label).items, [zone]);
   assert.deepEqual(searchZones([zone], '11-я линия').items, [zone]);
 });
+
+test('a map spelling keeps the original name in the list and selects the canonical street', () => {
+  const geometry = {type: 'MultiLineString', coordinates: [[[45.63, 43.34], [45.64, 43.35]]]};
+  const [row] = readNoticeStreets([{
+    kind: 'street', restricted: false, name: 'Халапова', mapLabel: 'ул. Халаповых', catalogName: 'халаповых', geometry,
+  }]);
+  assert.equal(row.label, 'ул. Халапова');
+  assert.equal(row.description, 'На карте — ул. Халаповых');
+  assert.equal(row.feature.properties.name, 'ул. Халаповых');
+  const zone = {kind: 'street', name: 'улица Халаповых · Висаитовский р-н', aliases: ['халаповых']};
+  assert.equal(findCatalogZoneForMapTarget({kind: 'street', ...row.feature.properties}, [zone]), zone);
+});
+
+test('estimated segments stay distinct from confirmed geometry and never offer subscriptions', () => {
+  const estimatedGeometry = {type: 'MultiLineString', coordinates: [[[45.631, 43.355], [45.643, 43.349]]]};
+  const street = {kind: 'street', restricted: false, name: 'Вахи Алиева', estimatedGeometry};
+  const [estimate, conflicting, restricted, bad] = readNoticeStreets([
+    street, {...street, geometry: estimatedGeometry}, {...street, restricted: true},
+    {...street, estimatedGeometry: {type: 'MultiLineString', coordinates: []}},
+  ]);
+  assert.equal(estimate.feature.properties.estimated, true);
+  assert.equal(estimate.description, 'Границы отключения не указаны');
+  assert.deepEqual(estimate.feature.bbox, [45.631, 43.349, 45.643, 43.355]);
+  const zone = {kind: 'street', name: 'улица Вахи Алиева · Висаитовский р-н', aliases: ['вахи алиева']};
+  assert.equal(findCatalogZoneForMapTarget({kind: 'street', ...estimate.feature.properties}, [zone]), null);
+  for (const row of [conflicting, restricted, bad]) assert.equal(row.feature, null);
+});

@@ -45,6 +45,8 @@ const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['w
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
 const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], VILLAGE_ZOOM]];
 const noticeColor = themed('#d4243e', '#ff4d66');
+const streetWidth = scale(1.5, 3, 4.5);
+const estimatedStreet = ['==', ['get', 'estimated'], true];
 const noticeTint = themed('#d4243e', '#e1243e');
 const partialLineColor = themed('#f19a04', '#bd7800');
 const partialTint = themed('#866a04', '#462d01');
@@ -234,13 +236,21 @@ export function createMapStyle(theme, baseUrl) {
       },
       {
         id: 'notice-street-casing', type: 'line', source: 'notice-streets',
+        filter: ['!', estimatedStreet],
         layout: {'line-cap': 'round', 'line-join': 'round'},
         paint: {'line-color': land, 'line-width': scale(3, 5, 7)}
       },
       {
-        id: 'notice-street-lines', type: 'line', source: 'notice-streets',
+        id: 'notice-street-estimates', type: 'line', source: 'notice-streets',
+        filter: estimatedStreet,
         layout: {'line-cap': 'round', 'line-join': 'round'},
-        paint: {'line-color': noticeColor, 'line-width': scale(1.5, 3, 4.5)}
+        paint: {'line-color': noticeColor, 'line-width': streetWidth, 'line-dasharray': [2, 1.5]}
+      },
+      {
+        id: 'notice-street-lines', type: 'line', source: 'notice-streets',
+        filter: ['!', estimatedStreet],
+        layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': noticeColor, 'line-width': streetWidth}
       },
       {
         id: 'notice-street-names', type: 'symbol', source: 'notice-streets', minzoom: 13,

@@ -9,10 +9,12 @@ import towns from './geo/towns.json';
 import {createMapStyle, installStreetDetail} from './map-style.js';
 import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
 import {createMapPlacePopup} from './map-place-popup.js';
+import {ESTIMATED_SECTION} from './notice-streets.js';
 import {installSettlementMap, PLACE_HIT_LAYERS} from './settlement-map.js';
 
 setWorkerUrl(workerUrl);
 
+const STREET_HIT_LAYERS = ['notice-street-lines', 'notice-street-estimates'];
 const cityBounds = new LngLatBounds([45.525, 43.157, 45.796, 43.431]);
 const groznyCenter = towns.features.find(town => town.properties.name === 'Грозный').geometry.coordinates;
 for (const district of districts.features) cityBounds.extend(district.bbox);
@@ -310,6 +312,7 @@ export async function createOutageMap(
 
   function showStreetPopup(position, properties) {
     const districtName = districtsById.get(properties.districtId)?.properties.name;
+    const place = districtName ? `Грозный · ${districtName}` : 'Грозный';
     openPlacePopup(
       {
         kind: 'street',
@@ -317,8 +320,9 @@ export async function createOutageMap(
         bareName: properties.bareName || properties.name,
         districtId: properties.districtId || '',
         roadKind: properties.roadKind || '',
-        subtitle: districtName ? `Грозный · ${districtName}` : 'Грозный',
-        hasOutage: true,
+        estimated: properties.estimated,
+        subtitle: properties.estimated ? ESTIMATED_SECTION : place,
+        hasOutage: !properties.estimated,
       },
       position,
       null
@@ -369,7 +373,7 @@ export async function createOutageMap(
       if (settlementMap.pickFeature(chosen)) return;
     }
 
-    const [street] = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], {layers: ['notice-street-lines']});
+    const [street] = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], {layers: STREET_HIT_LAYERS});
     if (street) {
       showStreetPopup(event.lngLat, street.properties);
       return;
@@ -427,7 +431,7 @@ export async function createOutageMap(
   });
   const hitLayers = [
     ...PLACE_HIT_LAYERS,
-    'notice-street-lines',
+    ...STREET_HIT_LAYERS,
     'district-notice-hit',
     'city-district-hit',
     'municipal-district-hit',

@@ -27,7 +27,7 @@ function normalizeDistrictLabel(value) {
  * backend `/miniapp/api/zones` catalog entries without duplicating key hashes client-side.
  */
 export function findCatalogZoneForMapTarget(target, zones) {
-  if (!target || !Array.isArray(zones) || !zones.length) return null;
+  if (!target || target.estimated || !Array.isArray(zones) || !zones.length) return null;
 
   if (target.kind === 'district') {
     const id = fold(target.id);

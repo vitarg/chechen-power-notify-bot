@@ -1,5 +1,6 @@
 import {Popup} from 'maplibre-gl';
 import {findCatalogZoneForMapTarget} from './map-zone-lookup.js';
+import {ESTIMATED_HINT} from './notice-streets.js';
 
 export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {}) {
   let popup = null;
@@ -102,12 +103,13 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
     if (metaParts.length) {
       const meta = document.createElement('p');
       meta.className = 'map-place-meta';
-      if (activeTarget.hasOutage) meta.classList.add('has-outage');
+      if (activeTarget.estimated) meta.classList.add('is-estimated');
+      else if (activeTarget.hasOutage) meta.classList.add('has-outage');
       meta.textContent = metaParts.join(' · ');
       root.append(meta);
     }
 
-    if (zoneApi && authenticated?.()) {
+    if (!activeTarget.estimated && zoneApi && authenticated?.()) {
       const zone = catalog ? findCatalogZoneForMapTarget(activeTarget, catalog.zones) : null;
       const saved = zone ? catalog?.subscriptions.find(item => item.key === zone.key) : null;
       const subscribed = Boolean(saved);
@@ -171,14 +173,14 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
         actions.append(btn);
         root.append(actions);
       }
-    } else if (zoneApi) {
+    } else if (activeTarget.estimated || zoneApi) {
       const hint = document.createElement('p');
       hint.className = 'map-place-hint';
-      hint.textContent = 'Откройте карту из бота в Telegram, чтобы подписаться.';
+      hint.textContent = activeTarget.estimated ? ESTIMATED_HINT : 'Откройте карту из бота в Telegram, чтобы подписаться.';
       root.append(hint);
     }
 
-    if (noticeText) {
+    if (noticeText && !activeTarget.estimated) {
       const note = document.createElement('p');
       note.className = 'map-place-error';
       note.textContent = noticeText;
@@ -225,7 +227,7 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
       }
     });
     render();
-    ensureCatalog(false);
+    if (!target.estimated) ensureCatalog(false);
   }
 
   return {

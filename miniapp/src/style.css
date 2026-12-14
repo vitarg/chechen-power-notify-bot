@@ -377,6 +377,12 @@ h1, h2, h3 { line-height: 1.24; }
   height: 3px;
   background: var(--outage-full-line);
 }
+.map-legend .legend-estimated-street::before {
+  height: 3px;
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, var(--outage-full-line) 0 5px, transparent 5px 9px);
+}
 
 .credits {
   border-top: 1px solid var(--line);

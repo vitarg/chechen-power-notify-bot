@@ -9,7 +9,7 @@ from app.miniapp.streets import with_notice_streets
 from app.sources.district_coverage import district_coverage, fold_district_text, full_city_district_id
 from app.subscriptions.catalog import segment_zone_options
 
-STREET_VERSION = 2
+STREET_VERSION = 3
 
 
 def validated_source_url(value: str) -> str | None:
@@ -47,7 +47,8 @@ def snapshot_rows(rows: list[dict], street_version: int | None) -> list[dict]:
         refreshed = snapshot_districts(row).copy()
         refreshed.pop("streets", None)
         refreshed = with_notice_streets(refreshed)
-        if "streets" in row or "streets" in refreshed:
+        # Version 2 already has current subscription keys. Only the map changed in version 3.
+        if (street_version or 0) < 2 and ("streets" in row or "streets" in refreshed):
             refreshed.pop("subscriptionZones", None)
         result.append(refreshed)
     return result

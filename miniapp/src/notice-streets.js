@@ -2,10 +2,14 @@ import districts from './geo/districts.json' with {type: 'json'};
 
 const districtNames = new Map(districts.features.map(area => [area.id, area.properties.name]));
 const kindNames = {street: 'ул.', lane: 'пер.', avenue: 'просп.', highway: 'ш.', boulevard: 'б-р', passage: 'проезд'};
+export const ESTIMATED_SECTION = 'Предполагаемый участок';
+export const ESTIMATED_HINT = 'Границы отключения не указаны';
 
 function lineFeature(street, label) {
   if (typeof street.restricted !== 'boolean') return null;
-  const geometry = street.restricted ? street.sectionGeometry : street.geometry;
+  const estimated = street.estimatedGeometry != null;
+  if (estimated && (street.restricted || street.geometry || street.sectionGeometry)) return null;
+  const geometry = street.restricted ? street.sectionGeometry : street.estimatedGeometry ?? street.geometry;
   if (geometry?.type !== 'MultiLineString' ||
       !Array.isArray(geometry.coordinates) || !geometry.coordinates.length) return null;
   const bbox = [Infinity, Infinity, -Infinity, -Infinity];
@@ -25,6 +29,7 @@ function lineFeature(street, label) {
     type: 'Feature',
     properties: {
       name: label,
+      estimated,
       bareName: street.catalogName || street.name.trim(),
       districtId: street.districtId || '',
       roadKind: street.kind || '',
@@ -39,8 +44,14 @@ export function readNoticeStreets(values) {
   return values.filter(street => typeof street?.name === 'string' && street.name.trim()).map(street => {
     const label = [kindNames[street.kind], street.name.trim()].filter(Boolean).join(' ');
     const district = districtNames.get(street.districtId);
-    const description = [district, typeof street.detail === 'string' && street.detail].filter(Boolean).join(' · ');
-    return {label, description, feature: lineFeature(street, label)};
+    const mapLabel = typeof street.mapLabel === 'string' && street.mapLabel.trim();
+    const feature = lineFeature(street, mapLabel || label);
+    const description = [
+      district, typeof street.detail === 'string' && street.detail,
+      feature && mapLabel && 'На карте — ' + mapLabel,
+      feature?.properties.estimated && ESTIMATED_HINT,
+    ].filter(Boolean).join(' · ');
+    return {label, description, feature};
   });
 }
 
@@ -53,19 +64,25 @@ export function renderStreetList(details, item, focusStreet) {
   details.querySelector('summary').textContent = 'Улицы в объявлении (' + rows.length + ')';
   const content = details.querySelector('div');
   content.replaceChildren();
-  for (const mapped of [true, false]) {
-    const streets = rows.filter(street => Boolean(street.feature) === mapped);
+  const estimated = rows.filter(row => row.feature?.properties.estimated);
+  const groups = [
+    ['Найдены на карте', rows.filter(row => row.feature && !row.feature.properties.estimated)],
+    [estimated.length === 1 ? ESTIMATED_SECTION : 'Предполагаемые участки', estimated],
+    ['Место на карте не уточнено', rows.filter(row => !row.feature)],
+  ];
+  for (const [title, streets] of groups) {
     if (!streets.length) continue;
     const heading = document.createElement('h3');
-    heading.textContent = mapped ? 'Найдены на карте' : 'Место на карте не уточнено';
+    heading.textContent = title;
     const list = document.createElement('ul');
     for (const street of streets) {
       const li = document.createElement('li');
-      if (mapped && focusStreet) {
+      if (street.feature && focusStreet) {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = street.label;
-        button.setAttribute('aria-label', 'Показать на карте: ' + [street.label, street.description].filter(Boolean).join(', '));
+        const action = street.feature.properties.estimated ? 'Показать предполагаемый участок' : 'Показать на карте';
+        button.setAttribute('aria-label', action + ': ' + [street.label, street.description].filter(Boolean).join(', '));
         button.addEventListener('click', () => focusStreet(street.feature));
         li.append(button);
       } else {

@@ -1,7 +1,7 @@
 import json
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from importlib.resources import files
 
@@ -20,22 +20,18 @@ _BETWEEN_LINES = re.compile(r"между (\d+)(?:-й)? и (\d+)(?:-й)? лини
 
 
 def _index_streets(records: list[dict]) -> dict:
+    """Keep distinct roads available for intersection checks, even for identical names."""
     components = defaultdict(list)
     for record in records:
         if parts := street_parts(record["name"]):
             components[(record["districtId"], *parts)].append(record["lines"])
 
-    index = {}
     for key, groups in components.items():
         district, kind, name = key
-        if len(groups) == 1:
-            index[key] = groups[0]
-        elif district == "visaitovsky" and kind == "street" and name in _VERIFIED_PAIRS and len(groups) == 2:
+        if district == "visaitovsky" and kind == "street" and name in _VERIFIED_PAIRS and len(groups) == 2:
             # Keep disconnected lines separate; never draw across the gap.
-            index[key] = groups[0] + groups[1]
-        else:
-            index[key] = None
-    return index
+            components[key] = [groups[0] + groups[1]]
+    return dict(components)
 
 
 @cache
@@ -43,6 +39,10 @@ def _street_index() -> dict:
     catalog = files("app").joinpath("data/grozny_streets.json")
     with catalog.open(encoding="utf-8") as source:
         return _index_streets(json.load(source)["streets"])
+
+
+def _vertices(lines: list) -> set[tuple]:
+    return {tuple(point) for line in lines for point in line}
 
 
 def _between_lines(lines: list, district_id: str, detail: str) -> list | None:
@@ -56,10 +56,10 @@ def _between_lines(lines: list, district_id: str, detail: str) -> list | None:
         matches = reference_registry().find_streets("street", f"{number} линия", district_id)
         if len(matches) != 1:
             return None
-        crossing = _street_index().get((district_id, "street", matches[0].bare_name))
-        if not crossing:
+        crossings = _street_index().get((district_id, "street", matches[0].bare_name), [])
+        if len(crossings) != 1:
             return None
-        points = {tuple(point) for line in crossing for point in line}
+        points = _vertices(crossings[0])
         positions = [i for i, point in enumerate(road) if tuple(point) in points]
         if len(positions) != 1:
             return None
@@ -75,6 +75,7 @@ class StreetLocation:
     candidates: tuple[StreetRecord, ...]
     lines: list | None = None
     reason: str | None = None
+    estimated_lines: list | None = None
 
 
 def locate_street(street: dict) -> StreetLocation:
@@ -103,9 +104,9 @@ def locate_street(street: dict) -> StreetLocation:
         if district and registry.find_streets(kind, street["name"]):
             return StreetLocation(candidates, reason="Название найдено в другом районе")
         return StreetLocation(candidates, reason="Нет точного совпадения в справочнике")
-    lines = index[key]
-    if not lines:
+    if len(index[key]) != 1:
         return StreetLocation(candidates, reason="Несколько раздельных участков с одним названием")
+    [lines] = index[key]
     if street["restricted"]:
         detail = street.get("detail", "")
         lines = _between_lines(lines, district, detail)
@@ -114,18 +115,69 @@ def locate_street(street: dict) -> StreetLocation:
     return StreetLocation(candidates, lines)
 
 
+def _unique_crossing_road(record: StreetRecord, neighbors: dict[StreetRecord, set]) -> list | None:
+    """Two distinct roads must meet one component at different vertices. Any rival hit vetoes it."""
+    groups = _street_index().get((record.district_id, record.kind, record.bare_name), [])
+    result = None
+    for lines in groups:
+        points = _vertices(lines)
+        hits = [hit for other, vertices in neighbors.items() if other != record and (hit := points & vertices)]
+        if not hits:
+            continue
+        if result is not None or len(lines) != 1 or len(hits) < 2 or len(set.union(*hits)) < 2:
+            return None
+        result = lines
+    return result
+
+
+def locate_notice_streets(title: str) -> list[tuple[dict, StreetLocation]]:
+    """Use only confirmed crossings within this notice. Never feed an estimate into another match."""
+    matches = [(s, locate_street(s)) for s in parse_notice_streets(title, include_aliases=True)]
+    neighbors = {}
+    for _, loc in matches:
+        if loc.lines and loc.candidates:
+            neighbors.setdefault(loc.candidates[0], set()).update(_vertices(loc.lines))
+    districts = {record.district_id for record in neighbors}
+    districts.update(s["districtId"] for s, _ in matches if s["districtId"])
+    if len(neighbors) < 2 or len(districts) != 1:
+        return matches
+    [district] = districts
+
+    # The publisher used "Халапова" near the former 10th line (precinct 422).
+    # This spelling is local to the map, never a global alias for notifications.
+    for i, (street, loc) in enumerate(matches):
+        if loc.candidates or street["restricted"] or street.get("aliases"):
+            continue
+        if (district, street["kind"], street_name_key(street["name"])) != ("visaitovsky", "street", "халапова"):
+            continue
+        records = reference_registry().find_streets("street", "халаповых", district)
+        if len(records) == 1 and (lines := _unique_crossing_road(records[0], neighbors)):
+            street["mapLabel"] = "ул. Халаповых"
+            matches[i] = (street, StreetLocation(records, lines))
+            neighbors[records[0]] = _vertices(lines)
+
+    for i, (street, loc) in enumerate(matches):
+        if loc.lines or street["restricted"] or street.get("aliases"):
+            continue
+        local = [record for record in loc.candidates if record.district_id == district]
+        if len(local) == 1 and (lines := _unique_crossing_road(local[0], neighbors)):
+            matches[i] = (street, replace(loc, estimated_lines=lines))
+    return matches
+
+
 def with_notice_streets(row: dict) -> dict:
     if "streets" in row:
         return row
-    streets = parse_notice_streets(row["title"], include_aliases=True)
-    if not streets:
+    matches = locate_notice_streets(row["title"])
+    if not matches:
         return row
-    for street in streets:
-        location = locate_street(street)
+    for street, location in matches:
         street.pop("aliases", None)
+        if location.estimated_lines:
+            street["estimatedGeometry"] = {"type": "MultiLineString", "coordinates": location.estimated_lines}
         if location.lines:
             field = "sectionGeometry" if street["restricted"] else "geometry"
             street[field] = {"type": "MultiLineString", "coordinates": location.lines}
             if location.candidates and location.candidates[0].bare_name != street_name_key(street["name"]):
                 street["catalogName"] = location.candidates[0].bare_name
-    return {**row, "streets": streets}
+    return {**row, "streets": [street for street, _ in matches]}

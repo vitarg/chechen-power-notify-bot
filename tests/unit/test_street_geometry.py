@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from app.miniapp import streets
 
 LINE = [[45.70, 43.30], [45.71, 43.31]]
@@ -51,9 +53,17 @@ def test_december_14_preserves_uncertainty_and_clips_both_line_ranges():
     rows = streets.with_notice_streets({"title": title})["streets"]
     assert len(rows) == 16
     by_name = {s["name"]: s for s in rows}
-    assert {s["name"] for s in rows if not s.get("geometry") and not s.get("sectionGeometry")} == {
-        "Халапова", "Вахи Алиева",
-    }
+    assert sum("geometry" in s or "sectionGeometry" in s for s in rows) == 15
+    assert by_name["Халапова"]["geometry"] == _geometry("Халаповых")
+    assert by_name["Халапова"]["catalogName"] == "халаповых"
+    assert by_name["Халапова"]["mapLabel"] == "ул. Халаповых"
+    [estimate] = [s for s in rows if "estimatedGeometry" in s]
+    assert estimate["name"] == "Вахи Алиева"
+    assert not {"geometry", "sectionGeometry", "catalogName"} & estimate.keys()
+    [part] = estimate["estimatedGeometry"]["coordinates"]
+    assert (part[0], part[-1]) == ([45.6312205, 43.3548328], [45.6430031, 43.3491733])
+    for neighbor in ("Халапова", "11 линия"):
+        assert any(p in part for line in by_name[neighbor]["geometry"]["coordinates"] for p in line)
     assert all(s["districtId"] is None for s in rows)
     for name in ("Шефская", "Ярославская", "Эпроновская", "Щербакова", "Салтыкова-Щедрина", "Энтузиастов", "Х.Кааева"):
         assert len(by_name[name]["geometry"]["coordinates"]) == 2
@@ -89,5 +99,54 @@ def test_verified_fragments_are_scoped_to_one_district_and_exactly_two_component
     record = {"name": "Шефская улица", "districtId": "visaitovsky", "lines": [LINE]}
     other = {**record, "districtId": "akhmatovsky"}
     index = streets._index_streets([record, record, record, other, other])
-    assert index["visaitovsky", "street", "шефская"] is None
-    assert index["akhmatovsky", "street", "шефская"] is None
+    assert len(index["visaitovsky", "street", "шефская"]) == 3
+    assert len(index["akhmatovsky", "street", "шефская"]) == 2
+
+
+@pytest.mark.parametrize("title", [
+    "Грозный: ул. Халапова",
+    "Грозный: ул. Халапова, ул. Шефская, ул. Бородина",
+    "Грозный: пер. Халапова, ул. Ярославская, ул. Эпроновская",
+    "Грозный: ул. Халапова, ул. Х.Кааева, ул. Хасана Кааева",
+    "Грозный: ул. Халапова, ул. Ярославская, ул. Эпроновская, ул. Гикало",
+    "Грозный: ул. Вахи Алиева, ул. Шефская, ул. Бородина",
+    "Грозный: ул. Вахи Алиева, ул. 11 линия, ул. Кочумарова",
+    "Грозный: ул. Вахи Алиева, ул. Халапова, ул. 11 линия",
+    "Грозный: ул. Вахи Алиева, ул. 11 линия, ул. Халаповых, ул. Гикало",
+    "Грозный: ул. Вахи Алиева, д. 4, ул. 11 линия, ул. Халаповых",
+    "Грозный: ул. Халапова (частично), ул. Ярославская, ул. Эпроновская",
+    "Висаитовский район: ул. Вахи Алиева, ул. 10 линия, кроме ул. 11 линия",
+    "Грозный: ул. Вахи Алиева, ул. 11 линия, ул. Халаповых, ул. Кайсарова",
+])
+def test_context_does_not_override_restrictions_or_ambiguous_evidence(title):
+    row = streets.with_notice_streets({"title": title})["streets"][0]
+    assert not {"geometry", "estimatedGeometry", "sectionGeometry", "mapLabel"} & row.keys()
+
+
+def test_neighbor_matching_is_order_independent_and_works_with_official_names():
+    for title in (
+        "Грозный: ул. Вахи Алиева, ул. 11 линия, ул. Халапова, ул. Шефская, ул. Ярославская",
+        "Грозный: ул. Кочумарова, ул. Халаповых, ул. Вахи Алиева",
+    ):
+        rows = streets.with_notice_streets({"title": title})["streets"]
+        [estimate] = [s for s in rows if s.get("estimatedGeometry")]
+        assert estimate["name"] == "Вахи Алиева" and estimate["estimatedGeometry"]["type"] == "MultiLineString"
+
+
+def test_one_junction_cannot_support_an_estimate_and_estimates_cannot_support_each_other(monkeypatch):
+    a, b, c = [45.61, 43.30], [45.62, 43.31], [45.63, 43.32]
+    elsewhere = [[45.64, 43.33], [45.65, 43.34]]
+    records = [
+        {"name": "улица " + name, "districtId": "visaitovsky", "lines": [line]}
+        for name, line in (
+            ("Кочумарова", [a, b]), ("Халаповых", [a, c]),
+            ("Вахи Алиева", [a, LINE[0]]), ("Вахи Алиева", elsewhere),
+            ("Бородина", [b, c, LINE[0]]), ("Бородина", elsewhere),
+        )
+    ]
+    index = streets._index_streets(records)
+    monkeypatch.setattr(streets, "_street_index", lambda: index)
+    title = "Висаитовский район: ул. Бородина, ул. Вахи Алиева, ул. Кочумарова, ул. Халаповых"
+    first, second, *_ = streets.with_notice_streets({"title": title})["streets"]
+    assert first["estimatedGeometry"]["coordinates"] == [[b, c, LINE[0]]]
+    assert not {"geometry", "estimatedGeometry"} & second.keys()

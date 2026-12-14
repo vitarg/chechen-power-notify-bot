@@ -60,6 +60,19 @@ test('ordinary settlement labels and dots are progressively revealed with zoom',
   }
 });
 
+test('a possible section is only drawn by the dashed layer in both themes', () => {
+  for (const theme of ['dark', 'light']) {
+    const layers = createMapStyle(theme, '/miniapp/').layers
+      .filter(layer => layer.source === 'notice-streets' && layer.type === 'line');
+    const visible = estimated => layers.filter(layer =>
+      featureFilter(layer.filter, layer.id).filter({zoom: 14}, {type: 2, properties: {estimated}}));
+    const dashed = visible(true);
+    assert.equal(dashed.length, 1);
+    assert.deepEqual(dashed[0].paint['line-dasharray'], [2, 1.5]);
+    assert.deepEqual(visible(false).map(l => l.id), ['notice-street-casing', 'notice-street-lines']);
+  }
+});
+
 test('street detail adds residential street and alley names as the map zooms in', () => {
   const layers = [];
   installStreetDetail({

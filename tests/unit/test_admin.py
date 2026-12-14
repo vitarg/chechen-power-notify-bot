@@ -325,15 +325,17 @@ async def test_street_report_is_admin_only_and_counts_unmapped_names_in_recogniz
         assert data["scanned"] == 3 and data["days"] == 90
         names = {item["name"]: item for item in data["items"]}
         assert set(names) == {"ул. Вахи Алиева", "ул. Халапова", "пер. Халапова"}
-        assert names["ул. Халапова"]["count"] == 2
-        assert names["ул. Халапова"]["sourceUrl"] == url
-        assert names["ул. Халапова"]["lastDate"] == today.isoformat()
+        assert names["ул. Халапова"]["count"] == 1
+        assert names["ул. Халапова"]["sourceUrl"] is None
+        assert names["ул. Халапова"]["lastDate"] == (today - timedelta(days=1)).isoformat()
         assert "Халаповых" in names["ул. Халапова"]["suggestion"]
         assert names["пер. Халапова"]["sourceUrl"] is None
         assert names["пер. Халапова"]["suggestion"] is None
         assert "Висаитовский" in names["ул. Вахи Алиева"]["suggestion"]
         assert not names["ул. Вахи Алиева"]["district"]
         assert "район" in names["ул. Вахи Алиева"]["reason"]
+        assert "предполагаемый участок" in names["ул. Вахи Алиева"]["reason"]
+        assert names["ул. Вахи Алиева"]["sourceUrl"] == url
         session.execute.return_value = []
         assert (await (await client.get(path, headers=headers)).json())["items"] == []
         session.execute.side_effect = OSError("db offline")

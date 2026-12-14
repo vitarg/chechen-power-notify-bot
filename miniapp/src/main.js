@@ -173,7 +173,8 @@ function updateFocusButton() {
 function syncMap() {
   const item = notices[index];
   selectedAreaCount = map?.setNotices(notices, item) ?? 0;
-  el('street-legend').hidden = !map?.selectedStreetCount;
+  el('street-legend').hidden = !map || !item?.streets?.some(row => row.feature && !row.feature.properties.estimated);
+  el('estimated-street-legend').hidden = !map || !item?.streets?.some(row => row.feature?.properties.estimated);
   if (item) renderStreetList(el('notice-streets'), item, map && focusStreet);
   updateFocusButton();
 }
