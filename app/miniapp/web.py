@@ -313,7 +313,7 @@ def create_app(
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot read mini app outage stats", exc_info=True)
             return _json({"error": "source_unavailable"}, status=503)
-        return web.json_response(payload, headers={"Cache-Control": "public, max-age=300"})
+        return _json(payload)
 
     async def index_redirect(request: web.Request) -> web.Response:
         raise web.HTTPPermanentRedirect(location=request.rel_url.with_path("/miniapp/").with_query(request.query))

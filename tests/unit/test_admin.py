@@ -89,6 +89,7 @@ async def test_admin_auth_modes_and_static_assets(fake_session_factory):
         body_admin = await resp_admin.json()
         assert body_admin["authMode"] == "tma"
         assert body_admin["telegramId"] == ADMIN_ID
+        assert body_admin["miniappPath"] == "/miniapp/"
 
         # Статика админки
         html = await client.get("/admin/")
@@ -96,6 +97,19 @@ async def test_admin_auth_modes_and_static_assets(fake_session_factory):
         assert "Панель управления" in await html.text()
         assert (await client.get("/admin/admin.css")).status == 200
         assert (await client.get("/admin/admin.js")).status == 200
+
+
+async def test_admin_returns_to_the_launch_path_on_the_same_host(fake_session_factory):
+    factory, _ = fake_session_factory
+    settings = make_settings(MINIAPP_URL="https://net-sveta.ru/")
+    container = AppContainer(settings=settings, session_factory=factory, bot=AsyncMock())
+    async with TestClient(TestServer(create_app(factory, container=container))) as client:
+        for host, path in [("net-sveta.ru", "/"), ("ezarhi.ru", "/miniapp/")]:
+            headers = {"Host": host, **make_tma_header(ADMIN_ID)}
+            response = await client.get("/admin/api/me", headers=headers)
+            assert response.status == 200
+            assert response.headers["Cache-Control"] == "no-store"
+            assert (await response.json())["miniappPath"] == path
 
 
 @pytest.mark.asyncio

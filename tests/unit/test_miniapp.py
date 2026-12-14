@@ -19,6 +19,7 @@ from app.subscriptions.catalog import zone_selection_key
 DAY = date(2026, 11, 30)
 NOW = datetime(2026, 11, 30, 0, 10, tzinfo=web.MOSCOW)
 URL = "https://power.example.org/miniapp/"
+ROOT_URL = "https://net-sveta.ru/"
 SOURCE = "https://chechenenergo.ru/event/outages/"
 
 
@@ -455,24 +456,25 @@ async def test_built_index_and_assets_are_served_at_the_miniapp_prefix(client, t
         assert (await client.get(path)).status == 404
 
 
-@pytest.mark.parametrize("url", [None, "", URL, "http://power.example.org/", "https://user:secret@example.org/"])
+@pytest.mark.parametrize("url", [None, "", URL, ROOT_URL, "http://power.example.org/", "https://user:secret@example.org/"])
 def test_launch_url_configuration(url):
     values = {"BOT_TOKEN": "test", "DATABASE_URL": "local", "ADMIN_IDS": [], "MINIAPP_URL": url}
-    if url in {None, "", URL}:
+    if url in {None, "", URL, ROOT_URL}:
         assert Settings(_env_file=None, **values).miniapp_url == (url or None)
     else:
         with pytest.raises(ValidationError):
             Settings(_env_file=None, **values)
 
 
-async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_button():
+@pytest.mark.parametrize("url", [URL, ROOT_URL])
+async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_button(url):
     bot = AsyncMock()
-    await setup_bot_commands(bot, [123], URL)
+    await setup_bot_commands(bot, [123], url)
     default, admin = bot.set_my_commands.await_args_list
     assert default.args[0] == USER_COMMANDS and default.kwargs["scope"].type == "default"
     assert admin.args[0] == USER_COMMANDS + ADMIN_COMMANDS and admin.kwargs["scope"].chat_id == 123
     installed = bot.set_chat_menu_button.await_args.kwargs["menu_button"]
-    assert installed.text == "Открыть приложение" and installed.web_app.url == URL
+    assert installed.text == "Открыть приложение" and installed.web_app.url == url
     bot.get_chat_menu_button.return_value = installed
     await setup_bot_commands(bot, [], None)
     assert isinstance(bot.set_chat_menu_button.await_args.kwargs["menu_button"], MenuButtonCommands)
@@ -489,6 +491,7 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
         (None, ChatType.PRIVATE, False, True),
         (URL, ChatType.GROUP, False, False),
         (URL, ChatType.PRIVATE, True, True),
+        (ROOT_URL, ChatType.PRIVATE, True, True),
     ],
 )
 async def test_start_guides_to_zone_subscriptions_without_address_flow(
@@ -512,7 +515,7 @@ async def test_start_guides_to_zone_subscriptions_without_address_flow(
         assert "посмотреть отключения на карте" in greeting
         webapp_row, zone_row = markup.inline_keyboard
         assert webapp_row[0].text == "Открыть приложение"
-        assert webapp_row[0].web_app.url == URL
+        assert webapp_row[0].web_app.url == url
         assert zone_row[0].callback_data == "zone:open"
     elif has_zone_button:
         [zone_row] = markup.inline_keyboard

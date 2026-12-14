@@ -151,13 +151,14 @@ function onAuthenticated(me) {
   $('#app').hidden = false;
   $('#logout-btn').hidden = me.authMode !== 'token';
   const backLink = $('#back-miniapp-btn');
+  const miniappUrl = (me.miniappPath || '/miniapp/') + location.hash;
   if (backLink) {
     backLink.hidden = false;
-    backLink.href = '/miniapp/' + (location.hash || '');
+    backLink.href = miniappUrl;
   }
   const tg = window.Telegram?.WebApp;
   if (me.authMode === 'tma' && tg?.isVersionAtLeast?.('6.1')) {
-    tg.BackButton.onClick(() => location.assign('/miniapp/' + (location.hash || '')));
+    tg.BackButton.onClick(() => location.assign(miniappUrl));
     tg.BackButton.show();
   }
   const modeLabel = me.authMode === 'tma' ? 'Telegram Mini App' : 'Браузер (токен)';

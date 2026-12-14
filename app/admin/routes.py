@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from aiogram.utils.web_app import safe_parse_webapp_init_data
@@ -95,9 +96,13 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
         if error:
             return error
         assert identity is not None and container is not None
+        launch = urlsplit(container.settings.miniapp_url or "")
+        # Old Telegram buttons must stay on the origin where they were opened.
+        use_root = launch.netloc == request.host and launch.path == "/"
         return _json(
             {
                 "authMode": identity.auth_mode,
+                "miniappPath": "/" if use_root else "/miniapp/",
                 "telegramId": identity.telegram_id,
                 "displayName": identity.display_name,
                 "channelConfigured": bool(container.settings.channel_id),

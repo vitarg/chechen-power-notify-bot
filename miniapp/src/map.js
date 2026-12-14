@@ -56,7 +56,7 @@ export async function createOutageMap(
 ) {
   const map = new LibreMap({
     container,
-    style: createMapStyle(theme, new URL(import.meta.env.BASE_URL, location.origin).href),
+    style: createMapStyle(theme, new URL('./', document.baseURI).href),
     center: groznyCenter,
     zoom: 10,
     minZoom: basemap.regionMinZoom,

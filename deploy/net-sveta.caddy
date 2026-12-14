@@ -1,0 +1,12 @@
+net-sveta.ru {
+	encode zstd gzip
+	header X-Content-Type-Options nosniff
+
+	@private path /api /api/* /miniapp/api /miniapp/api/* /admin /admin/*
+	header @private >Cache-Control "private, no-store"
+
+	# Keep the public URL and Telegram launch data on the original origin.
+	@app not path /admin /admin/* /miniapp /miniapp/*
+	rewrite @app /miniapp{uri}
+	reverse_proxy 172.18.0.1:18081
+}

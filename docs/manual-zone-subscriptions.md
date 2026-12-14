@@ -237,6 +237,8 @@ python scripts/build_places.py --check  # проверить актуально�
 
 ### HTTP API Mini App
 
+На `https://net-sveta.ru/` клиент обращается к `/api/…`. Caddy добавляет внутренний префикс `/miniapp`. Ниже указаны пути на сервере приложения, которые также работают на прежнем домене.
+
 - `GET /miniapp/api/zones` — каталог, текущие подписки пользователя и блок
   популярных зон (авторизация `Authorization: tma <initData>`).
 - `POST /miniapp/api/zones` — создание подписки (с опциональным `districtMode`
@@ -245,7 +247,7 @@ python scripts/build_places.py --check  # проверить актуально�
   `full`) с backfill при расширении.
 - `DELETE /miniapp/api/zones` — удаление подписки.
 - `GET /miniapp/api/stats?days=30|90|all` — публичный рейтинг самых часто
-  отключаемых мест (`Cache-Control: public, max-age=300`).
+  отключаемых мест. Как и остальные ответы API, возвращается с `Cache-Control: no-store`.
 - `GET /miniapp/api/settings`, `PATCH /miniapp/api/settings` — настройки
   уведомлений пользователя (`remindersEnabled`, `quietHoursStart`,
   `quietHoursEnd`; авторизация `Authorization: tma <initData>`). Та же

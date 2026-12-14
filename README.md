@@ -6,7 +6,7 @@ Telegram-бот, Mini App и веб-админка для уведомлений
 
 - Источник: `https://chechenenergo.ru/wp-json/tribe/events/v1/events`.
 - Бот: aiogram 3.
-- Веб-сервер (Mini App + `/admin/`): aiohttp + Vite/Leaflet фронтенд (`miniapp/`).
+- Веб-сервер (Mini App + `/admin/`): aiohttp + Vite/MapLibre (`miniapp/`).
 - База: PostgreSQL + SQLAlchemy + Alembic.
 - Планировщик: APScheduler внутри процесса бота.
 - Деплой: Python virtualenv + systemd, без Docker.
@@ -34,6 +34,8 @@ python -m app.main
 В боте доступны «По районам» и «🔥 Популярные». В Mini App на экране «Мои подписки» можно найти место по названию или выбрать его из списка. Подписаться можно и прямо с карты.
 
 ## Карта отключений и Mini App
+
+Основной адрес — [net-sveta.ru](https://net-sveta.ru/), [панель администратора](https://net-sveta.ru/admin/) доступна по `/admin/`. Ранее отправленные кнопки открывают [ezarhi.ru/miniapp/](https://ezarhi.ru/miniapp/) на прежнем домене. Обе версии используют одну сборку, один сервер и общую базу. [Маршруты, проверка и откат](deploy/ubuntu-24.04.md#смена-домена-и-откат).
 
 Для просмотра демо достаточно Python 3.12 и Node.js 24 с npm. Выполните из корня проекта:
 

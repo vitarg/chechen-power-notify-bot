@@ -262,7 +262,7 @@ async def test_patch_district_mode_and_delete_full_district_by_canonical_key(api
     session.delete.assert_awaited_once_with(full_sub)
 
 
-async def test_public_miniapp_stats_endpoint_validates_period_and_caches(api, monkeypatch):
+async def test_public_miniapp_stats_endpoint_validates_period_and_disables_caching(api, monkeypatch):
     client, _, _ = api
     fake_stats = AsyncMock(
         return_value={
@@ -283,7 +283,7 @@ async def test_public_miniapp_stats_endpoint_validates_period_and_caches(api, mo
     # Public endpoint works without Telegram authorization header
     ok = await client.get("/miniapp/api/stats?days=30")
     assert ok.status == 200
-    assert "max-age=300" in ok.headers["Cache-Control"]
+    assert ok.headers["Cache-Control"] == "no-store"
     assert (await ok.json())["period"] == "30d"
     fake_stats.assert_awaited_once()
 
