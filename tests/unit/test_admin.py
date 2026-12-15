@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -340,6 +341,33 @@ async def test_street_report_is_admin_only_and_counts_unmapped_names_in_recogniz
         assert (await (await client.get(path, headers=headers)).json())["items"] == []
         session.execute.side_effect = OSError("db offline")
         assert (await client.get(path, headers=headers)).status == 503
+
+
+@pytest.mark.asyncio
+async def test_polling_timeout_alerts_are_limited_to_once_per_hour(monkeypatch):
+    clock = Mock(return_value=0)
+    monkeypatch.setattr("app.admin.logging_hub.time", SimpleNamespace(monotonic=clock))
+    bot = AsyncMock()
+    hub = AdminLogHub(settings=make_settings(ADMIN_LOG_CHAT_ID=-100999888), bot=bot)
+    timeout = "Failed to fetch updates - TelegramNetworkError: HTTP Client says - Request timeout error"
+
+    async def report(seconds, message):
+        clock.return_value = seconds
+        hub.push_from_logging(logging.LogRecord("aiogram.dispatcher", logging.ERROR, __file__, 1, message, (), None))
+        await asyncio.sleep(0)
+
+    await report(0, timeout)
+    await report(162, timeout)
+    assert bot.send_message.await_count == 1
+    assert len(hub.recent_memory_logs()) == 2
+    await report(163, "Failed to fetch updates - TelegramConflictError")
+    assert bot.send_message.await_count == 2
+    bot.send_message.side_effect = TimeoutError
+    await report(3600, timeout)
+    assert bot.send_message.await_count == 3
+    bot.send_message.side_effect = None
+    await report(3762, timeout)
+    assert bot.send_message.await_count == 4
 
 
 @pytest.mark.asyncio

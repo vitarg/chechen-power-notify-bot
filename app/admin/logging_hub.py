@@ -26,6 +26,7 @@ LEVEL_ICONS = {
     "DEBUG": "⚪",
 }
 DEDUP_WINDOW_SECONDS = 60.0
+POLLING_TIMEOUT_WINDOW_SECONDS = 3600.0
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ class AdminLogHub:
         self._session_factory = session_factory
         self._bot = bot
         self._buffer: deque[LogEntry] = deque(maxlen=maxlen)
-        self._recent_alerts: dict[str, float] = {}
+        self._alert_deadlines: dict[str, float] = {}
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._handler: AdminLogHandler | None = None
 
@@ -237,17 +238,23 @@ class AdminLogHub:
         if not targets:
             return 0
 
-        dedup_key = f"{entry.level}:{entry.category}:{entry.message[:160]}"
-        now = time.monotonic()
+        dedup_key = f"{entry.level}:{entry.logger_name}:{entry.category}:{entry.message[:160]}"
+        deadline = None
         if not bypass_dedup:
-            last_sent = self._recent_alerts.get(dedup_key)
-            if last_sent is not None and (now - last_sent) < DEDUP_WINDOW_SECONDS:
+            now = time.monotonic()
+            if now < self._alert_deadlines.get(dedup_key, 0):
                 return 0
-            self._recent_alerts[dedup_key] = now
-            # Подчищаем старые ключи
-            if len(self._recent_alerts) > 200:
-                cutoff = now - DEDUP_WINDOW_SECONDS
-                self._recent_alerts = {k: v for k, v in self._recent_alerts.items() if v >= cutoff}
+            window = DEDUP_WINDOW_SECONDS
+            if (
+                entry.logger_name == "aiogram.dispatcher"
+                and entry.message.startswith("Failed to fetch updates - TelegramNetworkError:")
+                and entry.message.endswith("Request timeout error")
+            ):
+                window = POLLING_TIMEOUT_WINDOW_SECONDS
+            deadline = now + window
+            self._alert_deadlines[dedup_key] = deadline
+            if len(self._alert_deadlines) > 200:
+                self._alert_deadlines = {k: v for k, v in self._alert_deadlines.items() if v > now}
 
         icon = LEVEL_ICONS.get(entry.level, "ℹ️")
         timestamp = entry.timestamp.strftime("%d.%m %H:%M:%S")
@@ -259,6 +266,8 @@ class AdminLogHub:
                 sent += 1
             except Exception:
                 pass
+        if not sent and deadline is not None and self._alert_deadlines.get(dedup_key) == deadline:
+            self._alert_deadlines.pop(dedup_key)
         return sent
 
     def _alert_targets(self) -> list[int]:
