@@ -3,14 +3,17 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from aiogram.enums import ChatType
+from aiogram.filters import CommandObject
 from aiogram.types import MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 from aiohttp.test_utils import TestClient, TestServer
 from pydantic import ValidationError
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
 from app.bot.commands import ADMIN_COMMANDS, USER_COMMANDS, setup_bot_commands
 from app.bot.handlers import open_zones, start
 from app.config import Settings
-from app.db.models import Outage, OutageSegment, SourceCheck
+from app.db.models import Outage, OutageSegment, SourceCheck, User
 from app.miniapp import web
 from app.miniapp.snapshot import build_map_snapshot
 from app.sources.chechenenergo import parse_event_payload
@@ -520,6 +523,45 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
 
 
 @pytest.mark.parametrize(
+    "payload,expected",
+    [
+        (None, None),
+        ("", None),
+        ("site", "site"),
+        ("Z", "Z"),
+        ("aB0_-", "aB0_-"),
+        ("a" * 64, "a" * 64),
+        ("a" * 65, None),
+        ("site other", None),
+        ("site\n", None),
+        ("сайт", None),
+        ("site?", None),
+    ],
+)
+async def test_start_source(session, payload, expected):
+    message = AsyncMock()
+    message.from_user = Mock(id=123, first_name="Иван", username=None)
+    container = Mock(session_factory=lambda: session, log_hub=None)
+    container.settings.miniapp_url = None
+    engine = create_engine("sqlite://")
+    User.__table__.create(engine)
+    with Session(engine) as db:
+        session.scalar.side_effect = db.scalar
+        session.scalars.side_effect = db.scalars
+        session.commit.side_effect = db.commit
+
+        async def start_with(args):
+            await start(message, AsyncMock(), container, CommandObject(command="start", args=args))
+            return db.scalar(select(User.start_source))
+
+        assert await start_with(payload) == expected
+        first_source = expected or "site"
+        assert await start_with("site") == first_source
+        assert await start_with("other") == first_source
+        assert await start_with(None) == first_source
+
+
+@pytest.mark.parametrize(
     "url,chat_type,has_webapp,has_zone_button",
     [
         (None, ChatType.PRIVATE, False, True),
@@ -537,7 +579,7 @@ async def test_start_guides_to_zone_subscriptions_without_address_flow(
     monkeypatch.setattr("app.bot.handlers.repo.upsert_user", AsyncMock())
     container = Mock(session_factory=lambda: session, log_hub=None)
     container.settings.miniapp_url = url
-    await start(message, state, container)
+    await start(message, state, container, CommandObject(command="start"))
     state.clear.assert_awaited_once()
     state.set_state.assert_not_awaited()
     greeting = message.answer.await_args.args[0]

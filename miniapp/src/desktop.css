@@ -8,8 +8,9 @@
     --selected: color-mix(in srgb, var(--surface) 91%, var(--accent));
     --selected-edge: color-mix(in srgb, var(--accent) 64%, var(--line));
     --action: color-mix(in srgb, var(--surface) 78%, var(--accent));
-    display: grid;
-    grid-template: "schedule map" minmax(0, 1fr) / clamp(304px, 24.5vw, 356px) minmax(0, 1fr);
+    grid-template:
+      "schedule map" minmax(0, 1fr)
+      "schedule promo" auto / clamp(304px, 24.5vw, 356px) minmax(0, 1fr);
   }
   #map-screen[data-sidebar-collapsed='true'] {
     grid-template-columns: 0 minmax(0, 1fr);
@@ -31,7 +32,6 @@
 
   .desktop-only { display: block; }
   .header { display: none; }
-  .map-area { position: relative; inset: auto; grid-area: map; min-height: 0; }
 
   #schedule-panel {
     grid-area: schedule;

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit, urlunsplit
 
 from aiogram import Dispatcher, F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
@@ -55,7 +56,11 @@ def _get_log_hub(container: AppContainer) -> AdminLogHub | None:
 
 
 @user_router.message(Command("start"))
-async def start(message: Message, state: FSMContext, container: AppContainer) -> None:
+async def start(
+    message: Message, state: FSMContext, container: AppContainer, command: CommandObject
+) -> None:
+    payload = command.args
+    source = payload if payload and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", payload) else None
     is_new_user = False
     async with container.session_factory() as session:
         existing = await repo.get_user_by_telegram_id(session, message.from_user.id)
@@ -65,6 +70,7 @@ async def start(message: Message, state: FSMContext, container: AppContainer) ->
             telegram_id=message.from_user.id,
             first_name=message.from_user.first_name,
             username=message.from_user.username,
+            start_source=source,
         )
         await session.commit()
     if is_new_user and (hub := _get_log_hub(container)) is not None:

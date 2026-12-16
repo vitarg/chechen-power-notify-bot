@@ -5,6 +5,7 @@ import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
 import {loadSchedule} from './schedule.js';
 import {renderStreetList} from './notice-streets.js';
+import {installBotPromo} from './bot-promo.js';
 import {connectTelegram, isTelegramLaunch} from './telegram.js';
 import {installSubscriptions} from './subscriptions.js';
 import {createZoneApi} from './zone-api.js';
@@ -450,6 +451,7 @@ desktopLayout.addEventListener('change', () => {
   measureMap();
 });
 colorScheme.addEventListener('change', applyTheme);
+installBotPromo(el('bot-promo'));
 connectTelegram(webApp => {
   telegram = webApp;
   noticeSubscriptions.show(notices[index]);

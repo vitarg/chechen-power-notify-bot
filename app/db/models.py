@@ -41,6 +41,7 @@ class User(TimestampMixin, Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     first_name: Mapped[str | None] = mapped_column(String(255))
     username: Mapped[str | None] = mapped_column(String(255))
+    start_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     quiet_hours_start: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

@@ -216,10 +216,40 @@ h1, h2, h3 { line-height: 1.24; }
   border-radius: 10px;
 }
 
-/* Full-bleed map area */
+/* Keep the promo outside the map so the HUD stays reachable. */
+#map-screen {
+  display: grid;
+  grid-template: "map" minmax(0, 1fr) "promo" auto / minmax(0, 1fr);
+}
+#bot-promo {
+  grid-area: promo;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding:
+    8px max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--surface-float);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+}
+#bot-promo a {
+  flex: none;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+#bot-promo button { flex: none; color: var(--muted); }
+
 .map-area {
-  position: absolute;
-  inset: 0;
+  grid-area: map;
+  position: relative;
+  min-height: 0;
   isolation: isolate;
   background: var(--land);
 }

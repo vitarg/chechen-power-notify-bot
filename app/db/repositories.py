@@ -42,11 +42,15 @@ async def upsert_user(
     telegram_id: int,
     first_name: str | None,
     username: str | None,
+    start_source: str | None = None,
 ) -> User:
     profile = {"first_name": first_name, "username": username, "is_active": True}
-    statement = insert(User).values(telegram_id=telegram_id, **profile)
+    statement = insert(User).values(telegram_id=telegram_id, start_source=start_source, **profile)
+    updates = {**profile, "updated_at": func.now()}
+    if start_source is not None:
+        updates["start_source"] = func.coalesce(User.start_source, statement.excluded.start_source)
     statement = statement.on_conflict_do_update(
-        index_elements=[User.telegram_id], set_={**profile, "updated_at": func.now()}
+        index_elements=[User.telegram_id], set_=updates
     ).returning(User)
     return (await session.scalars(statement, execution_options={"populate_existing": True})).one()
 
