@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
+from aiohttp import ClientError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.logging_hub import AdminLogHub
@@ -30,6 +32,12 @@ class SyncResult:
     notifications_sent: int
     dry_run: bool = False
     error: str | None = None
+
+
+@dataclass
+class _DeliveryStats:
+    sent: int = 0
+    failed: int = 0
 
 
 class SyncService:
@@ -84,14 +92,14 @@ class SyncService:
                 dry_run=True,
             )
 
-        sent = 0
+        stats = _DeliveryStats()
         async with self.session_factory() as session:
             # Parallel syncs acquire outage row locks in the same order.
             for event in sorted(events, key=lambda item: item.external_id):
                 _outage, changed_segments, created = await repo.upsert_outage_event(session, event)
                 notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
                 for segment in changed_segments:
-                    sent += await self._send_segment_notifications(session, segment, notification_type)
+                    await self._send_segment_notifications(session, segment, notification_type, stats)
             await repo.record_source_success(
                 session, checked_at=checked_at, map_snapshot=build_map_snapshot(events, start_date, end_date)
             )
@@ -100,7 +108,7 @@ class SyncService:
         result = SyncResult(
             events_found=len(events),
             segments_found=sum(len(event.segments) for event in events),
-            notifications_sent=sent,
+            notifications_sent=stats.sent,
         )
         if self.log_hub is not None:
             msg = (
@@ -118,17 +126,29 @@ class SyncService:
                 },
                 notify_telegram=result.notifications_sent > 0,
             )
+        await self._log_delivery_failures("Синхронизация", stats.failed)
         return result
 
     async def send_today_reminders(self) -> int:
         today = datetime.now(self.settings.tz).date()
-        sent = 0
+        stats = _DeliveryStats()
         async with self.session_factory() as session:
             segments = await repo.active_segments_for_date(session, today)
             for segment in segments:
-                sent += await self._send_segment_notifications(session, segment, NotificationType.REMINDER)
+                await self._send_segment_notifications(session, segment, NotificationType.REMINDER, stats)
             await session.commit()
-        return sent
+        await self._log_delivery_failures("Напоминания", stats.failed)
+        return stats.sent
+
+    async def _log_delivery_failures(self, operation: str, failed: int) -> None:
+        if failed and self.log_hub is not None:
+            await self.log_hub.record_event(
+                "WARNING",
+                "sync",
+                f"{operation}. Не доставлено уведомлений: {failed}.",
+                details={"failed": failed},
+                notify_telegram=False,
+            )
 
     async def notify_known_segments_for_user(self, telegram_id: int) -> int:
         today = datetime.now(self.settings.tz).date()
@@ -150,7 +170,7 @@ class SyncService:
                         zones,
                         NotificationType.BACKFILL,
                     )
-                    if delivered:
+                    if delivered or not user.is_active:
                         await session.commit()
                         sent += delivered
         return sent
@@ -160,12 +180,13 @@ class SyncService:
         session: AsyncSession,
         segment: OutageSegment,
         notification_type: NotificationType,
-    ) -> int:
+        stats: _DeliveryStats,
+    ) -> None:
         matches = await self._find_notification_targets(session, segment)
-        sent = 0
         for user, (addresses, zones) in matches.items():
-            sent += await self._deliver_to_user(session, user, segment, addresses, zones, notification_type)
-        return sent
+            stats.sent += await self._deliver_to_user(
+                session, user, segment, addresses, zones, notification_type, stats
+            )
 
     async def _deliver_to_user(
         self,
@@ -175,6 +196,7 @@ class SyncService:
         addresses: list[UserAddress],
         zones: list[UserZoneSubscription],
         notification_type: NotificationType,
+        stats: _DeliveryStats | None = None,
     ) -> int:
         if should_skip_notification(user, notification_type):
             return 0
@@ -201,17 +223,28 @@ class SyncService:
         now = datetime.now(self.settings.tz)
         silent = is_silent_delivery(user, segment, notification_type, now)
         send_kwargs = {"disable_notification": True} if silent else {}
+        text = format_segment_message(segment, titles, zone_names, kind=kind)
         try:
-            await self.bot.send_message(
-                user.telegram_id,
-                format_segment_message(segment, titles, zone_names, kind=kind),
-                **send_kwargs,
-            )
+            try:
+                await self.bot.send_message(user.telegram_id, text, **send_kwargs)
+            except TelegramRetryAfter as exc:
+                if exc.retry_after > 30:
+                    raise
+                await asyncio.sleep(exc.retry_after)
+                await self.bot.send_message(user.telegram_id, text, **send_kwargs)
         except TelegramForbiddenError:
             user.is_active = False
             logger.info("User telegram_id=%s blocked the bot; marked inactive", user.telegram_id)
-            return 0
-        return 1
+        except (TelegramAPIError, ClientError, OSError) as exc:
+            logger.warning("Delivery failed for telegram_id=%s: %s", user.telegram_id, type(exc).__name__)
+            # Освобождаем уникальный ключ для следующей попытки доставки.
+            await session.delete(notification)
+            await session.flush()
+        else:
+            return 1
+        if stats is not None:
+            stats.failed += 1
+        return 0
 
     async def _find_notification_targets(
         self,
