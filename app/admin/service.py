@@ -109,6 +109,21 @@ async def fetch_channel_info(bot: Bot | None, settings: Settings) -> dict[str, A
         }
 
 
+def users_by_start_source_query():
+    source = func.nullif(User.start_source, "").label("source")
+    total = func.count().label("total")
+    return (
+        select(
+            source,
+            total,
+            func.count().filter(User.is_active).label("active"),
+            func.count().filter(User.is_active, User.zone_subscriptions.any()).label("activeWithZones"),
+        )
+        .group_by(source)
+        .order_by(total.desc(), source.asc().nulls_last())
+    )
+
+
 async def get_overview_stats(
     session: AsyncSession,
     *,
@@ -129,6 +144,7 @@ async def get_overview_stats(
         )
     )
 
+    source_rows = await session.execute(users_by_start_source_query())
     total_users = len(users)
     active_users = sum(1 for u in users if u.is_active)
     inactive_users = total_users - active_users
@@ -291,6 +307,7 @@ async def get_overview_stats(
         "generatedAt": now.isoformat(),
         "bot": {
             "totalUsers": total_users,
+            "byStartSource": [dict(row) for row in source_rows.mappings()],
             "activeUsers": active_users,
             "inactiveUsers": inactive_users,
             "newLast24h": new_24h,

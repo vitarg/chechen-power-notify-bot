@@ -13,11 +13,13 @@ from urllib.parse import urlencode
 import pytest
 from aiogram.enums import ChatType
 from aiohttp.test_utils import TestClient, TestServer
+from sqlalchemy import create_engine
 
 from app.admin import service as admin_service
 from app.admin.logging_hub import AdminLogHub
 from app.bot.handlers import admin_panel
 from app.config import Settings
+from app.db.models import User, UserZoneSubscription
 from app.miniapp.web import MOSCOW, create_app
 from app.services.container import AppContainer
 
@@ -113,6 +115,34 @@ async def test_admin_returns_to_the_launch_path_on_the_same_host(fake_session_fa
             assert (await response.json())["miniappPath"] == path
 
 
+def test_users_by_start_source_counts_active_users_with_zones_once():
+    with create_engine("sqlite://").connect() as connection:
+        User.__table__.create(connection)
+        UserZoneSubscription.__table__.create(connection)
+        connection.execute(User.__table__.insert(), [
+            {"id": 1, "telegram_id": 101, "start_source": "site", "is_active": True},
+            {"id": 2, "telegram_id": 102, "start_source": "site", "is_active": True},
+            {"id": 3, "telegram_id": 103, "start_source": "site", "is_active": False},
+            {"id": 4, "telegram_id": 104, "start_source": None, "is_active": True},
+            {"id": 5, "telegram_id": 105, "start_source": "", "is_active": False},
+            {"id": 6, "telegram_id": 106, "start_source": "channel", "is_active": True},
+        ])
+        connection.execute(UserZoneSubscription.__table__.insert(), [
+            {"user_id": 1, "display_name": "Аргун", "normalized_name": "аргун"},
+            {"user_id": 1, "display_name": "Грозный", "normalized_name": "грозный"},
+            {"user_id": 3, "display_name": "Аргун", "normalized_name": "аргун"},
+            {"user_id": 4, "display_name": "Аргун", "normalized_name": "аргун"},
+        ])
+
+        rows = connection.execute(admin_service.users_by_start_source_query()).mappings().all()
+
+    assert rows == [
+        {"source": "site", "total": 3, "active": 2, "activeWithZones": 1},
+        {"source": None, "total": 2, "active": 1, "activeWithZones": 1},
+        {"source": "channel", "total": 1, "active": 1, "activeWithZones": 0},
+    ]
+
+
 @pytest.mark.asyncio
 async def test_overview_stats_calculates_channel_popular_zones_and_multi_zone_users():
     admin_service.clear_channel_cache()
@@ -189,7 +219,9 @@ async def test_overview_stats_calculates_channel_popular_zones_and_multi_zone_us
     )
     exec_result = Mock()
     exec_result.all.return_value = [("initial", 20), ("reminder", 22)]
-    session.execute = AsyncMock(return_value=exec_result)
+    source_result = Mock()
+    source_result.mappings.return_value = []
+    session.execute = AsyncMock(side_effect=[source_result, exec_result])
 
     bot = AsyncMock()
     bot.get_chat_member_count = AsyncMock(return_value=1500)

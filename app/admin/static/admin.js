@@ -371,6 +371,15 @@ async function loadOverview(refresh = false) {
   const subs = data.subscriptions;
   const notif = data.notifications;
 
+  $('#start-source-rows').innerHTML = bot.byStartSource.map(row => `
+    <tr>
+      <td>${esc(row.source || 'без источника')}</td>
+      <td>${fmtNum(row.total)}</td>
+      <td>${fmtNum(row.active)}</td>
+      <td>${fmtNum(row.activeWithZones)}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="4" class="muted">Пока нет пользователей</td></tr>';
+
   $('#kpi-grid').innerHTML = `
     <div class="kpi-card">
       <div class="kpi-label">Подписчики канала</div>

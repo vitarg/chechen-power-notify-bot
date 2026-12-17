@@ -213,6 +213,14 @@ textarea { width: 100%; resize: vertical; }
 .delta.neg { color: var(--err); background: var(--err-soft); }
 .delta.neu { color: var(--muted); background: var(--surface-alt); }
 
+.source-report { margin-bottom: 14px; overflow-x: auto; }
+.source-report table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.source-report th, .source-report td { padding: 8px; text-align: right; }
+.source-report th { color: var(--muted); font-size: 12.5px; }
+.source-report td { border-top: 1px solid var(--line); }
+.source-report tr > :first-child { text-align: left; min-width: 100px; overflow-wrap: anywhere; }
+.source-report th:last-child { min-width: 130px; }
+
 .two-col {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
