@@ -6,7 +6,6 @@ import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
-import {extendNoticeBounds} from './map-notices.js';
 import {createMapStyle, installStreetDetail} from './map-style.js';
 import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
 import {createMapPlacePopup} from './map-place-popup.js';
@@ -23,6 +22,13 @@ const republicBounds = republic.bbox;
 const allDistricts = [...municipalities.features, ...districts.features];
 const cityDistrictIds = new Set(districts.features.map(area => area.id));
 const districtsById = new Map(allDistricts.map(area => [area.id, area]));
+
+function extendNoticeBounds(bounds, features) {
+  for (const feature of features) {
+    bounds.extend(feature.geometry.type === 'Point' ? feature.geometry.coordinates : feature.bbox);
+  }
+  return bounds;
+}
 
 function waitForLoad(map) {
   return new Promise((resolve, reject) => {

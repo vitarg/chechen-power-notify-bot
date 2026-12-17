@@ -3,7 +3,6 @@ import './desktop.css';
 import {desktopLayout, installDesktopSchedule, noticeText} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
-import {mapStreets, noticeSelection} from './map-notices.js';
 import {loadSchedule} from './schedule.js';
 import {renderStreetList} from './notice-streets.js';
 import {installBotPromo} from './bot-promo.js';
@@ -13,6 +12,19 @@ import {createZoneApi} from './zone-api.js';
 import {installNoticeSubscriptions} from './notice-subscriptions.js';
 
 const el = id => document.getElementById(id);
+
+function noticeSelection(notices, selectedId) {
+  const selected = notices.findIndex(item => item.id === selectedId);
+  // The card always needs an index, even when the map shows the entire day.
+  return {index: Math.max(0, selected), selectedId: notices[selected]?.id};
+}
+
+function mapStreets(notices, current) {
+  return (current ? [current] : notices)
+    .flatMap(item => item.streets ?? [])
+    .map(row => row.feature).filter(Boolean);
+}
+
 const query = new URLSearchParams(location.search);
 const demo = query.get('demo') === '1';
 const tunerEnabled = query.get('tuner') === '1';
