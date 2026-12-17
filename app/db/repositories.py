@@ -433,6 +433,17 @@ async def find_matching_zone_subscriptions(
     return matches
 
 
+async def notified_user_ids(session: AsyncSession, segment: OutageSegment) -> set[int]:
+    # Напоминание тоже содержит все сведения об отключении этой версии.
+    result = await session.scalars(
+        select(Notification.user_id).where(
+            Notification.outage_segment_id == segment.id,
+            Notification.segment_version == segment.version,
+        )
+    )
+    return set(result)
+
+
 async def create_notification(
     session: AsyncSession,
     *,

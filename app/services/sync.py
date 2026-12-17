@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiohttp import ClientError
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.logging_hub import AdminLogHub
@@ -94,12 +95,26 @@ class SyncService:
 
         stats = _DeliveryStats()
         async with self.session_factory() as session:
+            processed: set[tuple[int, int]] = set()
             # Parallel syncs acquire outage row locks in the same order.
             for event in sorted(events, key=lambda item: item.external_id):
-                _outage, changed_segments, created = await repo.upsert_outage_event(session, event)
+                outage, changed_segments, created = await repo.upsert_outage_event(session, event)
                 notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
                 for segment in changed_segments:
+                    processed.add((segment.id, segment.version))
                     await self._send_segment_notifications(session, segment, notification_type, stats)
+                if created:
+                    continue
+                incoming = {item.segment_hash for item in event.segments}
+                for segment in outage.segments:
+                    key = (segment.id, segment.version)
+                    if key in processed or segment.status != "active" or segment.event_date < today:
+                        continue
+                    if segment.segment_hash not in incoming:
+                        continue
+                    processed.add(key)
+                    kind = NotificationType.INITIAL if segment.version == 1 else NotificationType.UPDATE
+                    await self._send_segment_notifications(session, segment, kind, stats, retry=True)
             await repo.record_source_success(
                 session, checked_at=checked_at, map_snapshot=build_map_snapshot(events, start_date, end_date)
             )
@@ -181,9 +196,26 @@ class SyncService:
         segment: OutageSegment,
         notification_type: NotificationType,
         stats: _DeliveryStats,
+        *,
+        retry: bool = False,
     ) -> None:
         matches = await self._find_notification_targets(session, segment)
+        if not matches:
+            return
+        if retry:
+            notified = await repo.notified_user_ids(session, segment)
+            # Уточнение мест парсером может сбросить updated_at в ORM после flush.
+            if segment.version > 1 and "updated_at" in inspect(segment).expired_attributes:
+                await session.refresh(segment, ["updated_at"])
+            announced_at = segment.created_at if segment.version == 1 else segment.updated_at
         for user, (addresses, zones) in matches.items():
+            if retry:
+                if not user.is_active or user.id in notified:
+                    continue
+                addresses = [address for address in addresses if address.created_at <= announced_at]
+                zones = [zone for zone in zones if zone.created_at <= announced_at]
+                if not addresses and not zones:
+                    continue
             stats.sent += await self._deliver_to_user(
                 session, user, segment, addresses, zones, notification_type, stats
             )

@@ -1,10 +1,11 @@
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiohttp import ClientError
+from sqlalchemy import create_engine
 
 from app.db.models import OutageSegment, User, UserZoneSubscription
 from app.domain import NotificationType
@@ -100,3 +101,81 @@ async def test_reminders_continue_after_network_errors(delivery, monkeypatch):
     assert session.delete.await_count == 2
     session.commit.assert_awaited_once()
     assert service.log_hub.record_event.await_args.kwargs["details"] == {"failed": 2}
+
+
+@pytest.fixture
+def current_event(delivery, monkeypatch):
+    service, session, segment, users = delivery
+    now = datetime.now(service.settings.tz)
+    segment.event_date = now.date()
+    segment.status = "active"
+    segment.created_at = segment.updated_at = now
+    event = Mock(external_id="1", segments=[segment])
+    outage = Mock(segments=[segment])
+    monkeypatch.setattr(service.source, "fetch_events", AsyncMock(return_value=[event]))
+    monkeypatch.setattr(sync, "build_map_snapshot", Mock())
+    monkeypatch.setattr(sync.repo, "upsert_outage_event", AsyncMock(return_value=(outage, [], False)))
+    monkeypatch.setattr(sync.repo, "record_source_success", AsyncMock())
+    zone = UserZoneSubscription(display_name="Веденский район", normalized_name="district:веденский", created_at=now)
+    targets = {user: [zone] for user in users}
+    monkeypatch.setattr(sync.repo, "find_matching_zone_subscriptions", AsyncMock(return_value=targets))
+    return event, outage, targets
+
+
+@pytest.mark.parametrize(("version", "kind"), [(1, NotificationType.INITIAL), (2, NotificationType.UPDATE)])
+async def test_next_sync_retries_only_failed_active_recipient(delivery, current_event, version, kind):
+    service, session, segment, users = delivery
+    _, outage, _ = current_event
+    segment.version = version
+    if version > 1:
+        segment.created_at -= timedelta(days=1)
+    sync.repo.upsert_outage_event.side_effect = [(outage, [segment], version == 1), (outage, [], False)]
+    forbidden = TelegramForbiddenError(method=Mock(), message="blocked")
+    service.bot.send_message.side_effect = [None, TimeoutError(), forbidden, None]
+
+    assert (await service.sync()).notifications_sent == 1
+    assert service.bot.send_message.await_count == 3
+    assert not users[2].is_active
+    session.delete.assert_awaited_once()
+    session.scalars.return_value = [users[0].id]
+
+    assert (await service.sync()).notifications_sent == 1
+    assert [call.args[0] for call in service.bot.send_message.await_args_list] == [101, 102, 103, 102]
+    assert sync.repo.create_notification.await_args.kwargs["notification_type"] == kind
+    assert service.bot.send_message.await_args.args[1].startswith(sync.NOTIFICATION_LABELS[kind])
+
+
+@pytest.mark.parametrize("kind", list(NotificationType))
+async def test_any_delivery_for_current_version_blocks_retry(delivery, current_event, kind):
+    service, session, segment, users = delivery
+    _, _, targets = current_event
+    targets[users[2]] = [UserZoneSubscription(created_at=segment.created_at + timedelta(seconds=1))]
+    with create_engine("sqlite://").connect() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE notifications (user_id, outage_segment_id, segment_version, notification_type)"
+        )
+        connection.exec_driver_sql(
+            "INSERT INTO notifications VALUES (?, ?, ?, ?)",
+            [(1, 10, 1, kind.value), (2, 10, 0, kind.value), (2, 11, 1, kind.value)],
+        )
+        session.scalars.side_effect = connection.scalars
+        assert (await service.sync()).notifications_sent == 1
+    service.bot.send_message.assert_awaited_once()
+    assert service.bot.send_message.await_args.args[0] == 102
+
+
+@pytest.mark.parametrize("excluded", ["past", "superseded", "missing", "dry_run"])
+async def test_sync_skips_ineligible_retries(delivery, current_event, excluded):
+    service, session, segment, _ = delivery
+    event, _, _ = current_event
+    if excluded == "past":
+        segment.event_date -= timedelta(days=1)
+    elif excluded == "superseded":
+        segment.status = "superseded"
+    elif excluded == "missing":
+        event.segments = []
+
+    await service.sync(dry_run=excluded == "dry_run")
+
+    session.scalars.assert_not_awaited()
+    service.bot.send_message.assert_not_awaited()
