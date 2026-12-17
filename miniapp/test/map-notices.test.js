@@ -1,16 +1,6 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import test from 'node:test';
-
-// main.js pulls in CSS, so Node cannot import it; take the inlined helpers straight from the source.
-const mainSource = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-function loadHelper(name) {
-  const match = mainSource.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
-  assert.ok(match, `${name} not found in main.js`);
-  return new Function(`${match[0]}; return ${name};`)();
-}
-const noticeSelection = loadHelper('noticeSelection');
-const mapStreets = loadHelper('mapStreets');
+import {mapStreets, noticeSelection} from '../src/map-notices.js';
 
 const exact = {properties: {estimated: false}};
 const estimate = {properties: {estimated: true}};
