@@ -497,6 +497,7 @@ export async function createOutageMap(
       activeOutageDistrictIds = new Set(marks.map(area => area.id));
       syncGlow();
       selectedPlaces = settlementMap.update(notices, current);
+      map.setGlobalStateProperty('streetOverview', !current && streets.length > 0);
       const streetsChanged = !sameTargets(selectedStreets, streets);
       if (streetsChanged) {
         placePopup.close();

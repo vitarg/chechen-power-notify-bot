@@ -44,8 +44,11 @@ const settlementNames = ['literal', [...new Set(settlements.features.flatMap(({p
 const backgroundPlace = name => ['!', ['all', ['in', name, settlementNames], ['within', republic.geometry]]];
 const isCapital = ['==', ['get', 'name'], 'Грозный'];
 const visibleTowns = ['any', ['<', ['get', 'priority'], 2], ['>=', ['zoom'], VILLAGE_ZOOM]];
+const streetOverview = ['==', ['global-state', 'streetOverview'], true];
+const townAnchors = ['literal', ['bottom', [0, -0.5], 'top', [0, 0.5], 'left', [0.5, 0], 'right', [-0.5, 0],
+  'top-left', [0.35, 0.35], 'bottom-right', [-0.35, -0.35], 'top-right', [-0.35, 0.35], 'bottom-left', [0.35, -0.35]]];
 const noticeColor = themed('#d4243e', '#ff4d66');
-const streetWidth = scale(1.5, 3, 4.5);
+const streetWidth = scale(['case', streetOverview, 4, 1.5], 3, 4.5);
 const estimatedStreet = ['==', ['get', 'estimated'], true];
 const noticeTint = themed('#d4243e', '#e1243e');
 const partialLineColor = themed('#f19a04', '#bd7800');
@@ -96,7 +99,7 @@ export function createMapStyle(theme, baseUrl) {
   const [west, south, east, north] = basemap.bounds;
   return {
     version: 8,
-    state: {theme: {default: theme}, desktop: {default: false}},
+    state: {theme: {default: theme}, desktop: {default: false}, streetOverview: {default: false}},
     transition: {duration: 0, delay: 0},
     sources: {
       region: {
@@ -238,7 +241,7 @@ export function createMapStyle(theme, baseUrl) {
         id: 'notice-street-casing', type: 'line', source: 'notice-streets',
         filter: ['!', estimatedStreet],
         layout: {'line-cap': 'round', 'line-join': 'round'},
-        paint: {'line-color': land, 'line-width': scale(3, 5, 7)}
+        paint: {'line-color': land, 'line-width': scale(['case', streetOverview, 6, 3], 5, 7)}
       },
       {
         id: 'notice-street-estimates', type: 'line', source: 'notice-streets',
@@ -280,8 +283,12 @@ export function createMapStyle(theme, baseUrl) {
           'text-size': ['interpolate', ['linear'], ['zoom'], 6, ['case', isCapital, 14, 11],
             10, ['case', isCapital, 18, 13], 14, ['case', isCapital, 23, 15]],
           'symbol-sort-key': ['get', 'priority'],
-          'text-variable-anchor': ['bottom', 'top', 'left', 'right', 'top-left', 'bottom-right', 'top-right', 'bottom-left'],
-          'text-radial-offset': 0.5, 'text-padding': 2, 'text-max-width': 14
+          // At regional zooms the city name can cover an entire group of outage streets.
+          'text-variable-anchor-offset': ['step', ['zoom'],
+            ['case', ['all', streetOverview, isCapital],
+              ['literal', ['bottom-left', [0.5, -0.5], 'top-left', [0.5, 0.5], 'top', [0, 0.5]]], townAnchors],
+            10, townAnchors],
+          'text-padding': 2, 'text-max-width': 14
         },
         paint: {'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.6}
       },
