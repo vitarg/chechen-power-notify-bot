@@ -3,6 +3,7 @@ import './desktop.css';
 import {desktopLayout, installDesktopSchedule, noticeText} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
+import {mapStreets, noticeSelection} from './map-notices.js';
 import {loadSchedule} from './schedule.js';
 import {renderStreetList} from './notice-streets.js';
 import {installBotPromo} from './bot-promo.js';
@@ -25,6 +26,7 @@ let checkedAt = 0;
 let loadedDate;
 let notices = [];
 let index = 0;
+let selectedId;
 let map;
 let mapStarted = false;
 let selectedAreaCount = 0;
@@ -171,16 +173,27 @@ function updateFocusButton() {
   else button.textContent = selectedAreaCount > 1 ? 'К районам' : 'К району';
 }
 
-function syncMap() {
+function syncMap(resetView = false) {
   const item = notices[index];
-  selectedAreaCount = map?.setNotices(notices, item) ?? 0;
-  el('street-legend').hidden = !map || !item?.streets?.some(row => row.feature && !row.feature.properties.estimated);
-  el('estimated-street-legend').hidden = !map || !item?.streets?.some(row => row.feature?.properties.estimated);
+  const current = selectedId === undefined ? undefined : item;
+  const streets = mapStreets(notices, current);
+  selectedAreaCount = map?.setNotices(notices, current, streets, resetView) ?? 0;
+  el('street-legend').hidden = !map || !streets.some(feature => !feature.properties.estimated);
+  el('estimated-street-legend').hidden = !map || !streets.some(feature => feature.properties.estimated);
   if (item) renderStreetList(el('notice-streets'), item, map && focusStreet);
   updateFocusButton();
 }
 
+function showOverview() {
+  selectedId = undefined;
+  syncMap(true);
+}
+
 function focusStreet(feature) {
+  if (selectedId === undefined) {
+    selectedId = notices[index].id;
+    syncMap();
+  }
   if (!desktopLayout.matches) {
     setSheetCollapsed(true);
     el('sheet-toggle').focus({preventScroll: true});
@@ -307,14 +320,13 @@ async function refreshSchedule() {
   request = current;
   const timeout = setTimeout(() => current.abort(), 15000);
   const sameDate = date === loadedDate;
-  const previousId = sameDate ? notices[index]?.id : null;
   setDateLabels();
   el('card').setAttribute('aria-busy', 'true');
   if (!sameDate) {
     loadedDate = undefined;
     notices = [];
     index = 0;
-    syncMap();
+    showOverview();
     setCardMessage('Загружаем объявления…');
   }
   try {
@@ -324,10 +336,10 @@ async function refreshSchedule() {
     setDateLabels();
     loadedDate = date;
     notices = data.outages;
+    ({index, selectedId} = noticeSelection(notices, selectedId));
     checkedAt = Date.now();
     el('partial-schedule').hidden = data.complete !== false;
     if (notices.length) {
-      index = Math.max(0, notices.findIndex(item => item.id === previousId));
       renderNotice(true);
     } else {
       syncMap();
@@ -341,6 +353,7 @@ async function refreshSchedule() {
     if (request !== current) return;
     loadedDate = undefined;
     notices = [];
+    selectedId = undefined;
     syncMap();
     setCardMessage('Не удалось загрузить расписание', 'Попробуйте ещё раз или откройте календарь Чеченэнерго.', true);
   } finally {
@@ -374,6 +387,7 @@ function refreshAfterResume() {
 function selectNotice(next) {
   if (next < 0 || next >= notices.length) return;
   index = next;
+  selectedId = notices[index].id;
   renderNotice();
   map?.focusNotice();
   el('sheet-body').scrollTop = 0;
@@ -391,7 +405,7 @@ el('zoom-in').addEventListener('click', () => map?.zoomBy(1));
 el('zoom-out').addEventListener('click', () => map?.zoomBy(-1));
 el('focus-zone').addEventListener('click', () => {
   if (!desktopLayout.matches) setSheetCollapsed(true);
-  if (camera.focused) map?.showOverview();
+  if (camera.focused) showOverview();
   else map?.focusNotice();
 });
 el('map-info-open').addEventListener('click', event => {
@@ -465,7 +479,7 @@ connectTelegram(webApp => {
       else if (map?.hasPlacePopup()) map.closePlacePopup();
       else if (mapInfoOpen) setMapInfoOpen(false);
       else if (!desktopLayout.matches && !sheetCollapsed) setSheetCollapsed(true);
-      else if (camera.focused) map?.showOverview();
+      else if (camera.focused) showOverview();
       else openSubscriptions();
     });
   }
@@ -523,11 +537,12 @@ async function startMap() {
       onSelect(id) {
         if (mapInfoOpen) setMapInfoOpen(false);
         const covers = item => item.zoneId === id || item.districtIds?.includes(id);
-        const alreadySelected = Boolean(notices[index] && covers(notices[index]));
+        const alreadySelected = selectedId !== undefined && covers(notices[index]);
         if (!alreadySelected) {
           const next = notices.findIndex(covers);
           if (next < 0) return false;
           index = next;
+          selectedId = notices[index].id;
           renderNotice();
           if (desktopLayout.matches) el('card').scrollIntoView({block: 'nearest'});
           if (desktopLayout.matches && sidebarCollapsed) setSidebarCollapsed(false);
@@ -552,6 +567,7 @@ async function startMap() {
       });
     }
     syncMap();
+    if (selectedId !== undefined) map.focusNotice();
   } catch (error) {
     console.warn('Карта недоступна', error);
     el('map-message').hidden = false;

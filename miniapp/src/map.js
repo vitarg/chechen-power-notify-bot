@@ -6,6 +6,7 @@ import municipalities from './geo/municipal-districts.json';
 import basemap from './geo/basemap.json';
 import republic from './geo/chechnya.json';
 import towns from './geo/towns.json';
+import {extendNoticeBounds} from './map-notices.js';
 import {createMapStyle, installStreetDetail} from './map-style.js';
 import {createDefaultOutageStyle, createOutageDots, DOT_TILE_RATIO} from './outage-dots.js';
 import {createMapPlacePopup} from './map-place-popup.js';
@@ -137,11 +138,11 @@ export async function createOutageMap(
   let activeOutageDistrictIds = new Set();
   let selectedAreas = [];
   let selectedPlaces = [];
-  let streetRows;
   let selectedStreets = [];
   let glowAreas = [];
   let focused = null;
   let overview = cityBounds;
+  let overviewPlacesOnly = false;
   let autoFrame = true;
   let zoomTarget = null;
   let lastSize;
@@ -272,11 +273,11 @@ export async function createOutageMap(
   function frame(duration) {
     autoFrame = true;
     if (!container.clientWidth || !container.clientHeight) return;
-    const bounds = focused ? focused.features.reduce((box, feature) =>
-      box.extend(feature.geometry.type === 'Point' ? feature.geometry.coordinates : feature.bbox), new LngLatBounds()) : overview;
+    const bounds = focused ? extendNoticeBounds(new LngLatBounds(), focused.features) : overview;
+    const placesOnly = focused ? focused.target === 'places' : overviewPlacesOnly;
     const camera = map.cameraForBounds(bounds, {
       padding: visiblePadding(container), absolutePadding: true,
-      maxZoom: focused?.target === 'places' ? 12 : map.getMaxZoom()
+      maxZoom: placesOnly ? 12 : map.getMaxZoom()
     });
     if (camera) {
       if (bounds === cityBounds) {
@@ -344,12 +345,6 @@ export async function createOutageMap(
     focused = {features, target};
     overview = target === 'places' || (target === 'districts' && selectedAreas.some(area => municipalities.features.includes(area))) ? republicBounds : cityBounds;
     frame(360);
-  }
-
-  function showOverview() {
-    placePopup.close();
-    focused = null;
-    frame(320);
   }
 
   map.on('movestart', event => {
@@ -462,7 +457,7 @@ export async function createOutageMap(
       animationPaused = Boolean(paused);
       syncGlow();
     },
-    setNotices(notices, current) {
+    setNotices(notices, current, streets, resetView) {
       const marks = [];
       selectedAreas = [];
       for (const area of allDistricts) {
@@ -496,19 +491,24 @@ export async function createOutageMap(
       activeOutageDistrictIds = new Set(marks.map(area => area.id));
       syncGlow();
       selectedPlaces = settlementMap.update(notices, current);
-      if (streetRows !== current?.streets) {
+      const streetsChanged = !sameTargets(selectedStreets, streets);
+      if (streetsChanged) {
         placePopup.close();
-        streetRows = current?.streets;
-        selectedStreets = (streetRows ?? []).map(row => row.feature).filter(Boolean);
-        map.getSource('notice-streets').setData({type: 'FeatureCollection', features: selectedStreets});
-        if (focused?.target === 'streets') {
-          focused = null;
-          autoFrame = false;
-          notifyMove();
-        }
+        selectedStreets = streets;
+        map.getSource('notice-streets').setData({type: 'FeatureCollection', features: streets});
       }
-      if (focused && focused.target !== 'streets' && !sameTargets(focused.features,
-        focused.target === 'places' ? selectedPlaces : selectedAreas)) {
+      if (!current) {
+        if (resetView || focused) placePopup.close();
+        focused = null;
+        const features = [...marks, ...streets, ...selectedPlaces];
+        overview = features.length ? extendNoticeBounds(new LngLatBounds(), features) : cityBounds;
+        overviewPlacesOnly = !marks.length && !streets.length && selectedPlaces.length > 0;
+        if (resetView || autoFrame) frame(resetView && features.length ? 320 : 0);
+        else notifyMove();
+        return 0;
+      }
+      if (focused && (focused.target === 'streets' ? streetsChanged :
+        !sameTargets(focused.features, focused.target === 'places' ? selectedPlaces : selectedAreas))) {
         focused = null;
         autoFrame = false;
         notifyMove();
@@ -520,7 +520,6 @@ export async function createOutageMap(
     hasPlacePopup() { return placePopup.isOpen(); },
     closePlacePopup() { placePopup.close(); },
     focusNotice,
-    showOverview,
     zoomBy(delta) {
       const next = (zoomTarget ?? map.getZoom()) + delta;
       autoFrame = false;

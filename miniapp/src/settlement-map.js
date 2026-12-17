@@ -51,6 +51,7 @@ export function installSettlementMap(map, {onPickPlace} = {}) {
   picker.hidden = false;
 
   let dayOutageIds = new Set();
+  let dayPlaces = [];
   let title = '';
   let places = [];
   let noticesSignature = '';
@@ -78,16 +79,14 @@ export function installSettlementMap(map, {onPickPlace} = {}) {
     const nextSignature = (notices ?? []).map(item => item.title || '').join('\n');
     if (nextSignature !== noticesSignature) {
       noticesSignature = nextSignature;
-      const ids = new Set();
-      for (const item of notices ?? []) {
-        for (const place of noticePlaces(item.title || '', settlements.features)) ids.add(place.id);
-      }
-      dayOutageIds = ids;
+      // noticePlaces treats newlines as separate clauses and deduplicates shared places.
+      dayPlaces = noticePlaces(nextSignature, settlements.features);
+      dayOutageIds = new Set(dayPlaces.map(place => place.id));
     }
-    const next = current?.title || '';
+    const next = current ? current.title : noticesSignature;
     if (next !== title) {
       title = next;
-      places = noticePlaces(title, settlements.features);
+      places = current ? noticePlaces(title, settlements.features) : dayPlaces;
       const selectedIds = new Set(places.map(place => place.id));
       map.getSource('settlements').setData(collection(base.filter(place => !selectedIds.has(place.id))));
       map.getSource('towns').setData(collection(towns.features.filter(place => !selectedIds.has(place.id))));
