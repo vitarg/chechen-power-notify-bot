@@ -7,16 +7,18 @@ export const DEMO_DISTRICT_SUBSCRIPTION = {key: 'demo-sheikh-mansurovsky', name:
 export async function loadSchedule(date, {today, demo, signal}) {
   if (demo) {
     return {
-      date,
+      date, complete: true,
       outages: date === today ? [{
         id: 'demo-district', title: 'Весь Шейх-Мансуровский район', zoneId: DEMO_ZONE,
         subscriptionZones: [DEMO_DISTRICT_SUBSCRIPTION],
         startsAt: '10:00', endsAt: '14:00', sourceUrl: null, districtIds: [DEMO_ZONE], fullDistrictIds: [DEMO_ZONE]
       }, {
         id: 'demo-naursky', title: 'Наурский район: станица Калиновская', zoneId: null,
+        subscriptionZones: [],
         startsAt: '09:00', endsAt: '12:00', sourceUrl: null, districtIds: ['наурский'], fullDistrictIds: [], partialDistrictIds: ['наурский']
       }, {
         id: 'demo-vedensky', title: 'Весь Веденский район', zoneId: null,
+        subscriptionZones: [],
         startsAt: '12:00', endsAt: '16:00', sourceUrl: null, districtIds: ['веденский'], fullDistrictIds: ['веденский']
       }] : []
     };

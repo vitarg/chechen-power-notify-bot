@@ -111,33 +111,46 @@ export function createZoneApi({demo, initData}) {
     for (const listener of listeners) listener(snapshot);
   }
 
-  async function request(key, method = 'POST', extra = null) {
-    const headers = {Accept: 'application/json', Authorization: 'tma ' + initData()};
-    const options = {headers, cache: 'no-store', redirect: 'error'};
-    if (key !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      options.method = method;
-      options.body = JSON.stringify(extra ? {key, ...extra} : {key});
-    }
+  async function authorizedRequest(path, method, body) {
+    const url = new URL(path, document.baseURI);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
+    const send = raw => {
+      const headers = {Accept: 'application/json', Authorization: 'tma ' + raw};
+      if (body) headers['Content-Type'] = 'application/json';
+      return fetch(url, {
+        method, headers, body: JSON.stringify(body), signal: controller.signal,
+        cache: 'no-store', redirect: 'error'
+      });
+    };
     try {
-      const result = await fetch(new URL('api/zones', document.baseURI), {...options, signal: controller.signal});
-      if (!result.ok) throw Object.assign(new Error('Zone request failed'), {status: result.status});
-      const data = await result.json();
-      if (method === 'DELETE') {
-        if (data?.removedKey !== key) throw new Error('Unconfirmed removal');
-      } else if (key !== undefined) {
-        if (data?.subscription?.key !== key) throw new Error('Unconfirmed subscription');
-      } else {
-        const validZones = list => Array.isArray(list) && list.every(item =>
-          typeof item?.key === 'string' && item.key.trim() && typeof item.name === 'string' && item.name.trim());
-        if (!validZones(data?.zones) || !validZones(data?.subscriptions)) throw new Error('Invalid zone list');
+      const raw = initData();
+      let result = await send(raw);
+      // The Telegram bridge may have become ready during the first request.
+      if (result.status === 401) {
+        const fresh = initData();
+        if (fresh && fresh !== raw) result = await send(fresh);
       }
-      return data;
+      if (!result.ok) throw Object.assign(new Error('Request failed'), {status: result.status});
+      return await result.json();
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function request(key, method = 'POST', extra = null) {
+    const data = await authorizedRequest('api/zones', key === undefined ? 'GET' : method,
+      key === undefined ? undefined : {key, ...extra});
+    if (method === 'DELETE') {
+      if (data?.removedKey !== key) throw new Error('Unconfirmed removal');
+    } else if (key !== undefined) {
+      if (data?.subscription?.key !== key) throw new Error('Unconfirmed subscription');
+    } else {
+      const validZones = list => Array.isArray(list) && list.every(item =>
+        typeof item?.key === 'string' && item.key.trim() && typeof item.name === 'string' && item.name.trim());
+      if (!validZones(data?.zones) || !validZones(data?.subscriptions)) throw new Error('Invalid zone list');
+    }
+    return data;
   }
 
   function applyChange(key, subscription) {
@@ -265,46 +278,14 @@ export function createZoneApi({demo, initData}) {
     },
     async loadSettings() {
       if (demo) return {settings: {...demoSettings}};
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
-      try {
-        const result = await fetch(new URL('api/settings', document.baseURI), {
-          headers: {Accept: 'application/json', Authorization: 'tma ' + initData()},
-          cache: 'no-store',
-          redirect: 'error',
-          signal: controller.signal,
-        });
-        if (!result.ok) throw Object.assign(new Error('Settings request failed'), {status: result.status});
-        return await result.json();
-      } finally {
-        clearTimeout(timer);
-      }
+      return authorizedRequest('api/settings', 'GET');
     },
     async updateSettings(patch) {
       if (demo) {
         demoSettings = {...demoSettings, ...patch};
         return {settings: {...demoSettings}};
       }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
-      try {
-        const result = await fetch(new URL('api/settings', document.baseURI), {
-          method: 'PATCH',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            Authorization: 'tma ' + initData(),
-          },
-          cache: 'no-store',
-          redirect: 'error',
-          body: JSON.stringify(patch),
-          signal: controller.signal,
-        });
-        if (!result.ok) throw Object.assign(new Error('Settings update failed'), {status: result.status});
-        return await result.json();
-      } finally {
-        clearTimeout(timer);
-      }
+      return authorizedRequest('api/settings', 'PATCH', patch);
     },
     async unsubscribe(key, {onCheck} = {}) {
       if (demo) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createZoneApi} from '../src/zone-api.js';
 import {placeLabel, searchZones} from '../src/zone-search.js';
+import {planFor} from '../src/subscription-schedule.js';
 
 const streets = ['Ахматовский', 'Висаитовский'].map(district => ({
   name: 'улица Попова · ' + district + ' р-н', kind: 'street', subtitle: 'Грозный', aliases: ['попова']
@@ -110,4 +111,65 @@ test('an older list or lost-reply check does not overwrite a concurrent subscrip
   pending.pop()({zones, subscriptions: []});
   assert.deepEqual((await stale).subscriptions, [other, full]);
   assert.deepEqual(api.getCached().subscriptions, [other, full]);
+});
+
+test('district mode and full coverage apply to the right street, even with namesakes', () => {
+  const district = {...zone, kind: 'district', mapId: 'akhmatovsky'};
+  const street = {...streets[0], key: 'first', groupId: district.mapId};
+  const other = {...streets[1], key: 'second', groupId: 'visaitovsky'};
+  const partial = {
+    title: 'Ахматовский район: ул. Попова', startsAt: '09:00', endsAt: '12:00',
+    districtIds: [district.mapId], partialDistrictIds: [district.mapId], fullDistrictIds: [],
+    subscriptionZones: [district, street]
+  };
+  const whole = {
+    title: 'Весь Ахматовский район', startsAt: '12:00', endsAt: '16:00',
+    fullDistrictIds: [district.mapId], subscriptionZones: []
+  };
+  const schedule = {complete: true, outages: [whole, partial]};
+  const now = new Date('2026-12-20T09:00:00Z'); // noon in Grozny
+  const plan = planFor(district, 'all', schedule, now);
+  assert.deepEqual(plan.events.map(e => [e.scope, e.current]), [['ул. Попова', false], ['Весь район', true]]);
+  assert.deepEqual(planFor(district, 'full', schedule).events.map(e => e.item), [whole]);
+  assert.deepEqual(planFor(street, undefined, schedule).events.map(e => e.item), [partial, whole]);
+  assert.deepEqual(planFor(other, undefined, schedule), {complete: true, events: []});
+});
+
+test('partial schedules keep matching estimates and never confirm an empty list for uncertain coverage', () => {
+  const village = {...villages[0], kind: 'settlement', key: 'v1'};
+  const item = {
+    title: village.name, startsAt: '10:00', endsAt: null, durationText: '2 часа',
+    subscriptionZones: [village], districtIds: ['веденский']
+  };
+  const schedule = {complete: false, outages: [item]};
+  const plan = planFor(village, undefined, schedule);
+  assert.equal(plan.complete, false);
+  assert.equal(plan.events[0].label, 'с 10:00, ориентировочно на 2 часа');
+  assert.equal(plan.events[0].current, false);
+  assert.deepEqual(planFor({...village, key: 'v2'}, undefined, schedule), {complete: false, events: []});
+  const withoutKeys = {...item, streets: [{label: 'ул. Попова'}], subscriptionZones: []};
+  assert.deepEqual(planFor({...streets[0], key: 'street', mapId: 'a'}, undefined,
+    {complete: true, outages: [withoutKeys]}), {complete: false, events: []});
+});
+
+test('401 retries once with fresh Telegram data and stops when the session is still expired', async t => {
+  const original = globalThis.document;
+  globalThis.document = {baseURI: 'https://local.test/miniapp/'};
+  t.after(() => {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  });
+  let raw = 'launch';
+  const api = createZoneApi({demo: false, initData: () => raw});
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, {headers, body}) => {
+    calls.push([headers.Authorization, body && JSON.parse(body)]);
+    raw = 'bridge';
+    if (calls.length === 2) return Response.json({subscription: full});
+    return new Response(null, {status: 401});
+  });
+  await api.subscribe(zone.key, {districtMode: 'full'});
+  await assert.rejects(api.loadSettings(), {status: 401});
+  const payload = {key: zone.key, districtMode: 'full'};
+  assert.deepEqual(calls, [['tma launch', payload], ['tma bridge', payload], ['tma bridge', undefined]]);
 });

@@ -50,9 +50,11 @@ const noticeSubscriptions = installNoticeSubscriptions(el('notice-subscriptions'
   () => demo || Boolean(initData()), saving => { el('subscriptions-open').disabled = saving; });
 const subscriptions = installSubscriptions({
   root: el('subscriptions'),
+  demo,
   ...zoneApi,
   onClose() {
     el('map-screen').hidden = false;
+    syncSurface();
     noticeSubscriptions.show(notices[index], true);
     el('subscriptions-open').focus();
     measureMap();
@@ -67,6 +69,7 @@ function openSubscriptions() {
   map?.closePlacePopup();
   el('map-screen').hidden = true;
   subscriptions.open();
+  syncSurface();
 }
 function openAdmin() {
   const raw = initData();
@@ -140,14 +143,20 @@ function setSidebarCollapsed(next) {
 function applyTheme() {
   theme = manualTheme || themePreview || telegram?.colorScheme || (desktopLayout.matches || colorScheme.matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
-  const surface = theme === 'dark' ? '#23272c' : '#fffdf8';
+  syncSurface();
+  map?.setTheme(theme);
+  dotTuner?.syncTheme();
+}
+
+function syncSurface() {
+  const surface = subscriptions.active
+    ? getComputedStyle(el('subscriptions')).getPropertyValue('--bg').trim()
+    : theme === 'dark' ? '#23272c' : '#fffdf8';
   document.querySelector('meta[name="theme-color"]').content = surface;
   if (telegram?.isVersionAtLeast('6.9')) {
     telegram.setHeaderColor(surface);
     telegram.setBackgroundColor(surface);
   }
-  map?.setTheme(theme);
-  dotTuner?.syncTheme();
 }
 
 function updateBackButton() {
@@ -371,6 +380,7 @@ function chooseDate(value) {
 }
 
 function refreshAfterResume() {
+  subscriptions.refreshAfterResume();
   if (document.hidden || !mapStarted) return;
   const newToday = todayInGrozny();
   if (newToday !== today) {
