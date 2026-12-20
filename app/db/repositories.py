@@ -482,10 +482,20 @@ async def saved_card_zones(session: AsyncSession, day: date) -> dict[str, list[d
     }
 
 
-async def future_segments(session: AsyncSession, from_date: date) -> list[OutageSegment]:
+async def future_segments(session: AsyncSession, from_date: date, *, user_id: int) -> list[OutageSegment]:
+    # BACKFILL имеет отдельный уникальный ключ даже после успешного INITIAL или UPDATE.
+    already_notified = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == user_id,
+            Notification.outage_segment_id == OutageSegment.id,
+            Notification.segment_version == OutageSegment.version,
+        )
+        .exists()
+    )
     result = await session.scalars(
         select(OutageSegment)
-        .where(OutageSegment.event_date >= from_date, OutageSegment.status == "active")
+        .where(OutageSegment.event_date >= from_date, OutageSegment.status == "active", ~already_notified)
         .options(selectinload(OutageSegment.outage))
         .order_by(OutageSegment.event_date, OutageSegment.starts_at)
     )

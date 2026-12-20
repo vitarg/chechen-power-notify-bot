@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date, datetime, time, timedelta
 from unittest.mock import AsyncMock, Mock
 from zoneinfo import ZoneInfo
@@ -120,6 +121,32 @@ def current_event(delivery, monkeypatch):
     targets = {user: [zone] for user in users}
     monkeypatch.setattr(sync.repo, "find_matching_zone_subscriptions", AsyncMock(return_value=targets))
     return event, outage, targets
+
+
+async def test_parallel_syncs_wait_for_commit_and_notify_each_user_once(delivery, current_event, monkeypatch):
+    service, session, _, users = delivery
+    event, _, _ = current_event
+    manual = sync.SyncService(settings=service.settings, session_factory=service.session_factory, bot=service.bot)
+    committed = set()
+    fetches = []
+
+    async def fetch_events(start, end):
+        fetches.append(committed.copy())
+        return [event]
+
+    async def commit():
+        await asyncio.sleep(0)  # Дать второму запуску стартовать до завершения коммита.
+        committed.update(call.kwargs["user_id"] for call in sync.repo.create_notification.await_args_list)
+
+    for source in (service.source, manual.source):
+        monkeypatch.setattr(source, "fetch_events", fetch_events)
+    session.commit.side_effect = commit
+    session.scalars.side_effect = lambda query: committed.copy()
+
+    await asyncio.gather(service.sync(), manual.sync())
+
+    assert fetches == [set(), {user.id for user in users}]
+    assert sorted(call.args[0] for call in service.bot.send_message.await_args_list) == [101, 102, 103]
 
 
 @pytest.mark.parametrize(("version", "kind"), [(1, NotificationType.INITIAL), (2, NotificationType.UPDATE)])

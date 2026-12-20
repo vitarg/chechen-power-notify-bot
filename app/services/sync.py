@@ -25,6 +25,9 @@ from app.subscriptions.zones import segment_subscription_match
 
 logger = logging.getLogger(__name__)
 
+# Планировщик, бот и веб-обработчики создают разные SyncService в одном event loop.
+_sync_lock = asyncio.Lock()
+
 
 @dataclass(frozen=True)
 class SyncResult:
@@ -57,6 +60,10 @@ class SyncService:
         self.source = ChechenenergoClient(settings.source_api_url)
 
     async def sync(self, *, dry_run: bool = False) -> SyncResult:
+        async with _sync_lock:
+            return await self._sync(dry_run=dry_run)
+
+    async def _sync(self, *, dry_run: bool) -> SyncResult:
         today = datetime.now(self.settings.tz).date()
         start_date = today - timedelta(days=1)
         end_date = today + timedelta(days=self.settings.lookahead_days)
@@ -96,7 +103,6 @@ class SyncService:
         stats = _DeliveryStats()
         async with self.session_factory() as session:
             processed: set[tuple[int, int]] = set()
-            # Parallel syncs acquire outage row locks in the same order.
             for event in sorted(events, key=lambda item: item.external_id):
                 outage, changed_segments, created = await repo.upsert_outage_event(session, event)
                 notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
@@ -166,13 +172,17 @@ class SyncService:
             )
 
     async def notify_known_segments_for_user(self, telegram_id: int) -> int:
+        async with _sync_lock:
+            return await self._notify_known_segments_for_user(telegram_id)
+
+    async def _notify_known_segments_for_user(self, telegram_id: int) -> int:
         today = datetime.now(self.settings.tz).date()
         sent = 0
         async with self.session_factory() as session:
             user = await repo.get_user_by_telegram_id(session, telegram_id)
             if user is None:
                 return 0
-            segments = await repo.future_segments(session, today)
+            segments = await repo.future_segments(session, today, user_id=user.id)
             for segment in segments:
                 zone_matches = await repo.find_matching_zone_subscriptions(session, segment, user_id=user.id)
                 zones = zone_matches.get(user, [])
