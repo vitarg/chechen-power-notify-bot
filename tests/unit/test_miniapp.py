@@ -323,14 +323,17 @@ async def test_checked_weekend_snapshot_and_inclusive_moscow_horizon(client, ses
     assert (await client.get(f"/miniapp/api/outages?date={DAY}")).status == 503
     sunday = datetime(2026, 11, 29, 21, 50, tzinfo=web.MOSCOW)
     session.scalar.return_value = SourceCheck(status="success", checked_at=sunday, map_snapshot=snapshot)
+    assert (await client.get(f"/miniapp/api/outages?date={DAY}")).status == 503
+    midnight = NOW.replace(minute=0)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=midnight, map_snapshot=snapshot)
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert await response.json() == {
         "date": str(DAY),
         "outages": snapshot["days"][str(DAY)],
-        "updatedAt": sunday.isoformat(),
-        "nextCheckAt": "2026-11-30T06:00:00+03:00",
+        "updatedAt": midnight.isoformat(),
+        "nextCheckAt": "2026-11-30T00:30:00+03:00",
         "availableThrough": str(short_end),
         "complete": True,
     }

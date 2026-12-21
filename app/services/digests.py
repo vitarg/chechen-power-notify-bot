@@ -13,7 +13,7 @@ from app.domain import NotificationType, ParsedOutageSegment
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
 from app.services.messages import format_date
-from app.services.notification_prefs import is_silent_delivery
+from app.services.notification_prefs import is_silent_delivery, quiet_until, reminder_time
 from app.services.schedule import interval_bounds
 from app.sources.links import validated_source_url
 from app.subscriptions.reference import canonical_subscription_term, parse_district_term, parse_street_term
@@ -41,6 +41,7 @@ class Digest:
 class Result:
     messages: list[Digest] = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
+    deferred: list[dict] = field(default_factory=list)
     deadlines: list[datetime] = field(default_factory=list)
 
 
@@ -166,22 +167,94 @@ def _still_subscribed(part, user):
 
 
 def _snapshot(part):
-    return {k: v for k, v in part.items() if k not in ("before", "kind", "target")}
+    return {k: v for k, v in part.items() if k not in ("before", "kind", "target", "target_keys", "targets", "due")}
 
 
 def _related(a, b):
     return a["place"] == b["place"] and not a["sources"].keys().isdisjoint(b["sources"])
 
 
-def _reminder_allowed(user, part, last, now):
-    due = now.replace(hour=8, minute=0, second=0, microsecond=0)
-    return (
-        user.reminders_enabled
-        and due <= now <= due + timedelta(minutes=10)
-        and part["day"] == str(now.date())
-        and datetime.fromisoformat(part["start"]) >= due + timedelta(minutes=30)
-        and last <= due - timedelta(hours=4)
-    )
+def _groups(plans):
+    groups = []
+    latest = None
+    for part in plans:
+        start = datetime.fromisoformat(part["start"])
+        if latest is None or start - latest >= timedelta(hours=6):
+            groups.append([])
+        groups[-1].append(part)
+        # Delivery expires at the earliest estimated end, the gap starts at the latest.
+        end = datetime.fromisoformat(part["end"])
+        if part["duration"]:
+            end = (
+                start + timedelta(hours=2)
+                if part["duration"] == "1,5–2 часа"
+                else datetime.max.replace(tzinfo=start.tzinfo)
+            )
+        latest = max(latest, end) if latest else end
+    return groups
+
+
+@dataclass
+class ReminderHistory:
+    closed: set[str]
+    used: dict = field(default_factory=lambda: defaultdict(set))
+    consumed: set[str] = field(default_factory=set)
+    continuations: dict = field(default_factory=lambda: defaultdict(set))
+
+    def record(self, part):
+        if target := part.get("target"):
+            day = part["day"]
+            if target == day:  # Fixed 08:00 reminders from the previous release.
+                self.closed.add(day)
+            else:
+                self.used[day].add(target)
+                self.consumed.update(part.get("target_keys", ()))
+                self.continuations[target, part["due"]].update(part.get("targets", ()))
+        # A move within the day keeps the original reminder, even after several edits.
+        if part.get("split_from") in self.consumed or any(
+            old["day"] == part["day"] and old["key"] in self.consumed for old in part.get("before", ())
+        ):
+            self.consumed.add(part["key"])
+
+
+def _reminders(user, current, accepted, uncertain, history, now, result):
+    if not user.reminders_enabled:
+        return
+    plans = sorted((p for p in current.values() if not p["decision"]), key=lambda p: p["start"])
+    for day, rows in groupby(plans, lambda p: p["day"]):
+        if day in history.closed or day < str(now.date()):
+            continue
+        daily = list(rows)
+        for index, group in enumerate(_groups(daily)[:2]):
+            target = group[0]["start"]
+            start = datetime.fromisoformat(target)
+            due = reminder_time(user, start)
+            if not due or now > due + timedelta(minutes=10) or start - now < timedelta(minutes=15):
+                continue
+            keys = {p["key"] for p in group}
+            continuation = history.continuations.get((target, due.isoformat()))
+            if not continuation and (
+                len(history.used[day]) >= 2 or target in history.used[day] or history.consumed.intersection(keys)
+            ):
+                continue
+            eligible = []
+            for part in group if index else daily:
+                key = part["key"]
+                if key not in accepted or key in uncertain or (continuation and key not in continuation):
+                    continue
+                old, last = accepted[key]
+                if old["kind"] == "unavailable" or last > due - timedelta(hours=4):
+                    continue
+                eligible.append(part)
+            # Later groups are context, never a reason to send an earlier reminder on their own.
+            if not eligible or (not continuation and not any(p["key"] in keys for p in eligible)):
+                continue
+            if now < due:
+                result.deadlines.append(due)
+            elif not quiet_until(user, now):
+                target_keys = sorted(keys)
+                for part in eligible:
+                    yield part["key"], dict(part, target=target, target_keys=target_keys, due=due.isoformat())
 
 
 def decide(user, sources, history, archive, known, now, legacy=False):
@@ -192,16 +265,14 @@ def decide(user, sources, history, archive, known, now, legacy=False):
     accepted = accepted_state(history)
     previous = {k: p for k, (p, _) in accepted.items() if _still_subscribed(p, user)}
     archived = {(r.outage_segment_id, r.segment_version) for r in archive}
-    continuation = set()
-    reminded = {str(r.event_date) for r in archive if r.notification_type == "reminder"}
+    reminders = ReminderHistory({str(r.event_date) for r in archive if r.notification_type == "reminder"})
     blocked = {}
     for row in history:
         if row.notification_type == "broadcast" or row.status == "eligible":
             continue
         for p in row.parts:
-            if row.status in ("unknown", "sending", "sent") and p.get("target"):
-                reminded.add(p["target"])
-                continuation.update(p.get("targets", []))
+            if row.status in ("unknown", "sending", "sent"):
+                reminders.record(p)
             token = action_key(p)
             if row.status in ("unknown", "sending", "failed", "retry"):
                 blocked[token] = row
@@ -215,15 +286,15 @@ def decide(user, sources, history, archive, known, now, legacy=False):
         for p in row.parts
         for old in p.get("before", [])
     }
+    due = dict(_reminders(user, current, accepted, uncertain, reminders, now, result))
     ready = defaultdict(list)
+    pause = quiet_until(user, now)
 
     def offer(part, kind, before=()):
         part = dict(part, kind=kind, before=[_snapshot(p) for p in before if p["key"] not in uncertain])
         if kind == "update" and before and not part["before"]:
             part["kind"] = "initial"
             part["replaces"] = [p["key"] for p in before]
-        if kind == "reminder":
-            part["target"] = part["day"]
         block = blocked.get(action_key(part))
         if block and (block.status != "retry" or block.retry_at > now):
             result.skipped[block.status] += 1
@@ -232,7 +303,17 @@ def decide(user, sources, history, archive, known, now, legacy=False):
             return
         backfill = kind == "backfill"
         start = datetime.fromisoformat(part["start"])
-        if backfill and user.collect_until and now < user.collect_until and start >= now + timedelta(hours=1):
+        if pause:
+            urgent = any(
+                datetime.fromisoformat(p["end"]) > now
+                and datetime.fromisoformat(p["start"]) < pause + timedelta(hours=1)
+                for p in (part, *before)
+            )
+            if not urgent:
+                result.deadlines.append(pause)
+                result.deferred.append(part)
+                return
+        elif backfill and user.collect_until and now < user.collect_until and start >= now + timedelta(hours=1):
             result.deadlines.append(user.collect_until)
             result.skipped["collecting"] += 1
             return
@@ -253,12 +334,8 @@ def decide(user, sources, history, archive, known, now, legacy=False):
                 continue
             if old["kind"] == "unavailable":
                 offer(part, "confirmed")
-            elif (
-                (part["day"] not in reminded or key in continuation)
-                and key not in uncertain
-                and _reminder_allowed(user, part, accepted[key][1], now)
-            ):
-                offer(part, "reminder")
+            elif key in due:
+                offer(due[key], "reminder")
             else:
                 result.skipped["already_sent"] += 1
             continue
@@ -276,7 +353,12 @@ def decide(user, sources, history, archive, known, now, legacy=False):
         elif key in accepted or any(tuple(pair) in archived for pair in part["copies"]):
             result.skipped["already_sent"] += 1
         else:
-            split = any(_related(part, p) for p in previous.values() if p["key"] not in current)
+            split = [p for p in previous.values() if p["key"] not in current and _related(part, p)]
+            # Only the first row of a split carries the old text, but all inherit its used reminder.
+            for old in split:
+                if old["day"] == part["day"] and old["key"] in reminders.consumed:
+                    part = dict(part, split_from=old["key"])
+                    break
             offer(part, "backfill" if part["backfill"] else "update" if split else "initial")
 
     for part in absent.values():
@@ -303,17 +385,21 @@ def decide(user, sources, history, archive, known, now, legacy=False):
             explanation = "Теперь указана только часть района"
         else:
             explanation = "Место больше не указано в графике"
-        offer(dict(part, explanation=explanation), "removed")
+        offer(dict(_snapshot(part), explanation=explanation), "removed")
 
     for silent, parts in ready.items():
         messages = list(render(parts, silent, now))
-        targets = [p["key"] for p in parts if p.get("target")]
-        if len(messages) > 1 and targets:
-            for message in messages:
-                for p in message.parts:
-                    if p.get("target"):
-                        p["targets"] = targets
-                        break
+        # Persist the group once per Telegram request. Continuations may show only outstanding rows.
+        for message in messages:
+            saved = set()
+            for p in message.parts:
+                if not (target := p.get("target")):
+                    continue
+                if target in saved:
+                    del p["target_keys"]
+                elif len(messages) > 1:
+                    p["targets"] = [item["key"] for item in parts if item.get("target") == target]
+                saved.add(target)
         result.messages.extend(messages)
     result.messages.sort(key=lambda m: all(p["kind"] in ("initial", "backfill", "reminder") for p in m.parts))
     return result
@@ -323,7 +409,7 @@ def action_key(part):
     kind = part["kind"]
     if kind in ("initial", "update", "backfill", "confirmed"):
         kind = "plan"
-    return part["key"], kind
+    return part["key"], kind, part.get("target")
 
 
 _LABELS = {

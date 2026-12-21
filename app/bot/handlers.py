@@ -13,6 +13,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from app.admin import service as admin_service
 from app.admin.logging_hub import AdminLogHub
+from app.admin.notification_report import notification_report
 from app.bot.keyboards import (
     address_suggestions_keyboard,
     addresses_keyboard,
@@ -609,14 +610,25 @@ def format_notification_settings(
     quiet_hours_start: int | None,
     quiet_hours_end: int | None,
 ) -> str:
-    reminder_text = "включены (08:00 в день отключения)" if reminders_enabled else "отключены"
+    reminder_text = (
+        "Напоминания включены. Обычно за час, для ранних работ — с вечера. "
+        "При перерыве от 6 часов можем напомнить ещё раз. Если недавно сообщили, повторять не будем."
+        if reminders_enabled
+        else "Напоминания отключены. О новых отключениях и изменениях сообщим как обычно."
+    )
     quiet_text = format_quiet_hours(quiet_hours_start, quiet_hours_end)
+    if quiet_hours_start is None or quiet_hours_end is None:
+        quiet_hint = "Сообщаем сразу. С 23:00 до 07:00 МСК — без звука."
+    else:
+        quiet_hint = (
+            f"С {quiet_hours_start:02d}:00 до {quiet_hours_end:02d}:00 МСК откладываем сообщения, "
+            "в том числе о работах на сегодня. Если работы уже идут или начнутся до "
+            f"{(quiet_hours_end + 1) % 24:02d}:00, сообщим сразу без звука. Так же сообщим о срочных изменениях."
+        )
     return (
-        "Настройки уведомлений\n\n"
-        f"• Утреннее напоминание: {reminder_text}\n"
-        f"• Тихие часы (МСК): {quiet_text}\n\n"
-        "С 23:00 до 08:00 МСК и в выбранные часы все сообщения об отключениях приходят без звука, "
-        "включая изменения на сегодня."
+        "Настройки уведомлений для всех мест\n\n"
+        f"{reminder_text}\n\n"
+        f"Тихие часы (МСК) — {quiet_text}. {quiet_hint}"
     )
 
 
@@ -833,7 +845,8 @@ async def stats(message: Message, container: AppContainer) -> None:
             bot=container.bot,
             settings=container.settings,
         )
-    await message.answer(_format_admin_overview(overview))
+        report = await notification_report(session, container.delivery.now(), container.settings.lookahead_days)
+    await message.answer(_format_admin_overview(overview) + "\n\n" + report)
 
 
 @admin_router.message(Command("sources"))

@@ -200,7 +200,7 @@ export function installSubscriptions({
   }
 
   const QUIET_PRESETS = [
-    ['Выкл.', null, null],
+    ['Без отсрочки', null, null],
     ['22:00–08:00', 22, 8],
     ['23:00–07:00', 23, 7],
     ['21:00–09:00', 21, 9],
@@ -930,6 +930,10 @@ export function installSubscriptions({
       const {remindersEnabled, quietHoursStart, quietHoursEnd} = settingsData;
       const active = QUIET_PRESETS.find(([, start, end]) => quietHoursStart === start && quietHoursEnd === end);
       const group = element('div', 'group');
+      const hour = value => String(value).padStart(2, '0') + ':00';
+      const quietHint = quietHoursStart === null
+        ? 'Сообщаем сразу. С 23:00 до 07:00 МСК — без звука.'
+        : `С ${hour(quietHoursStart)} до ${hour(quietHoursEnd)} МСК откладываем сообщения, в том числе о работах на сегодня. Если работы уже идут или начнутся до ${hour((quietHoursEnd + 1) % 24)}, сообщим сразу без звука. Так же сообщим о срочных изменениях.`;
       if (quiet) {
         for (const preset of QUIET_PRESETS) {
           const [label, start, end] = preset;
@@ -940,23 +944,22 @@ export function installSubscriptions({
           option.disabled = settingsBusy;
           group.append(option);
         }
-        list.append(group, hint('С 23:00 до 08:00 МСК и в выбранные часы все сообщения об отключениях приходят без звука, включая изменения на сегодня.'));
+        list.append(group, hint(quietHint));
         return;
       }
       const reminder = button('', 'setting', () => requestSettings({remindersEnabled: !remindersEnabled}));
       reminder.setAttribute('role', 'switch');
       reminder.setAttribute('aria-checked', String(remindersEnabled));
-      reminder.append(lead('sun'), words('Утреннее напоминание'), element('span', 'switch'));
+      reminder.append(lead('sun'), words('Напомнить заранее'), element('span', 'switch'));
       const hours = button('', 'setting', () => openPanel('quiet'));
-      const hour = value => String(value).padStart(2, '0') + ':00';
       const range = active?.[0] || hour(quietHoursStart) + '–' + hour(quietHoursEnd);
       hours.append(lead('moon'), words('Тихие часы'), element('span', 'value', range), icon('next', 16));
       reminder.disabled = hours.disabled = settingsBusy;
       group.append(reminder, hours);
       list.append(group, hint(remindersEnabled
-        ? 'В день планового отключения бот напомнит о нём в 08:00 по Москве.'
-        : 'Утренние напоминания выключены. Объявления об отключениях по-прежнему будут приходить в Telegram.'),
-        hint('Тихие часы и напоминания действуют для всех ваших мест.'));
+        ? 'Обычно за час, для ранних работ — с вечера. При перерыве от 6 часов можем напомнить ещё раз. Если недавно сообщили, повторять не будем.'
+        : 'Напоминания выключены. О новых отключениях и изменениях сообщим как обычно.'),
+        hint(quietHint), hint('Тихие часы и напоминания действуют для всех ваших мест.'));
     }
     list.append(adminButton);
   }

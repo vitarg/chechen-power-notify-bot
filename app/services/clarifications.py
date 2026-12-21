@@ -56,6 +56,8 @@ async def review(session, delivery, external_id, kind, *, confirmation=None):
             result = decide(
                 user, proposed, history, archive, known, now, delivery.settings.legacy_address_matching_enabled
             )
-            count += any(p.get("decision") == identity for m in result.messages for p in m.parts)
+            count += any(p.get("decision") == identity for p in result.deferred) or any(
+                p.get("decision") == identity for m in result.messages for p in m.parts
+            )
         entries.append((identity, segment, outage.source_url, count))
     return entries

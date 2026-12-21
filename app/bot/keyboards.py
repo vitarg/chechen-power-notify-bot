@@ -322,7 +322,7 @@ def notification_settings_keyboard(
     quiet_hours_end: int | None,
 ) -> InlineKeyboardMarkup:
     reminder_label = (
-        "🔔 Утреннее напоминание (08:00): Вкл" if reminders_enabled else "🔕 Утреннее напоминание (08:00): Выкл"
+        "🔔 Напомнить заранее: Вкл" if reminders_enabled else "🔕 Напомнить заранее: Выкл"
     )
     quiet_row = [
         InlineKeyboardButton(
@@ -341,7 +341,7 @@ def notification_settings_keyboard(
         quiet_row,
         [
             InlineKeyboardButton(
-                text="✓ Тихие часы выкл." if off_active else "Выключить тихие часы",
+                text="✓ Без отсрочки" if off_active else "Без отсрочки",
                 callback_data=f"settings:quiet:off:{version}",
             )
         ],

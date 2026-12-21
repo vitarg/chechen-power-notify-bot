@@ -263,12 +263,13 @@ def test_daily_poll_and_expiry_use_same_boundary_across_weekend():
     for offset in range(7):
         day = (NOW + timedelta(days=offset)).replace(hour=0)
         slots = []
-        slot = next_poll(day, NOW.tzinfo)
+        slot = next_poll(day - timedelta(seconds=1), NOW.tzinfo)
         while slot.date() == day.date():
             slots.append(slot)
             slot = next_poll(slot, NOW.tzinfo)
-        assert len(slots) == 96
-        assert slots[0] == day.replace(hour=6) and slots[-1] == day.replace(hour=21, minute=50)
+        assert slots == [
+            day.replace(hour=h, minute=m) for h in range(24) for m in range(0, 60, 10 if 6 <= h < 22 else 30)
+        ]
     check = SourceCheck(
         status="success",
         started_at=friday,
@@ -290,7 +291,7 @@ async def test_crash_after_claim_and_lost_commit_never_repeat(app):
     assert "Было" not in app.bot.send_message.await_args.args[1]
 
 
-async def test_morning_requires_accepted_plan_and_four_hours(app):
+async def test_reminder_rechecks_settings_after_rate_limit(app):
     await deliver(app, [notice(), notice(11, 2)])
     async with app.session_factory.begin() as session:
         row = await session.scalar(select(NotificationLog).where(NotificationLog.status == "sent"))
@@ -361,3 +362,100 @@ async def test_large_digest_only_marks_the_houses_actually_sent(app):
     second = app.bot.send_message.await_args.args[1]
     assert len(second) <= 4096 and "09:00–16:00" in second and "Веденский район" in second
     assert all((first + second).count(number) == 1 for number in houses if number != "2026")
+
+
+def set_time(app, when):
+    sync.datetime.now.return_value = when
+    app.delivery.now = lambda: when
+
+
+def interval(start, end, number=1):
+    return parse_event_payload(
+        {
+            "id": number,
+            "start_date": "2026-12-04",
+            "description": f"с {start} до {end} Весь Веденский район",
+        }
+    )
+
+
+async def test_quiet_hours_split_digest_and_release_latest_plan_once(app):
+    night = NOW.replace(hour=23, minute=30) - timedelta(days=1)
+    urgent = [interval("08:59", "10:00"), notice(8, 4)]
+    later = notice(9, 2)
+    set_time(app, night)
+    await deliver(app, [*urgent, later, notice(12, 3)])
+    call = app.bot.send_message.await_args
+    assert call.kwargs["disable_notification"] is True
+    assert "08:00" in call.args[1] and "08:59" in call.args[1]
+    assert "09:00" not in call.args[1] and "12:00" not in call.args[1]
+    latest = [*urgent, later, notice(14, 3)]
+    set_time(app, NOW - timedelta(minutes=1))
+    await deliver(app, latest)
+    app.bot.send_message.assert_awaited_once()
+    set_time(app, NOW)
+    await deliver(app, latest)
+    await deliver(app, latest)
+    assert app.bot.send_message.await_count == 2
+    call = app.bot.send_message.await_args
+    assert call.kwargs["disable_notification"] is False
+    assert "09:00" in call.args[1] and "14:00" in call.args[1]
+    assert "08:59" not in call.args[1] and "12:00" not in call.args[1] and "Напоминаем" not in call.args[1]
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "due"),
+    [
+        ("15:30", "17:00", NOW.replace(hour=14, minute=30)),
+        ("08:00", "10:00", NOW - timedelta(hours=12)),
+        ("08:30", "10:00", NOW),
+        ("23:30", "23:59", NOW.replace(hour=20)),
+        ("00:10", "02:00", NOW - timedelta(hours=12)),
+    ],
+)
+async def test_reminder_at_local_deadline_once(app, start, end, due):
+    events = [interval(start, end)]
+    set_time(app, NOW - timedelta(hours=18))
+    await deliver(app, events)
+    set_time(app, due - timedelta(minutes=1))
+    await deliver(app, events)
+    app.bot.send_message.assert_awaited_once()
+    set_time(app, due)
+    await deliver(app, events)
+    await deliver(app, events)
+    assert app.bot.send_message.await_count == 2
+    assert "Напоминаем" in app.bot.send_message.await_args.args[1]
+    assert (await journal(app))[-1].due_at == due
+
+
+@pytest.mark.parametrize(("end", "count"), [("12:01", 2), ("12:00", 3)])
+async def test_second_reminder_needs_six_hours_after_end(app, end, count):
+    events = [interval("08:00", end), interval("18:00", "20:00", 2)]
+    set_time(app, NOW - timedelta(hours=18))
+    await deliver(app, events)
+    set_time(app, NOW - timedelta(hours=12))
+    await deliver(app, events)
+    first = app.bot.send_message.await_args.args[1]
+    assert "Напоминаем" in first and "08:00" in first and "18:00" in first
+    set_time(app, NOW.replace(hour=17))
+    await deliver(app, events)
+    await deliver(app, events)
+    assert app.bot.send_message.await_count == count
+    if count == 3:
+        second = app.bot.send_message.await_args.args[1]
+        assert "Напоминаем" in second and "18:00" in second and "08:00" not in second
+
+
+async def test_move_after_reminder_does_not_repeat_the_same_target(app):
+    set_time(app, NOW - timedelta(hours=18))
+    await deliver(app, [notice()])
+    set_time(app, NOW)
+    await deliver(app, [notice()])
+    assert "Напоминаем" in app.bot.send_message.await_args.args[1]
+    moved = interval("16:00", "18:00")
+    set_time(app, NOW.replace(hour=8, minute=15))
+    await deliver(app, [moved])
+    assert "Было" in app.bot.send_message.await_args.args[1]
+    set_time(app, NOW.replace(hour=15))
+    await deliver(app, [replace(moved, external_id="new")])
+    assert app.bot.send_message.await_count == 3

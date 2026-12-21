@@ -99,7 +99,7 @@ async function buildDemoZones() {
 export function createZoneApi({demo, initData}) {
   let demoData;
   let demoSubscriptions = [];
-  let demoSettings = {version: 0, remindersEnabled: true, quietHoursStart: null, quietHoursEnd: null};
+  let demoSettings = {version: 0, remindersEnabled: true, quietHoursStart: 22, quietHoursEnd: 8};
   let cached = null;
   let inflight = null;
   let revision = 0;

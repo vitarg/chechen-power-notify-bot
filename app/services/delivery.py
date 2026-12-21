@@ -329,7 +329,7 @@ class DeliveryService:
                     message = result.messages[0]
                     keys = {action_key(p) for p in message.parts}
                     attempts = 0
-                    due = now
+                    due = min((datetime.fromisoformat(p["due"]) for p in message.parts if "due" in p), default=now)
                     for old in history:
                         if old.status != "retry" or old.notification_type == "broadcast":
                             continue

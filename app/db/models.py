@@ -47,8 +47,8 @@ class User(TimestampMixin, Base):
     settings_version: Mapped[int] = mapped_column(default=0, server_default="0")
     collect_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    quiet_hours_start: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
-    quiet_hours_end: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    quiet_hours_start: Mapped[int | None] = mapped_column(SmallInteger().evaluates_none(), default=22)
+    quiet_hours_end: Mapped[int | None] = mapped_column(SmallInteger().evaluates_none(), default=8)
 
     addresses: Mapped[list[UserAddress]] = relationship(
         back_populates="user",

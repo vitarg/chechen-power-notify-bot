@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 
 from app.domain import SourceCheckStatus
@@ -7,8 +8,13 @@ from app.domain import SourceCheckStatus
 unavailable: set = set()
 
 
-def source_sync_trigger(timezone) -> CronTrigger:
-    return CronTrigger(hour="6-21", minute="*/10", timezone=timezone)
+def source_sync_trigger(timezone) -> OrTrigger:
+    return OrTrigger(
+        [
+            CronTrigger(hour="6-21", minute="*/10", timezone=timezone),
+            CronTrigger(hour="0-5,22-23", minute="0,30", timezone=timezone),
+        ]
+    )
 
 
 def next_poll(started: datetime, timezone) -> datetime:
