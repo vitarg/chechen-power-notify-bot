@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 
 from app.domain import ParsedEvent
 from app.miniapp.streets import with_notice_streets
@@ -10,6 +10,21 @@ from app.sources.links import validated_source_url
 from app.subscriptions.catalog import segment_zone_options, zone_selection_key
 
 STREET_VERSION = 3
+
+
+def snapshot_day(snapshot: dict, day: date, now: datetime) -> tuple[list[dict], bool]:
+    """Unfinished intervals and completeness for a day in the verified calendar."""
+    selected = day.isoformat()
+    if not snapshot["from"] <= selected <= snapshot["through"]:
+        return [], False
+    rows = snapshot["days"].get(selected, [])
+    complete = rows is not None and selected not in snapshot.get("incompleteDays", [])
+    cutoff = (now.date().isoformat(), now.strftime("%H:%M"))
+    current = [
+        row for row in rows or []
+        if not row.get("endsAt") or (row.get("endDate", selected), row["endsAt"]) > cutoff
+    ]
+    return snapshot_rows(current, snapshot.get("streetVersion")), complete
 
 
 def snapshot_districts(row: dict) -> dict:

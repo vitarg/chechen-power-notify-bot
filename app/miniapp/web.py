@@ -16,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.routes import register_admin_routes
 from app.db import repositories as repo
-from app.db.models import User
-from app.miniapp.snapshot import snapshot_rows
+from app.db.models import SourceCheck, User
+from app.miniapp import seo
+from app.miniapp.snapshot import snapshot_day
 from app.services.container import AppContainer
 from app.services.notification_prefs import serialize_notification_settings, validate_quiet_hours
 from app.services.schedule import fresh_snapshot, next_poll, unavailable
@@ -46,6 +47,16 @@ def create_app(
     root = dist.resolve()
     app = web.Application()
 
+    async def latest_check() -> SourceCheck | None:
+        if session_factory is None or session_factory in unavailable:
+            return None
+        try:
+            async with asyncio.timeout(5), session_factory() as session:
+                return await repo.last_source_check(session, source="chechenenergo")
+        except (OSError, PostgresError, SQLAlchemyError):
+            logger.warning("Cannot read mini app schedule", exc_info=True)
+            return None
+
     async def outages(request: web.Request) -> web.Response:
         now = datetime.now(MOSCOW)
         today = now.date()
@@ -58,29 +69,18 @@ def create_app(
         if day is None or day.isoformat() != dates[0] or not today <= day <= upper_bound:
             return _json({"error": "invalid_date"}, status=400)
 
-        if session_factory is None or session_factory in unavailable:
-            return _json({"error": "source_unavailable"}, status=503)
-        try:
-            async with asyncio.timeout(5), session_factory() as session:
-                check = await repo.last_source_check(session, source="chechenenergo")
-        except (OSError, PostgresError, SQLAlchemyError):
-            logger.warning("Cannot read mini app schedule", exc_info=True)
-            return _json({"error": "source_unavailable"}, status=503)
+        check = await latest_check()
         now = datetime.now(MOSCOW)
         snapshot = fresh_snapshot(check, now)
         failure_body = {"error": "source_unavailable"}
         if check and check.last_success_at:
             failure_body["updatedAt"] = check.last_success_at.isoformat()
         selected = day.isoformat()
-        if not snapshot or not snapshot["from"] <= selected <= snapshot["through"]:
+        if not snapshot:
             return _json(failure_body, status=503)
-        rows = snapshot["days"].get(selected, [])
-        complete = rows is not None and selected not in snapshot.get("incompleteDays", [])
-        rows = [row for row in rows or [] if not row.get("endsAt")
-                or (row.get("endDate", selected), row["endsAt"]) > (today.isoformat(), now.strftime("%H:%M"))]
+        rows, complete = snapshot_day(snapshot, day, now)
         if not rows and not complete:
             return _json(failure_body, status=503)
-        rows = snapshot_rows(rows, snapshot.get("streetVersion"))
         if any("subscriptionZones" not in row for row in rows):
             try:
                 async with asyncio.timeout(5), session_factory() as session:
@@ -327,6 +327,28 @@ def create_app(
         except (ValueError, OSError, RuntimeError) as exc:
             raise web.HTTPNotFound() from exc
         return web.FileResponse(path, headers={"Cache-Control": "no-cache"} if relative == "index.html" else {})
+
+    # The standalone preview serves the map and its assets without Caddy.
+    assets = seo.page_assets(root, "/miniapp/" if container is None else "/")
+
+    async def schedule_page(request: web.Request) -> web.Response:
+        place = seo.PLACES.get(request.match_info.get("slug", ""))
+        if place is None:
+            raise web.HTTPNotFound()
+        if not request.path.endswith("/"):
+            raise web.HTTPPermanentRedirect(location=request.rel_url.with_path(place.path).with_query(request.query))
+        check = await latest_check()
+        now = datetime.now(MOSCOW)
+        return seo.schedule_page(place, request.query.get("street", ""), check, now, assets)
+
+    # Caddy rewrites public paths to /miniapp internally. Keep public links prefix-free.
+    for prefix in ("", "/miniapp"):
+        app.router.add_get(prefix + "/robots.txt", seo.robots)
+        app.router.add_get(prefix + "/sitemap.xml", seo.sitemap)
+        app.router.add_get(prefix + seo.BASE.rstrip("/"), schedule_page)
+        app.router.add_get(prefix + seo.BASE, schedule_page)
+        app.router.add_get(prefix + seo.BASE + "{slug}", schedule_page)
+        app.router.add_get(prefix + seo.BASE + "{slug}/", schedule_page)
 
     app.router.add_get("/miniapp/api/outages", outages)
     app.router.add_get("/miniapp/api/stats", stats)

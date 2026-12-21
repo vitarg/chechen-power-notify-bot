@@ -1,11 +1,13 @@
 from datetime import date, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
+from xml.etree import ElementTree
 
 import pytest
 from aiogram.enums import ChatType
 from aiogram.filters import CommandObject
 from aiogram.types import MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 from aiohttp.test_utils import TestClient, TestServer
+from bs4 import BeautifulSoup
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -488,6 +490,75 @@ async def test_database_failure_is_not_a_successful_empty_day(client, session):
     assert await response.json() == {"error": "source_unavailable"}
 
 
+async def test_public_schedule_renders_current_local_notices_and_search_without_js(client, session):
+    tomorrow = DAY + timedelta(days=1)
+    release = event(
+        "<p>с 00:01 до 00:10 — г. Грозный: ул. Ленина</p>"
+        "<p>с 08:00 до 11:00 — Ахматовский район: ул. Попова</p>"
+        "<p>с 09:00 до 13:00 — г. Гудермес, улица Ивана Грозного</p>"
+        "<p>с 11:00 до 15:00 — Грозненский район: с. Побединское</p>"
+        "<p>с 12:00 до 16:00 — г. Грозный: ул. Мира (частично)</p>"
+    )
+    upcoming = parse_event_payload({
+        "id": 2, "start_date": str(tomorrow), "description": "с 10:00 до 12:00 — Весь Висаитовский район",
+    })
+    snapshot = build_map_snapshot([release, upcoming], DAY, tomorrow)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    path = "/otklyucheniya/grozny/"
+    response = await client.get("/miniapp" + path)
+    assert response.status == 200 and response.content_type == "text/html"
+    page = BeautifulSoup(await response.text(), "html.parser")
+    assert "Отключение света в Грозном сегодня, 30 ноября 2026" in page.title.text
+    assert page.select_one('link[rel="canonical"]')["href"] == ROOT_URL.rstrip("/") + path
+    assert page.select_one('meta[property="og:title"]')["content"] == page.title.text
+    assert "Грозном" in page.select_one('meta[name="description"]')["content"]
+    assert page.find("a", href="https://t.me/chechen_energy_notify_bot?start=seo")
+    assert page.find("a", href=SOURCE)
+    assert [a.p.text for a in page.select("article")] == [
+        "Ахматовский район: ул. Попова", "г. Грозный: ул. Мира (частично)", "Весь Висаитовский район",
+    ]
+    assert "08:00–11:00" in page.main.text and "1 декабря" in page.main.text
+    filtered = await (await client.get(path, params={"street": "улица мИра"})).text()
+    assert "ул. Мира" in filtered and "ул. Попова" not in filtered
+    assert "noindex" in filtered
+    district = await (await client.get("/otklyucheniya/groznensky-rayon/")).text()
+    assert "с. Побединское" in district and "ул. Мира" not in district
+
+
+async def test_public_schedule_distinguishes_empty_incomplete_and_stale(client, session):
+    path = "/otklyucheniya/shali/"
+    snapshot = build_map_snapshot([event("с 08:00 до 12:00 — г. Аргун")], DAY, DAY)
+    check = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    session.scalar.return_value = check
+    empty = await client.get(path)
+    assert empty.status == 200 and "не исключает аварий" in await empty.text()
+    snapshot["incompleteDays"] = [str(DAY)]
+    partial = await (await client.get(path)).text()
+    assert "неполные" in partial and "нет текущих" not in partial
+    check.checked_at = NOW - timedelta(hours=1)
+    stale = await client.get("/otklyucheniya/")
+    assert stale.status == 503 and "График временно недоступен" in await stale.text()
+    assert "г. Аргун" not in await stale.text()
+
+
+async def test_public_schedule_directory_and_crawler_routes(client, session):
+    assert (await client.get("/miniapp/otklyucheniya/unknown/")).status == 404
+    robots = await client.get("/miniapp/robots.txt")
+    assert f"Sitemap: {ROOT_URL}sitemap.xml" in await robots.text()
+    sitemap = await client.get("/sitemap.xml")
+    root = ElementTree.fromstring(await sitemap.read())
+    urls = {node.text for node in root.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+    session.scalar.assert_not_awaited()
+    snapshot = build_map_snapshot([event("с 08:00 до 12:00 — г. Шали")], DAY, DAY)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
+    overview = await client.get("/otklyucheniya/")
+    page = BeautifulSoup(await overview.text(), "html.parser")
+    assert "г. Шали" in page.main.text
+    base = ROOT_URL + "otklyucheniya/"
+    assert {base + slug + "/" for slug in ("grozny", "shali", "argun", "gudermes", "shalinsky-rayon")} <= urls
+    assert urls == {base} | {ROOT_URL.rstrip("/") + link["href"] for link in page.select("nav a")}
+
+
 async def test_built_index_and_assets_are_served_at_the_miniapp_prefix(client, tmp_path):
     (tmp_path / "index.html").write_text("<title>Карта</title>", encoding="utf-8")
     assets = tmp_path / "assets"
@@ -538,6 +609,7 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
         (None, None),
         ("", None),
         ("site", "site"),
+        ("seo", "seo"),
         ("share", "share"),
         ("Z", "Z"),
         ("aB0_-", "aB0_-"),
