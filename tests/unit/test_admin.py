@@ -126,12 +126,14 @@ def test_users_by_start_source_counts_active_users_with_zones_once():
             {"id": 4, "telegram_id": 104, "start_source": None, "is_active": True},
             {"id": 5, "telegram_id": 105, "start_source": "", "is_active": False},
             {"id": 6, "telegram_id": 106, "start_source": "channel", "is_active": True},
+            {"id": 7, "telegram_id": 107, "start_source": "share", "is_active": True},
         ])
         connection.execute(UserZoneSubscription.__table__.insert(), [
             {"user_id": 1, "display_name": "Аргун", "normalized_name": "аргун"},
             {"user_id": 1, "display_name": "Грозный", "normalized_name": "грозный"},
             {"user_id": 3, "display_name": "Аргун", "normalized_name": "аргун"},
             {"user_id": 4, "display_name": "Аргун", "normalized_name": "аргун"},
+            {"user_id": 7, "display_name": "Аргун", "normalized_name": "аргун"},
         ])
 
         rows = connection.execute(admin_service.users_by_start_source_query()).mappings().all()
@@ -140,6 +142,7 @@ def test_users_by_start_source_counts_active_users_with_zones_once():
         {"source": "site", "total": 3, "active": 2, "activeWithZones": 1},
         {"source": None, "total": 2, "active": 1, "activeWithZones": 1},
         {"source": "channel", "total": 1, "active": 1, "activeWithZones": 0},
+        {"source": "share", "total": 1, "active": 1, "activeWithZones": 1},
     ]
 
 

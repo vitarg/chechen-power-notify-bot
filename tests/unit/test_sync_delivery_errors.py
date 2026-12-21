@@ -5,6 +5,7 @@ import os
 from dataclasses import replace
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -104,6 +105,23 @@ async def journal(app):
         return list(await session.scalars(select(NotificationLog).order_by(NotificationLog.id)))
 
 
+async def test_share_button_uses_the_current_public_schedule(app):
+    await deliver(app, [notice()])
+    changed = notice(11)
+    await deliver(app, [changed])
+    [[button]] = app.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
+    assert button.text == "Поделиться"
+    url = urlsplit(button.url)
+    assert (url.scheme, url.netloc, url.path) == ("https", "t.me", "/share/url")
+    assert parse_qs(url.query) == {
+        "url": [f"https://net-sveta.ru/?date=2026-12-04&notice={changed.segments[0].segment_hash[-12:]}"],
+        "text": [
+            "Плановое отключение света\n4 декабря 2026 · 11:00–16:00 МСК\nВесь Веденский район\n\n"
+            "Уведомления: https://t.me/chechen_energy_notify_bot?start=share"
+        ],
+    }
+
+
 async def test_digest_restart_and_backfill(app):
     events = [notice(), notice(external_id=2, place="Гудермесский"), notice(14, 3)]
     app.sync.source.fetch_events.return_value = events
@@ -113,6 +131,9 @@ async def test_digest_restart_and_backfill(app):
     text = app.bot.send_message.await_args.args[1]
     assert text.count("09:00–16:00") == 1 and "14:00–16:00" in text
     assert "Веденский" in text and "Гудермесский" in text
+    [[button]] = app.bot.send_message.await_args.kwargs["reply_markup"].inline_keyboard
+    shared = parse_qs(urlsplit(button.url).query)["text"][0]
+    assert "Веденский" in shared and "Гудермесский" in shared and "14:00–16:00" in shared
     async with app.session_factory.begin() as session:
         user = await repo.get_user_by_telegram_id(session, 101)
         await repo.delete_user_zone_subscription(session, 101, 1)
@@ -165,6 +186,7 @@ async def test_pause_then_admin_confirmation_and_return(app, kind):
         assert not await review(session, app.delivery, "1", kind, confirmation=proposal)
     await deliver(app, [])
     assert app.bot.send_message.await_count == 2
+    assert app.bot.send_message.await_args.kwargs.get("reply_markup") is None
     await deliver(app, [notice()])
     await deliver(app, [notice()])
     if kind == "unavailable":

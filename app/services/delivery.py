@@ -11,9 +11,10 @@ from aiohttp import ClientConnectorError
 from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 
+from app.bot.keyboards import share_keyboard
 from app.db import repositories as repo
 from app.db.models import Broadcast, Notification, NotificationLog, OutageSegment, SourceCheck, User
-from app.services.digests import Source, action_key, decide, project
+from app.services.digests import Source, action_key, decide, project, share_url
 from app.services.schedule import fresh_snapshot, unavailable
 
 logger = logging.getLogger(__name__)
@@ -276,14 +277,14 @@ class DeliveryService:
                         result.deadlines.append(row.retry_at)
                     else:
                         queued.append(row)
-            yield user, result, queued, history, check
+            yield user, result, queued, history, check, sources
 
     async def drain(self):
         async with self.lock:
             due = []
             deadlines = []
             async with self.factory() as session:
-                async for user, result, queued, _, _ in self._candidates(session):
+                async for user, result, queued, _, _, _ in self._candidates(session):
                     deadlines.extend(result.deadlines)
                     if result.messages or queued:
                         priority = 2
@@ -317,8 +318,9 @@ class DeliveryService:
 
     async def _claim(self, uid):
         async with self.factory.begin() as session:
-            async for user, result, queued, history, check in self._candidates(session, uid):
+            async for user, result, queued, history, check, sources in self._candidates(session, uid):
                 now = self.now()
+                markup = None
                 if result.messages:
                     if (
                         not fresh_snapshot(check, now)
@@ -327,6 +329,8 @@ class DeliveryService:
                     ):
                         return None
                     message = result.messages[0]
+                    if url := share_url(message.parts, sources):
+                        markup = share_keyboard(url)
                     keys = {action_key(p) for p in message.parts}
                     attempts = 0
                     due = min((datetime.fromisoformat(p["due"]) for p in message.parts if "due" in p), default=now)
@@ -355,12 +359,12 @@ class DeliveryService:
                 row.attempts += 1
                 row.retry_at = None
                 await session.flush()
-                return row.id, user.telegram_id, row.text, row.silent, row.attempts
+                return row.id, user.telegram_id, row.text, row.silent, row.attempts, markup
 
-    async def _send(self, row_id, chat, text, silent, attempts):
+    async def _send(self, row_id, chat, text, silent, attempts, markup):
         retry = error = message_id = None
         try:
-            response = await self.bot.send_message(chat, text, disable_notification=silent)
+            response = await self.bot.send_message(chat, text, disable_notification=silent, reply_markup=markup)
             message_id = response.message_id
             status = "sent"
         except Exception as exc:

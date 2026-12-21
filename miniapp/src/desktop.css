@@ -175,14 +175,13 @@
   #notice-title { margin: 10px 0 8px; max-width: 24ch; font-size: 18px; line-height: 1.22; letter-spacing: -.02em; text-wrap: initial; }
   .notice-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; }
   .notice-actions { display: contents; }
-  .notice-actions #focus-zone {
+  .notice-actions .soft-button {
     min-height: 32px;
     padding: 0 11px;
     border-radius: 8px;
-    background: var(--action);
-    color: var(--ink);
     font-size: 12.5px;
   }
+  .notice-actions #focus-zone { background: var(--action); color: var(--ink); }
   :root[data-theme='dark'] #focus-zone { color: #ffb29c; }
   .notice-actions #source { order: 1; min-height: 32px; font-size: 12.5px; }
   .notice-subscriptions { min-width: 0; max-width: 100%; border: 0; margin-top: 0; padding-top: 0; }

@@ -538,6 +538,7 @@ async def test_menu_preserves_default_and_admin_commands_and_restores_only_our_b
         (None, None),
         ("", None),
         ("site", "site"),
+        ("share", "share"),
         ("Z", "Z"),
         ("aB0_-", "aB0_-"),
         ("a" * 64, "a" * 64),

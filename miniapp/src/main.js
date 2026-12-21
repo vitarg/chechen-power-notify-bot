@@ -2,7 +2,8 @@ import './style.css';
 import './desktop.css';
 import {desktopLayout, installDesktopSchedule, noticeText} from './desktop-schedule.js';
 import {installCalendar} from './calendar.js';
-import {addDays, formatCheckTime, formatDate, outageTime, todayInGrozny} from './dates.js';
+import {addDays, formatCheckTime, formatDate, isDateKey, outageTime, todayInGrozny} from './dates.js';
+import {noticeShare, shareNotice} from './share.js';
 import {mapStreets, noticeSelection} from './map-notices.js';
 import {loadSchedule} from './schedule.js';
 import {renderStreetList} from './notice-streets.js';
@@ -28,6 +29,7 @@ let loadedDate;
 let notices = [];
 let index = 0;
 let selectedId;
+let sharedNotice;
 let map;
 let mapStarted = false;
 let selectedAreaCount = 0;
@@ -349,6 +351,9 @@ async function refreshSchedule() {
     setDateLabels();
     loadedDate = date;
     notices = data.outages;
+    const shared = sharedNotice && notices.find(item => item.id.endsWith(sharedNotice));
+    sharedNotice = undefined;
+    if (shared) selectedId = shared.id;
     ({index, selectedId} = noticeSelection(notices, selectedId));
     refreshAt = Date.parse(data.nextCheckAt) || Date.now() + 300000;
     const updated = formatCheckTime(data.updatedAt);
@@ -356,6 +361,10 @@ async function refreshSchedule() {
     el('partial-schedule').hidden = data.complete !== false;
     if (notices.length) {
       renderNotice(true);
+      if (shared) {
+        map?.focusNotice();
+        if (desktopLayout.matches) el('card').scrollIntoView({block: 'nearest'});
+      }
     } else {
       syncMap();
       const checkTime = formatCheckTime(data.updatedAt);
@@ -382,6 +391,7 @@ async function refreshSchedule() {
 
 function chooseDate(value) {
   if (value < today || value > lastDay || value === date) return;
+  sharedNotice = undefined;
   map?.closePlacePopup();
   date = value;
   refreshSchedule();
@@ -415,6 +425,10 @@ function selectNotice(next) {
 el('today').addEventListener('click', () => chooseDate(today));
 el('tomorrow').addEventListener('click', () => chooseDate(addDays(today, 1)));
 el('retry').addEventListener('click', refreshSchedule);
+el('share-notice').addEventListener('click', event => {
+  const item = notices[index];
+  if (item) shareNotice(noticeShare(item, date, demo), telegram, event.currentTarget);
+});
 el('previous-notice').addEventListener('click', () => selectNotice(index - 1));
 el('next-notice').addEventListener('click', () => selectNotice(index + 1));
 el('peek-previous').addEventListener('click', () => selectNotice(index - 1));
@@ -543,6 +557,13 @@ async function startMap() {
   mapStarted = true;
   today = date = todayInGrozny();
   lastDay = addDays(today, 30);
+  const sharedDate = query.get('date');
+  if (isDateKey(sharedDate) && sharedDate >= today && sharedDate <= lastDay) {
+    date = sharedDate;
+    const notice = query.get('notice');
+    if (/^[a-f0-9]{12}$/.test(notice)) sharedNotice = notice;
+    setSheetCollapsed(false);
+  }
   refreshSchedule();
   try {
     const {createOutageMap} = await import('./map.js');

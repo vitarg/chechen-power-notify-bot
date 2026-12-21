@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from hashlib import sha256
 from itertools import groupby
+from textwrap import shorten
+from urllib.parse import quote, urlencode
 
 from app.db.models import OutageSegment
 from app.db.repositories import _segment_to_domain
@@ -424,18 +426,61 @@ _LABELS = {
 }
 
 
-def _when(part, now):
+def _when(part, now=None):
     start, end = map(datetime.fromisoformat, (part["start"], part["end"]))
     day = format_date(start.date())
-    if start.date() == now.date():
+    if now and start.date() == now.date():
         day = "Сегодня, " + day
-    elif start.date() == now.date() + timedelta(days=1):
+    elif now and start.date() == now.date() + timedelta(days=1):
         day = "Завтра, " + day
     if part["duration"]:
         return f"{day} · с {start:%H:%M} примерно на {part['duration']}"
     if end.date() != start.date():
         return f"{day} {start:%H:%M} – {format_date(end.date())} {end:%H:%M}"
     return f"{day} · {start:%H:%M}–{end:%H:%M}"
+
+
+def share_url(parts: list[dict], sources: list[Source]) -> str | None:
+    # Several subscriptions (including private address labels) can match one public notice.
+    published = {
+        tuple(pair): source.segment
+        for source in sources if not source.decision
+        for pair in source.copies
+    }
+    notices = {}
+    for part in parts:
+        if part["kind"] not in ("initial", "backfill", "reminder", "update", "confirmed"):
+            continue
+        for pair in part["copies"]:
+            if segment := published.get(tuple(pair)):
+                notices[segment.segment_hash] = (part, segment)
+    if not notices:
+        return None
+
+    rows = sorted(notices.values(), key=lambda row: row[0]["start"])
+    first, segment = rows[0]
+    url = f"https://net-sveta.ru/?date={first['day']}"
+    if len(rows) == 1:
+        url += f"&notice={segment.segment_hash[-12:]}"
+    heading = "Плановое отключение света" if len(rows) == 1 else "Плановые отключения света"
+    lines = []
+    for part, segment in rows:
+        area = segment.raw_zone
+        data = segment.location_data or {}
+        restrictions = data.get("restrictions")
+        if restrictions and restrictions not in area:
+            area += f" · {restrictions}"
+        if data.get("coverage", {}).get("partialDistrictIds") and not re.search(r"\bчаст", area, re.I):
+            area = "Частично · " + area
+        # Bound the encoded button URL without cutting off an interval or either link.
+        line = f"{_when(part)} МСК\n{shorten(area, width=200, placeholder='…')}"
+        if lines and len("\n\n".join([*lines, line])) > 240:
+            lines.append(f"Ещё отключений: {len(rows) - len(lines)}")
+            break
+        lines.append(line)
+    body = "\n\n".join(lines)
+    text = f"{heading}\n{body}\n\nУведомления: https://t.me/chechen_energy_notify_bot?start=share"
+    return "https://t.me/share/url?" + urlencode({"url": url, "text": text}, quote_via=quote)
 
 
 def _where(part):
