@@ -32,6 +32,7 @@ ADMIN_COMMANDS = [
     BotCommand(command="sync", description="Запустить синхронизацию"),
     BotCommand(command="sync_dry_run", description="Проверить синхронизацию без рассылки"),
     BotCommand(command="latest", description="Последние отключения"),
+    BotCommand(command="clarify", description="Уточнить статус работ по карточке"),
     BotCommand(command="stats", description="Статистика"),
     BotCommand(command="sources", description="Статус источника"),
     BotCommand(command="broadcast", description="Рассылка пользователям"),

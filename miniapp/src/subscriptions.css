@@ -208,9 +208,6 @@
   margin: 12px 0;
 }
 .subscriptions .quote p+p { margin-top: 8px; }
-.subscriptions .example { margin-top: 10px; overflow-wrap: anywhere; font-size: 15px; }
-.subscriptions .example summary { cursor: pointer; color: var(--key); padding: 14px 0; }
-.subscriptions .example p + p { margin-top: 4px; white-space: pre-line; }
 .subscriptions .picker { height: min(88dvh, 780px); }
 .subscriptions .search {
   background: var(--surface);

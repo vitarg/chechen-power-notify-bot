@@ -70,7 +70,10 @@ async def publish_schedule(session, events: list[ParsedEvent], snapshot: dict, s
 
     confirmed = {}
     copies = active_copies(saved)
-    selected = set()
+    selected = {}
+    cancellations = {
+        plan_key(s): s for o in saved for s in o.segments if s.decision and s.decision["kind"] == "cancelled"
+    }
     prior_ids = (previous.poll_details or {}).get("ids", {}) if previous else {}
     for event in events:
         if not event.schedule_complete:
@@ -86,14 +89,32 @@ async def publish_schedule(session, events: list[ParsedEvent], snapshot: dict, s
             if segment.status != "active" or plan_key(segment) not in plans:
                 continue
             key = plan_key(segment)
+            if key in cancellations:
+                cancelled = cancellations[key]
+                if not cancelled.decision.get("conflict"):
+                    alerts.append(f"После отмены вернулась карточка №{event.external_id}")
+                    cancelled.decision = {**cancelled.decision, "conflict": True}
+                incomplete.add(str(segment.event_date))
+                row_id = f"{event.external_id}-{segment.segment_hash}"
+                for rows in snapshot["days"].values():
+                    rows[:] = [row for row in rows if row["id"] != row_id]
+                continue
+            if segment.decision:
+                segment.decision = None
             pair = [segment.id, segment.version]
             if pair not in copies[key]:
                 copies[key].append(pair)
             if key not in selected:
-                selected.add(key)
+                selected[key] = str(segment.id)
                 confirmed[str(segment.id)] = {
-                    "version": segment.version, "copies": copies[key], "initial": created or segment.version == 1,
+                    "version": segment.version,
+                    "copies": copies[key],
+                    "sources": [],
+                    "initial": created or segment.version == 1,
                 }
+            reference = [event.external_id, outage.current_version, event.url]
+            if reference not in confirmed[selected[key]]["sources"]:
+                confirmed[selected[key]]["sources"].append(reference)
     snapshot["confirmed"] = confirmed
     snapshot["incompleteDays"] = sorted(incomplete)
     return alerts, recheck

@@ -99,7 +99,7 @@ async function buildDemoZones() {
 export function createZoneApi({demo, initData}) {
   let demoData;
   let demoSubscriptions = [];
-  let demoSettings = {remindersEnabled: true, quietHoursStart: null, quietHoursEnd: null};
+  let demoSettings = {version: 0, remindersEnabled: true, quietHoursStart: null, quietHoursEnd: null};
   let cached = null;
   let inflight = null;
   let revision = 0;
@@ -167,7 +167,9 @@ export function createZoneApi({demo, initData}) {
   async function change(key, method, districtMode, onCheck) {
     let result;
     try {
-      result = await request(key, method, districtMode ? {districtMode} : null);
+      const extra = districtMode ? {districtMode} : {};
+      if (method === 'PATCH') extra.version = cached?.subscriptions.find(item => item.key === key)?.version;
+      result = await request(key, method, extra);
     } catch (error) {
       if (error.status && error.status < 500) throw error;
       // The write may have committed before the connection dropped. A cached
@@ -224,7 +226,9 @@ export function createZoneApi({demo, initData}) {
         const zone = demoData.zones.find(item => item.key === key);
         if (!zone) throw Object.assign(new Error('Unknown demo zone'), {status: 409});
         const subscription = {key, name: zone.name, ...(zone.kind === 'district' ? {districtMode: districtMode || 'all'} : {})};
-        if (!demoSubscriptions.some(item => item.key === key)) demoSubscriptions = [...demoSubscriptions, subscription];
+        const saved = demoSubscriptions.find(item => item.key === key);
+        if (saved) return {subscription: saved};
+        demoSubscriptions = [...demoSubscriptions, subscription];
         cached = {zones: demoData.zones, subscriptions: [...demoSubscriptions], popular: demoData.popular};
         notify();
         return {subscription};
@@ -282,10 +286,18 @@ export function createZoneApi({demo, initData}) {
     },
     async updateSettings(patch) {
       if (demo) {
-        demoSettings = {...demoSettings, ...patch};
+        demoSettings = {...demoSettings, ...patch, version: demoSettings.version + 1};
         return {settings: {...demoSettings}};
       }
-      return authorizedRequest('api/settings', 'PATCH', patch);
+      try {
+        return await authorizedRequest('api/settings', 'PATCH', patch);
+      } catch (error) {
+        if (error.status && error.status < 500 && error.status !== 409) throw error;
+        const current = await authorizedRequest('api/settings', 'GET');
+        if (error.status !== 409 && !Object.entries(patch).every(([key, value]) =>
+          key === 'version' || current.settings?.[key] === value)) throw error;
+        return current;
+      }
     },
     async unsubscribe(key, {onCheck} = {}) {
       if (demo) {

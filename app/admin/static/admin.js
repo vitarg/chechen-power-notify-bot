@@ -822,7 +822,7 @@ function bindEvents() {
         resEl.textContent = `Ошибка: ${r.error}`;
       } else {
         resEl.className = 'notice ok';
-        resEl.textContent = `${r.dryRun ? 'Dry-run' : 'Синхронизация'} завершена: объявлений ${r.eventsFound}, участков ${r.segmentsFound}, ${r.dryRun ? `получателей ${r.metrics.recipients}, готово ${r.metrics.ready}, отложено ${r.metrics.deferred}, пропущено ${JSON.stringify(r.metrics.skipped)}` : `уведомлений ${r.notificationsSent}`}.`;
+        resEl.textContent = `${r.dryRun ? 'Dry-run' : 'Синхронизация'} завершена: объявлений ${r.eventsFound}, участков ${r.segmentsFound}, ${r.dryRun ? `получателей ${r.metrics.recipients}, готово ${r.metrics.ready}, отложено ${r.metrics.deferred}, пропущено ${JSON.stringify(r.metrics.skipped)}` : 'результаты доставки доступны в статистике'}.`;
       }
       loadOps();
     } catch (err) {
@@ -851,7 +851,7 @@ function bindEvents() {
     try {
       const r = await api('/admin/api/broadcasts', { method: 'POST', body: JSON.stringify({ text }) });
       resEl.className = 'notice ok';
-      resEl.textContent = `Рассылка #${r.id} отправлена: доставлено ${r.sentCount}, ошибок ${r.failedCount} (деактивировано ${r.deactivatedCount}).`;
+      resEl.textContent = `Рассылка #${r.id} поставлена в очередь.`;
       $('#broadcast-text').value = '';
       loadOps();
     } catch (err) {

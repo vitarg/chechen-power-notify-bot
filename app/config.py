@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     timezone: str = Field(default="Europe/Moscow", alias="TIMEZONE")
     lookahead_days: int = Field(default=30, alias="LOOKAHEAD_DAYS")
     error_alert_threshold: int = Field(default=3, alias="ERROR_ALERT_THRESHOLD")
+    delivery_enabled: bool = Field(default=True, alias="DELIVERY_ENABLED")
     legacy_address_matching_enabled: bool = Field(default=False, alias="LEGACY_ADDRESS_MATCHING_ENABLED")
     miniapp_url: str | None = Field(default=None, alias="MINIAPP_URL")
     miniapp_host: str = Field(default="127.0.0.1", alias="MINIAPP_HOST")

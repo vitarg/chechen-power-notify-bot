@@ -1,5 +1,5 @@
 import './subscriptions.css';
-import {formatCheckTime, formatDate, isDateKey, outageTime, todayInGrozny} from './dates.js';
+import {formatCheckTime, todayInGrozny} from './dates.js';
 import {buildZoneTree} from './zone-tree.js';
 import {placeLabel, searchZones} from './zone-search.js';
 import {icon, scenery} from './subscription-art.js';
@@ -433,12 +433,11 @@ export function installSubscriptions({
       redraw();
     };
     try {
-      let result;
-      if (operation === 'remove') result = await unsubscribe(key, {onCheck});
-      else if (operation === 'mode') result = await setDistrictMode(key, mode, {onCheck});
-      else result = await subscribe(key, {districtMode: mode, onCheck});
+      if (operation === 'remove') await unsubscribe(key, {onCheck});
+      else if (operation === 'mode') await setDistrictMode(key, mode, {onCheck});
+      else await subscribe(key, {districtMode: mode, onCheck});
       changes.delete(key);
-      return {zone, mode, backfillPending: result.backfillPending};
+      return {zone, mode};
     } catch (error) {
       changes.delete(key);
       if (error.status === 404 || error.status === 409) return {zone, stale: true};
@@ -483,9 +482,6 @@ export function installSubscriptions({
           done.some(({zone}) => zone.key === view.key)) closePanel();
       const warnings = [];
       if (stale) warnings.push('Список мест изменился. Выберите место ещё раз.');
-      if (done.some(item => item.backfillPending)) {
-        warnings.push('Изменения сохранены. Уже известные отключения не удалось отправить в чат.');
-      }
       if (operation === 'remove' && done.length) {
         const count = done.length;
         const forms = {one: 'место', few: 'места', many: 'мест'};
@@ -498,7 +494,7 @@ export function installSubscriptions({
       else if (operation === 'restore' && done.length) {
         showNotice(done.length === 1 ? 'Подписка восстановлена' : 'Восстановлено подписок · ' + done.length);
       } else if (operation === 'add' && done.length) {
-        showNotice('Подписка оформлена · ' + placeLabel(done[0].zone).name);
+        showNotice('Подписка сохранена. Если уже есть график, пришлём его без звука.');
       }
       if (results.some(item => item.error)) {
         feed.scrollTop = 0;
@@ -897,15 +893,6 @@ export function installSubscriptions({
     if (subscription) control.prepend(icon('trash', 19));
     control.disabled = Boolean(pending);
     list.append(control);
-    const example = zone.example;
-    if (example?.text?.trim()) {
-      const details = element('details', 'example');
-      const date = isDateKey(example.date) ? formatDate(example.date, true) + ' ' + example.date.slice(0, 4) : '';
-      const time = outageTime(example.start, example.end, example.durationText)?.label;
-      details.append(element('summary', '', 'Пример из объявления'),
-        element('p', 'sub', [date, time].filter(Boolean).join(' · ')), element('p', '', example.text));
-      list.append(details);
-    }
   }
 
   function openSettings() {
@@ -920,7 +907,7 @@ export function installSubscriptions({
     settingsError = null;
     renderPanelBody();
     try {
-      const result = await (patch ? updateSettings(patch) : loadSettings());
+      const result = await (patch ? updateSettings({version: settingsData.version, ...patch}) : loadSettings());
       if (!result?.settings) throw new Error('Invalid settings response');
       settingsData = result.settings;
       if (patch && top() === view && view.type === 'quiet') closePanel();

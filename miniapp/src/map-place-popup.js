@@ -42,10 +42,8 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
       if (subscribed) {
         await zoneApi.unsubscribe(zone.key);
       } else {
-        const result = await zoneApi.subscribe(zone.key);
-        if (result?.backfillPending) {
-          noticeText = 'Подписка включена, но прошлые объявления не удалось отправить в чат.';
-        }
+        await zoneApi.subscribe(zone.key);
+        noticeText = 'Подписка сохранена. Если уже есть график, пришлём его без звука.';
       }
     } catch (error) {
       if (error?.status === 409 || error?.status === 404) {
@@ -67,10 +65,7 @@ export function createMapPlacePopup(map, {zoneApi, authenticated, onClose} = {})
     noticeText = '';
     render();
     try {
-      const result = await zoneApi.setDistrictMode(zone.key, nextMode);
-      if (result?.backfillPending) {
-        noticeText = 'Режим обновлён, но прошлые объявления не удалось отправить в чат.';
-      }
+      await zoneApi.setDistrictMode(zone.key, nextMode);
     } catch (error) {
       if (error?.status === 409 || error?.status === 404) {
         ensureCatalog(true);

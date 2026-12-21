@@ -59,11 +59,13 @@ def format_quiet_hours(start: int | None, end: int | None) -> str:
 def serialize_notification_settings(user: Any | None) -> dict[str, Any]:
     if user is None:
         return {
+            "version": 0,
             "remindersEnabled": True,
             "quietHoursStart": None,
             "quietHoursEnd": None,
         }
     return {
+        "version": user.settings_version,
         "remindersEnabled": bool(getattr(user, "reminders_enabled", True)),
         "quietHoursStart": getattr(user, "quiet_hours_start", None),
         "quietHoursEnd": getattr(user, "quiet_hours_end", None),

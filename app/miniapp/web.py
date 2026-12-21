@@ -7,21 +7,20 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from aiogram.exceptions import TelegramAPIError
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from aiohttp import web
 from asyncpg import PostgresError
+from sqlalchemy import or_, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.admin.logging_hub import AdminLogHub
 from app.admin.routes import register_admin_routes
 from app.db import repositories as repo
+from app.db.models import User
 from app.miniapp.snapshot import snapshot_rows
 from app.services.container import AppContainer
 from app.services.notification_prefs import serialize_notification_settings, validate_quiet_hours
 from app.services.schedule import fresh_snapshot, next_poll, unavailable
-from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
 from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
 from app.subscriptions.reference import (
@@ -117,7 +116,25 @@ def create_app(
         age = datetime.now(MOSCOW).timestamp() - launch.auth_date.timestamp()
         if launch.user is None or not -60 <= age <= timedelta(days=1).total_seconds():
             return None, _json({"error": "unauthorized"}, status=401)
+        request["permission_at"] = launch.auth_date if launch.user.allows_write_to_pm else None
         return launch.user, None
+
+    async def _restore_permission(session, request, telegram_id):
+        granted = request["permission_at"]
+        if not granted:
+            return
+        restored = await session.execute(
+            update(User)
+            .where(
+                User.telegram_id == telegram_id,
+                User.is_active.is_(False),
+                or_(User.forbidden_at.is_(None), User.forbidden_at < granted),
+            )
+            .values(is_active=True)
+        )
+        if restored.rowcount:
+            await session.commit()
+            container.delivery.wake()
 
     async def zones(request: web.Request) -> web.Response:
         telegram_user, auth_error = _auth_tma(request)
@@ -136,14 +153,16 @@ def create_app(
                 return _json({"error": "invalid_zone"}, status=400)
             if request.method == "PATCH":
                 requested_mode = payload.get("districtMode") if isinstance(payload, dict) else None
-                if requested_mode not in {"all", "full"}:
+                if requested_mode not in ("all", "full"):
                     return _json({"error": "invalid_mode"}, status=400)
             elif request.method == "POST" and isinstance(payload, dict) and "districtMode" in payload:
                 requested_mode = payload.get("districtMode")
-                if requested_mode not in {"all", "full"}:
+                if requested_mode not in ("all", "full"):
                     return _json({"error": "invalid_mode"}, status=400)
         try:
             async with container.session_factory() as session:
+                if request.method != "POST":
+                    await _restore_permission(session, request, telegram_user.id)
                 if request.method == "DELETE":
                     saved = await repo.list_user_zone_subscriptions(session, telegram_user.id)
                     for subscription in saved:
@@ -151,31 +170,21 @@ def create_app(
                         if zone_selection_key(canonical) == key:
                             await session.delete(subscription)
                             await session.commit()
+                            container.delivery.wake()
                             break
                     return _json({"removedKey": key})
                 if request.method == "PATCH":
-                    updated = await repo.set_user_district_subscription_mode_by_key(
-                        session, telegram_user.id, key, requested_mode
+                    updated = await repo.set_district_mode(
+                        session, telegram_user.id, key, requested_mode, payload.get("version")
                     )
                     if updated is None:
                         return _json({"error": "zone_unavailable"}, status=404)
-                    saved_zone, broadened = updated
+                    saved_zone, valid = updated
+                    if not valid:
+                        return _json({"error": "stale_version"}, status=409)
                     subscription = _serialize_subscription(saved_zone)
                     await session.commit()
-                    if broadened:
-                        raw_hub = getattr(container, "log_hub", None)
-                        log_hub = raw_hub if isinstance(raw_hub, AdminLogHub) else None
-                        sync = SyncService(
-                            settings=container.settings,
-                            session_factory=container.session_factory,
-                            bot=container.bot,
-                            log_hub=log_hub,
-                        )
-                        try:
-                            await sync.notify_known_segments_for_user(telegram_user.id)
-                        except (OSError, PostgresError, SQLAlchemyError, TelegramAPIError):
-                            logger.warning("Mode updated but known outages could not be delivered", exc_info=True)
-                            return _json({"subscription": subscription, "backfillPending": True})
+                    container.delivery.wake()
                     return _json({"subscription": subscription})
                 catalog = await repo.get_available_zone_catalog(session)
                 if key is None:
@@ -197,11 +206,12 @@ def create_app(
                 user = await repo.upsert_user(
                     session, telegram_id=telegram_user.id, first_name=telegram_user.first_name,
                     username=telegram_user.username,
+                    permission_at=request["permission_at"], allow_new=bool(request["permission_at"]),
                 )
                 target_norm = entry.normalized_name
                 if requested_mode and (district_id := parse_district_term(entry.normalized_name)):
                     target_norm = district_term_for_mode(district_id, requested_mode)
-                saved_zone, created = await repo.add_user_zone_subscription(
+                saved_zone, _ = await repo.add_user_zone_subscription(
                     session,
                     user=user,
                     display_name=entry.display_name,
@@ -212,25 +222,7 @@ def create_app(
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot complete mini app subscription request", exc_info=True)
             return _json({"error": "source_unavailable"}, status=503)
-        log_hub = container.log_hub if isinstance(getattr(container, "log_hub", None), AdminLogHub) else None
-        if created and log_hub is not None:
-            await log_hub.record_event(
-                "INFO",
-                "miniapp",
-                f"Подписка на зону «{saved_zone.display_name}» (Mini App) · ID {telegram_user.id}",
-                details={"telegram_id": telegram_user.id, "zone": saved_zone.display_name},
-            )
-        sync = SyncService(
-            settings=container.settings,
-            session_factory=container.session_factory,
-            bot=container.bot,
-            log_hub=log_hub,
-        )
-        try:
-            await sync.notify_known_segments_for_user(telegram_user.id)
-        except (OSError, PostgresError, SQLAlchemyError, TelegramAPIError):
-            logger.warning("Subscription saved but known outages could not be delivered", exc_info=True)
-            return _json({"subscription": subscription, "backfillPending": True})
+        container.delivery.wake()
         return _json({"subscription": subscription})
 
     async def user_settings(request: web.Request) -> web.Response:
@@ -241,6 +233,7 @@ def create_app(
         if request.method == "GET":
             try:
                 async with container.session_factory() as session:
+                    await _restore_permission(session, request, telegram_user.id)
                     user = await repo.get_user_by_telegram_id(session, telegram_user.id)
             except (OSError, PostgresError, SQLAlchemyError):
                 logger.warning("Cannot load mini app user settings", exc_info=True)
@@ -263,6 +256,8 @@ def create_app(
         update_quiet = "quietHoursStart" in payload or "quietHoursEnd" in payload
         quiet_start = None
         quiet_end = None
+        if ("quietHoursStart" in payload) != ("quietHoursEnd" in payload):
+            return _json({"error": "invalid_quiet_hours"}, status=400)
         if update_quiet:
             try:
                 quiet_start, quiet_end = validate_quiet_hours(
@@ -279,7 +274,11 @@ def create_app(
                     telegram_id=telegram_user.id,
                     first_name=telegram_user.first_name,
                     username=telegram_user.username,
+                    permission_at=request["permission_at"], allow_new=bool(request["permission_at"]),
                 )
+                version = payload.get("version")
+                if type(version) is not int or version != user.settings_version:
+                    return _json({"error": "stale_version"}, status=409)
                 await repo.update_user_notification_settings(
                     session,
                     user,
@@ -293,6 +292,7 @@ def create_app(
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot update mini app user settings", exc_info=True)
             return _json({"error": "source_unavailable"}, status=503)
+        container.delivery.wake()
         return _json({"settings": result})
 
     async def stats(request: web.Request) -> web.Response:
@@ -352,6 +352,7 @@ def _serialize_subscription(item, *, fallback_normalized_name: str | None = None
     payload = {"name": item.display_name, "key": zone_selection_key(canonical)}
     if raw_norm and (mode := district_subscription_mode(raw_norm)):
         payload["districtMode"] = mode
+        payload["version"] = f"{item.id}.{item.mode_version}"
     return payload
 
 

@@ -51,7 +51,7 @@ export function installNoticeSubscriptions(root, api, authenticated, onSaving) {
       if (!catalog.subscriptions.some(item => item.key === result.subscription.key)) {
         catalog = {...catalog, subscriptions: [...catalog.subscriptions, result.subscription]};
       }
-      if (result.backfillPending) messages.set(zone.key, 'Прошлые объявления не удалось отправить в чат.');
+      messages.set(zone.key, 'Подписка сохранена. Если уже есть график, пришлём его без звука.');
     } catch (error) {
       if (error.status === 409 || error.status === 404) refresh();
       else messages.set(zone.key, error.status === 401

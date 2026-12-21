@@ -43,6 +43,9 @@ class User(TimestampMixin, Base):
     username: Mapped[str | None] = mapped_column(String(255))
     start_source: Mapped[str | None] = mapped_column(String(64), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    forbidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    settings_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    collect_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     quiet_hours_start: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     quiet_hours_end: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
@@ -79,6 +82,9 @@ class UserZoneSubscription(TimestampMixin, Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mode_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    previous_mode: Mapped[str | None] = mapped_column(String(10))
+    known_check_id: Mapped[int | None]
     display_name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(255), index=True)
 
@@ -130,6 +136,7 @@ class OutageSegment(TimestampMixin, Base):
     streets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     landmarks: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     location_data: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    decision: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     segment_hash: Mapped[str] = mapped_column(String(64), index=True)
     version: Mapped[int] = mapped_column(default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
@@ -181,6 +188,29 @@ class Notification(TimestampMixin, Base):
             "segment_version",
             unique=True,
         ),
+    )
+
+
+class NotificationLog(TimestampMixin, Base):
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(16))
+    notification_type: Mapped[str] = mapped_column(String(20))
+    text: Mapped[str] = mapped_column(Text)
+    silent: Mapped[bool] = mapped_column(Boolean)
+    parts: Mapped[list[dict]] = mapped_column(JSONB)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_notification_log_history", "user_id", "accepted_at"),
+        Index("ix_notification_log_retry", "status", "retry_at"),
     )
 
 

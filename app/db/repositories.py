@@ -4,15 +4,15 @@ from collections import defaultdict
 from dataclasses import fields
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import Row, delete, func, or_, select, tuple_
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import Row, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONPATH, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, selectinload
 
 from app.db.models import (
     AdminLog,
     Broadcast,
-    Notification,
+    NotificationLog,
     Outage,
     OutageSegment,
     OutageVersion,
@@ -21,7 +21,7 @@ from app.db.models import (
     UserAddress,
     UserZoneSubscription,
 )
-from app.domain import NotificationType, ParsedEvent, ParsedOutageSegment, SourceCheckStatus
+from app.domain import ParsedEvent, ParsedOutageSegment, SourceCheckStatus
 from app.matching.address import parse_user_address
 from app.matching.matcher import match_address_to_segment
 from app.subscriptions.catalog import ZoneCatalog, segment_zone_options, zone_selection_key
@@ -43,16 +43,21 @@ async def upsert_user(
     first_name: str | None,
     username: str | None,
     start_source: str | None = None,
+    permission_at: datetime | None = None,
+    allow_new: bool = True,
 ) -> User:
-    profile = {"first_name": first_name, "username": username, "is_active": True}
-    statement = insert(User).values(telegram_id=telegram_id, start_source=start_source, **profile)
+    profile = {"first_name": first_name, "username": username}
+    statement = insert(User).values(telegram_id=telegram_id, start_source=start_source, is_active=allow_new, **profile)
     updates = {**profile, "updated_at": func.now()}
     if start_source is not None:
         updates["start_source"] = func.coalesce(User.start_source, statement.excluded.start_source)
     statement = statement.on_conflict_do_update(
         index_elements=[User.telegram_id], set_=updates
     ).returning(User)
-    return (await session.scalars(statement, execution_options={"populate_existing": True})).one()
+    user = (await session.scalars(statement, execution_options={"populate_existing": True})).one()
+    if permission_at and (not user.forbidden_at or permission_at > user.forbidden_at):
+        user.is_active = True
+    return user
 
 
 async def get_user_by_telegram_id(session: AsyncSession, telegram_id: int) -> User | None:
@@ -73,6 +78,8 @@ async def update_user_notification_settings(
     if update_quiet_hours:
         user.quiet_hours_start = quiet_hours_start
         user.quiet_hours_end = quiet_hours_end
+    if session.is_modified(user):
+        user.settings_version += 1
     await session.flush()
     return user
 
@@ -145,55 +152,43 @@ async def add_user_zone_subscription(
         display_name=display_name.strip()[:255],
         normalized_name=resolved_name,
     )
+    await _open_collection(session, user, subscription)
     session.add(subscription)
     await session.flush()
     return subscription, True
 
 
-async def toggle_user_district_subscription_mode(
-    session: AsyncSession,
-    telegram_id: int,
-    subscription_id: int,
-) -> tuple[UserZoneSubscription, str, bool] | None:
-    subscription = await session.scalar(
-        select(UserZoneSubscription)
-        .join(User)
-        .where(User.telegram_id == telegram_id, UserZoneSubscription.id == subscription_id)
+async def _open_collection(session, user, subscription):
+    subscription.known_check_id = await session.scalar(
+        select(SourceCheck.id).where(SourceCheck.source == "chechenenergo", SourceCheck.status == "success")
+        .order_by(SourceCheck.id.desc()).limit(1)
     )
-    if subscription is None:
-        return None
-    district_id = parse_district_term(subscription.normalized_name)
-    current_mode = district_subscription_mode(subscription.normalized_name)
-    if district_id is None or current_mode is None:
-        return None
-    next_mode = "full" if current_mode == "all" else "all"
-    subscription.normalized_name = district_term_for_mode(district_id, next_mode)
-    await session.flush()
-    return subscription, next_mode, current_mode == "full" and next_mode == "all"
+    now = datetime.now().astimezone()
+    if not user.collect_until or user.collect_until <= now:
+        user.collect_until = now + timedelta(seconds=60)
 
 
-async def set_user_district_subscription_mode_by_key(
-    session: AsyncSession,
-    telegram_id: int,
-    selection_key: str,
-    mode: str,
-) -> tuple[UserZoneSubscription, bool] | None:
-    if mode not in {"all", "full"}:
+async def set_district_mode(session, telegram_id, key: str | int, mode: str, version: str):
+    if mode not in ("all", "full"):
         raise ValueError("invalid district mode")
-    saved = await list_user_zone_subscriptions(session, telegram_id)
-    for subscription in saved:
-        district_id = parse_district_term(subscription.normalized_name)
-        current_mode = district_subscription_mode(subscription.normalized_name)
-        if district_id is None or current_mode is None:
+    user = await session.scalar(select(User).where(User.telegram_id == telegram_id).with_for_update())
+    if not user:
+        return None
+    for sub in await list_user_zone_subscriptions(session, telegram_id):
+        district = parse_district_term(sub.normalized_name)
+        if not district or key not in (sub.id, zone_selection_key(canonical_subscription_term(sub.normalized_name))):
             continue
-        canonical = canonical_subscription_term(subscription.normalized_name)
-        if zone_selection_key(canonical) != selection_key:
-            continue
-        broadened = current_mode == "full" and mode == "all"
-        if current_mode != mode:
-            subscription.normalized_name = district_term_for_mode(district_id, mode)
+        if version != f"{sub.id}.{sub.mode_version}":
+            return sub, False
+        current = district_subscription_mode(sub.normalized_name)
+        if current != mode:
+            sub.mode_version += 1
+            if mode == "all":
+                sub.previous_mode = current
+                await _open_collection(session, user, sub)
+            sub.normalized_name = district_term_for_mode(district, mode)
             await session.flush()
-        return subscription, broadened
+        return sub, True
     return None
 
 
@@ -291,6 +286,14 @@ async def list_available_zone_terms(session: AsyncSession) -> list[str]:
 
 
 async def delete_user(session: AsyncSession, telegram_id: int) -> bool:
+    await session.execute(
+        delete(AdminLog).where(
+            or_(
+                AdminLog.details["telegram_id"].astext == str(telegram_id),
+                AdminLog.message.regexp_match(rf"ID {telegram_id}([^0-9]|$)"),
+            )
+        )
+    )
     result = await session.execute(delete(User).where(User.telegram_id == telegram_id))
     return bool(result.rowcount)
 
@@ -451,27 +454,6 @@ async def find_matching_zone_subscriptions(
     return matches
 
 
-async def create_notification(
-    session: AsyncSession,
-    *,
-    user_id: int,
-    segment_id: int,
-    notification_type: NotificationType,
-    segment_version: int,
-    address_titles: list[str],
-    zone_names: list[str],
-) -> Notification | None:
-    statement = insert(Notification).values(
-        user_id=user_id,
-        outage_segment_id=segment_id,
-        notification_type=notification_type.value,
-        segment_version=segment_version,
-        address_titles=address_titles,
-        zone_names=zone_names,
-    )
-    return await session.scalar(statement.on_conflict_do_nothing().returning(Notification))
-
-
 async def active_segments_for_date(session: AsyncSession, target_date: date) -> list[OutageSegment]:
     result = await session.scalars(
         select(OutageSegment)
@@ -485,16 +467,18 @@ async def saved_card_zones(session: AsyncSession, day: date) -> dict[str, list[d
     segments = await active_segments_for_date(session, day)
     return {
         f"{segment.outage.external_id}-{segment.segment_hash}": segment_zone_options(_segment_to_domain(segment))
-        for segment in segments if segment.outage.source == "chechenenergo"
+        for segment in segments
+        if segment.outage.source == "chechenenergo"
     }
 
 
-async def user_history(session: AsyncSession, telegram_id: int, limit: int = 10) -> list[Notification]:
+async def user_history(session: AsyncSession, telegram_id: int, limit: int = 10) -> list[NotificationLog]:
     result = await session.scalars(
-        select(Notification)
+        select(NotificationLog)
         .join(User)
         .where(User.telegram_id == telegram_id)
-        .order_by(Notification.sent_at.desc())
+        .where(NotificationLog.status == "sent")
+        .order_by(NotificationLog.accepted_at.desc())
         .limit(limit)
     )
     return list(result)
@@ -511,7 +495,10 @@ async def stats(session: AsyncSession) -> dict[str, int]:
         "addresses": await session.scalar(select(func.count(UserAddress.id))) or 0,
         "outages": await session.scalar(select(func.count(Outage.id))) or 0,
         "segments": await session.scalar(select(func.count(OutageSegment.id))) or 0,
-        "notifications": await session.scalar(select(func.count(Notification.id))) or 0,
+        "notifications": await session.scalar(
+            select(func.count(NotificationLog.id)).where(NotificationLog.status == "sent")
+        )
+        or 0,
     }
 
 
@@ -523,7 +510,9 @@ async def record_source_success(
         checked_at=checked_at,
         last_success_at=checked_at,
         consecutive_errors=0,
-        map_snapshot=map_snapshot, started_at=started_at, poll_details=poll_details,
+        map_snapshot=map_snapshot,
+        started_at=started_at,
+        poll_details=poll_details,
     )
     session.add(check)
     await session.flush()
@@ -540,7 +529,9 @@ async def record_source_error(
         status=SourceCheckStatus.ERROR.value,
         checked_at=datetime.now().astimezone(),
         last_success_at=last_success_at,
-        error_message=error_message[:4000], started_at=started_at, poll_details=poll_details,
+        error_message=error_message[:4000],
+        started_at=started_at,
+        poll_details=poll_details,
         consecutive_errors=consecutive_errors,
     )
     session.add(check)
@@ -558,10 +549,26 @@ async def last_source_check(session: AsyncSession, *, source: str | None = None)
 async def cleanup_old_data(session: AsyncSession, older_than_days: int = 90) -> None:
     cutoff = datetime.now().astimezone() - timedelta(days=older_than_days)
     log_cutoff = datetime.now().astimezone() - timedelta(days=min(older_than_days, 30))
-    await session.execute(delete(Notification).where(Notification.created_at < cutoff))
-    await session.execute(delete(OutageVersion).where(OutageVersion.created_at < cutoff))
-    await session.execute(delete(SourceCheck).where(SourceCheck.created_at < cutoff))
-    await session.execute(delete(Outage).where(Outage.created_at < cutoff, Outage.event_date < cutoff.date()))
+    # An obsolete retry with no current parts can expire with the completed history.
+    await session.execute(
+        delete(NotificationLog).where(
+            NotificationLog.updated_at < cutoff,
+            NotificationLog.status.not_in(("sending", "pending")),
+            or_(NotificationLog.retry_at.is_(None), NotificationLog.retry_at < cutoff),
+            ~NotificationLog.parts.path_exists(func.cast(f'$[*] ? (@.day >= "{cutoff.date()}")', JSONPATH)),
+        )
+    )
+    await session.execute(
+        delete(SourceCheck).where(SourceCheck.created_at < cutoff, SourceCheck.id != await latest_check_id(session))
+    )
+    # Versions and archive marks cascade only after the latest revision has expired.
+    await session.execute(
+        delete(Outage).where(
+            Outage.updated_at < cutoff,
+            Outage.event_date < cutoff.date(),
+            ~Outage.segments.any(OutageSegment.event_date >= cutoff.date()),
+        )
+    )
     await session.execute(delete(AdminLog).where(AdminLog.created_at < log_cutoff))
 
 
@@ -626,22 +633,11 @@ async def confirmed_segments(session: AsyncSession, versions: dict) -> list[Outa
     if not versions:
         return []
     rows = await session.scalars(
-        select(OutageSegment)
+        select(OutageSegment).options(selectinload(OutageSegment.outage))
         .where(OutageSegment.id.in_([int(key) for key in versions]), OutageSegment.status == "active")
         .order_by(OutageSegment.event_date, OutageSegment.starts_at, OutageSegment.id)
     )
     return [s for s in rows if s.location_data and versions.get(str(s.id), {}).get("version") == s.version]
-
-
-async def last_deliveries(session: AsyncSession, copies: list) -> dict[int, datetime]:
-    if not copies:
-        return {}
-    result = await session.execute(
-        select(Notification.user_id, func.max(Notification.sent_at))
-        .where(tuple_(Notification.outage_segment_id, Notification.segment_version).in_(copies))
-        .group_by(Notification.user_id)
-    )
-    return dict(result.all())
 
 
 async def latest_check_id(session: AsyncSession) -> int | None:

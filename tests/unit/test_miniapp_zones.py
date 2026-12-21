@@ -6,7 +6,6 @@ from datetime import time as local_time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
@@ -17,7 +16,9 @@ from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, ZonePublica
 TOKEN = "123456:test-token"
 URL = "/miniapp/api/zones"
 ENTRY = ZoneCatalogEntry(
-    "Алхан-Чурт", "алхан-чурт", date(2026, 7, 29),
+    "Алхан-Чурт",
+    "алхан-чурт",
+    date(2026, 7, 29),
     ZonePublicationExample(date(2026, 7, 29), local_time(10), local_time(15, 30), "Часть г. Грозного: п.Алхан-Чурт"),
 )
 
@@ -62,10 +63,15 @@ async def test_catalog_and_saved_zones_are_scoped_to_signed_user(api, monkeypatc
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
     body = await response.json()
     assert body["subscriptions"] == [{"name": ENTRY.display_name, "key": ENTRY.selection_key}]
-    assert body["zones"] == [{
-        "name": ENTRY.display_name, "key": ENTRY.selection_key, "kind": "zone", "lastMentionedOn": "2026-07-29",
-        "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
-    }]
+    assert body["zones"] == [
+        {
+            "name": ENTRY.display_name,
+            "key": ENTRY.selection_key,
+            "kind": "zone",
+            "lastMentionedOn": "2026-07-29",
+            "example": {"date": "2026-07-29", "start": "10:00", "end": "15:30", "text": ENTRY.example.raw_zone},
+        }
+    ]
     assert body["popular"] == []
     saved.assert_awaited_once_with(session, 123)
 
@@ -139,7 +145,9 @@ async def test_catalog_serializes_reference_entries_without_examples(api, monkey
 async def test_catalog_preserves_approximate_duration_in_publication_example(api, monkeypatch):
     client, _, catalog = api
     entry = ZoneCatalogEntry(
-        "Валерик", "валерик", date(2026, 12, 2),
+        "Валерик",
+        "валерик",
+        date(2026, 12, 2),
         ZonePublicationExample(date(2026, 12, 2), local_time(15, 30), None, "с.Валерик", "1,5–2 часа"),
     )
     catalog.return_value = ZoneCatalog([entry])
@@ -168,49 +176,28 @@ async def test_remove_uses_only_signed_users_saved_zones_and_is_idempotent(api, 
     catalog.assert_not_awaited()
 
 
-async def test_create_subscription_validates_key_and_delivers_known_outages(api, monkeypatch):
+async def test_create_subscription_confirms_commit_without_waiting_for_telegram(api, monkeypatch):
     client, session, _ = api
     user = Mock()
     upsert = AsyncMock(return_value=user)
     add = AsyncMock(return_value=(Mock(display_name=ENTRY.display_name), True))
-    deliver = AsyncMock()
     monkeypatch.setattr(web.repo, "upsert_user", upsert)
     monkeypatch.setattr(web.repo, "add_user_zone_subscription", add)
-    monkeypatch.setattr(web.SyncService, "notify_known_segments_for_user", deliver)
     for key, status in [(None, 400), ("", 400), ("0" * 32, 409)]:
         assert (await client.post(URL, headers=headers(), json={"key": key})).status == status
     upsert.assert_not_awaited()
     response = await client.post(URL, headers=headers(), json={"key": ENTRY.selection_key, "user_id": 456})
     assert response.status == 200
     assert await response.json() == {"subscription": {"name": ENTRY.display_name, "key": ENTRY.selection_key}}
-    upsert.assert_awaited_once_with(session, telegram_id=123, first_name="Али", username=None)
+    upsert.assert_awaited_once_with(
+        session, telegram_id=123, first_name="Али", username=None, permission_at=None, allow_new=False
+    )
     add.assert_awaited_once_with(
         session,
         user=user,
         display_name=ENTRY.display_name,
         normalized_name=ENTRY.normalized_name,
     )
-    session.commit.assert_awaited_once()
-    deliver.assert_awaited_once_with(123)
-
-
-async def test_backfill_keeps_successful_delivery_when_next_message_fails(monkeypatch):
-    session = AsyncMock()
-    session.__aenter__.return_value = session
-    service = web.SyncService(settings=Mock(tz=ZoneInfo("Europe/Moscow")), session_factory=lambda: session, bot=Mock())
-    user = Mock()
-    monkeypatch.setattr(web.repo, "get_user_by_telegram_id", AsyncMock(return_value=user))
-    now = web.datetime.now(web.MOSCOW)
-    segments = [Mock(id=i, event_date=now.date() + web.timedelta(days=1), starts_at=local_time(9),
-                     ends_at=local_time(12)) for i in [1, 2]]
-    snapshot = {"scope": "all-territories", "from": str(now.date()), "through": str(segments[0].event_date),
-                "confirmed": {"1": {"copies": []}, "2": {"copies": []}}}
-    session.scalar.return_value = Mock(status="success", started_at=now, map_snapshot=snapshot)
-    monkeypatch.setattr(web.repo, "confirmed_segments", AsyncMock(return_value=segments))
-    monkeypatch.setattr(web.repo, "find_matching_zone_subscriptions", AsyncMock(return_value={user: [Mock()]}))
-    monkeypatch.setattr(service, "_deliver_to_user", AsyncMock(side_effect=[1, OSError("Bot unavailable")]))
-    with pytest.raises(OSError):
-        await service.notify_known_segments_for_user(123)
     session.commit.assert_awaited_once()
 
 
@@ -225,39 +212,45 @@ async def test_patch_district_mode_and_delete_full_district_by_canonical_key(api
         subtitle="Грозный",
         map_id="akhmatovsky",
     )
-    full_sub = Mock(display_name="Ахматовский район", normalized_name="district_full:akhmatovsky")
-    all_sub = Mock(display_name="Ахматовский район", normalized_name="district:akhmatovsky")
-    set_mode = AsyncMock(side_effect=[(full_sub, False), (all_sub, True), None])
-    deliver = AsyncMock()
-    monkeypatch.setattr(web.repo, "set_user_district_subscription_mode_by_key", set_mode)
-    monkeypatch.setattr(web.SyncService, "notify_known_segments_for_user", deliver)
+    full_sub = Mock(id=1, mode_version=1, display_name="Ахматовский район", normalized_name="district_full:akhmatovsky")
+    all_sub = Mock(id=1, mode_version=2, display_name="Ахматовский район", normalized_name="district:akhmatovsky")
+    set_mode = AsyncMock(side_effect=[(full_sub, True), (all_sub, True), None])
+    monkeypatch.setattr(web.repo, "set_district_mode", set_mode)
 
     bad = await client.patch(URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "bad"})
     assert bad.status == 400
 
     # Narrowing all -> full does not trigger backfill
     resp_full = await client.patch(
-        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full"}
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full", "version": "1.0"}
     )
     assert resp_full.status == 200
     assert await resp_full.json() == {
-        "subscription": {"name": "Ахматовский район", "key": district_entry.selection_key, "districtMode": "full"}
+        "subscription": {
+            "name": "Ахматовский район",
+            "key": district_entry.selection_key,
+            "districtMode": "full",
+            "version": "1.1",
+        }
     }
-    deliver.assert_not_awaited()
 
     # Broadening full -> all triggers backfill
     resp_all = await client.patch(
-        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "all"}
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "all", "version": "1.1"}
     )
     assert resp_all.status == 200
     assert await resp_all.json() == {
-        "subscription": {"name": "Ахматовский район", "key": district_entry.selection_key, "districtMode": "all"}
+        "subscription": {
+            "name": "Ахматовский район",
+            "key": district_entry.selection_key,
+            "districtMode": "all",
+            "version": "1.2",
+        }
     }
-    deliver.assert_awaited_once_with(123)
 
     # Missing district subscription returns 404
     missing = await client.patch(
-        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full"}
+        URL, headers=headers(), json={"key": district_entry.selection_key, "districtMode": "full", "version": "1.0"}
     )
     assert missing.status == 404
 
@@ -295,35 +288,17 @@ async def test_public_miniapp_stats_endpoint_validates_period_and_disables_cachi
 
 
 async def test_miniapp_settings_endpoint_reads_validates_and_updates(api, monkeypatch):
-    client, _, _ = api
-    stored = SimpleNamespace(reminders_enabled=True, quiet_hours_start=None, quiet_hours_end=None)
+    client, session, _ = api
+    stored = SimpleNamespace(settings_version=0, reminders_enabled=True, quiet_hours_start=None, quiet_hours_end=None)
     monkeypatch.setattr(web.repo, "get_user_by_telegram_id", AsyncMock(return_value=stored))
     monkeypatch.setattr(web.repo, "upsert_user", AsyncMock(return_value=stored))
 
-    async def fake_update(
-        session,
-        user,
-        *,
-        reminders_enabled=None,
-        quiet_hours_start=None,
-        quiet_hours_end=None,
-        update_quiet_hours=False,
-    ):
-        del session
-        if reminders_enabled is not None:
-            user.reminders_enabled = reminders_enabled
-        if update_quiet_hours:
-            user.quiet_hours_start = quiet_hours_start
-            user.quiet_hours_end = quiet_hours_end
-        return user
-
-    monkeypatch.setattr(web.repo, "update_user_notification_settings", fake_update)
-
+    session.is_modified = Mock(return_value=True)
     assert (await client.get("/miniapp/api/settings")).status == 401
     initial = await client.get("/miniapp/api/settings", headers=headers())
     assert initial.status == 200
     assert await initial.json() == {
-        "settings": {"remindersEnabled": True, "quietHoursStart": None, "quietHoursEnd": None}
+        "settings": {"version": 0, "remindersEnabled": True, "quietHoursStart": None, "quietHoursEnd": None}
     }
 
     invalid = await client.patch(
@@ -336,19 +311,19 @@ async def test_miniapp_settings_endpoint_reads_validates_and_updates(api, monkey
     updated = await client.patch(
         "/miniapp/api/settings",
         headers=headers(),
-        json={"remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8},
+        json={"version": 0, "remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8},
     )
     assert updated.status == 200
     assert await updated.json() == {
-        "settings": {"remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8}
+        "settings": {"version": 1, "remindersEnabled": False, "quietHoursStart": 22, "quietHoursEnd": 8}
     }
 
     cleared = await client.patch(
         "/miniapp/api/settings",
         headers=headers(),
-        json={"quietHoursStart": None, "quietHoursEnd": None},
+        json={"version": 1, "quietHoursStart": None, "quietHoursEnd": None},
     )
     assert cleared.status == 200
     assert await cleared.json() == {
-        "settings": {"remindersEnabled": False, "quietHoursStart": None, "quietHoursEnd": None}
+        "settings": {"version": 2, "remindersEnabled": False, "quietHoursStart": None, "quietHoursEnd": None}
     }

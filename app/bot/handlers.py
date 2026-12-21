@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import re
+from secrets import token_hex
 from urllib.parse import urlsplit, urlunsplit
 
 from aiogram import Dispatcher, F, Router
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from app.admin import service as admin_service
 from app.admin.logging_hub import AdminLogHub
@@ -29,10 +30,12 @@ from app.bot.keyboards import (
 from app.bot.states import AddAddress, BroadcastFlow, ZoneSubscription
 from app.db import repositories as repo
 from app.db.models import Broadcast
+from app.services.clarifications import review
 from app.services.container import AppContainer
+from app.services.delivery import enqueue_broadcast
 from app.services.messages import format_history_item, format_interval, source_excerpt
 from app.services.notification_prefs import format_quiet_hours, validate_quiet_hours
-from app.services.sync import SyncService
+from app.sources.links import validated_source_url
 from app.subscriptions.address_wizard import suggest_zones_for_address
 from app.subscriptions.catalog import ZoneCatalog, ZoneCatalogEntry, zone_selection_key
 from app.subscriptions.reference import canonical_subscription_term, district_subscription_mode
@@ -71,8 +74,11 @@ async def start(
             first_name=message.from_user.first_name,
             username=message.from_user.username,
             start_source=source,
+            allow_new=message.chat.type == ChatType.PRIVATE,
+            permission_at=message.date if message.chat.type == ChatType.PRIVATE else None,
         )
         await session.commit()
+    container.delivery.wake()
     if is_new_user and (hub := _get_log_hub(container)) is not None:
         who = message.from_user.first_name or "Без имени"
         uname = f" (@{message.from_user.username})" if message.from_user.username else ""
@@ -529,6 +535,7 @@ async def add_zone_subscription(
             telegram_id=callback.from_user.id,
             first_name=callback.from_user.first_name,
             username=callback.from_user.username,
+            allow_new=callback.message.chat.type == ChatType.PRIVATE,
         )
         _subscription, created = await repo.add_user_zone_subscription(
             session,
@@ -537,26 +544,13 @@ async def add_zone_subscription(
             normalized_name=entry.normalized_name,
         )
         await session.commit()
-    if created:
-        if (hub := _get_log_hub(container)) is not None:
-            await hub.record_event(
-                "INFO",
-                "bot",
-                f"Подписка на зону «{entry.display_name}» (бот) · ID {callback.from_user.id}",
-                details={"telegram_id": callback.from_user.id, "zone": entry.display_name},
-            )
-        sent = await SyncService(
-            settings=container.settings,
-            session_factory=container.session_factory,
-            bot=container.bot,
-            log_hub=_get_log_hub(container),
-        ).notify_known_segments_for_user(callback.from_user.id)
-        suffix = f" Уже известных уведомлений: {sent}." if sent else ""
-        status = f"Подписка добавлена: {entry.display_name}.{suffix}"
-    else:
-        status = f"Подписка на «{entry.display_name}» уже есть."
-    await callback.message.answer(format_zone_example(entry, status=status))
+    container.delivery.wake()
     await callback.answer()
+    await callback.message.answer(
+        "Подписка сохранена. Если уже есть график, пришлём его без звука."
+        if created
+        else f"Подписка на «{entry.display_name}» уже есть."
+    )
 
 
 @user_router.callback_query(ZoneSubscription.waiting_for_selection, F.data == "zone:done")
@@ -568,28 +562,23 @@ async def finish_zone_selection(callback: CallbackQuery, state: FSMContext) -> N
 
 @user_router.callback_query(F.data.startswith("zone:mode:"))
 async def toggle_zone_district_mode(callback: CallbackQuery, container: AppContainer) -> None:
-    subscription_id = int(callback.data.rsplit(":", 1)[1])
+    match = re.fullmatch(r"zone:mode:((\d+)\.\d+):(all|full)", callback.data)
     async with container.session_factory() as session:
-        toggled = await repo.toggle_user_district_subscription_mode(session, callback.from_user.id, subscription_id)
-        if toggled is None:
-            await callback.answer("Подписка на район не найдена", show_alert=True)
-            return
-        _subscription, next_mode, broadened = toggled
-        await session.commit()
+        if match:
+            await repo.set_district_mode(session, callback.from_user.id, int(match[2]), match[3], match[1])
+            await session.commit()
         subscriptions = await repo.list_user_zone_subscriptions(session, callback.from_user.id)
-    if broadened:
-        await SyncService(
-            settings=container.settings,
-            session_factory=container.session_factory,
-            bot=container.bot,
-            log_hub=_get_log_hub(container),
-        ).notify_known_segments_for_user(callback.from_user.id)
-    label = "только весь район" if next_mode == "full" else "все упоминания района"
-    await callback.message.edit_text(
-        _format_user_zones_text(subscriptions),
-        reply_markup=zone_subscriptions_keyboard(subscriptions),
-    )
-    await callback.answer(f"Режим: {label}")
+    container.delivery.wake()
+    await callback.answer()
+    await _refresh(callback, _format_user_zones_text(subscriptions), zone_subscriptions_keyboard(subscriptions))
+
+
+async def _refresh(callback, text, markup):
+    try:
+        await callback.message.edit_text(text, reply_markup=markup)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc):
+            raise
 
 
 @user_router.callback_query(F.data.startswith("zone:delete:"))
@@ -598,6 +587,7 @@ async def delete_zone_subscription(callback: CallbackQuery, container: AppContai
     async with container.session_factory() as session:
         deleted = await repo.delete_user_zone_subscription(session, callback.from_user.id, subscription_id)
         await session.commit()
+    container.delivery.wake()
     await callback.answer("Удалено" if deleted else "Подписка не найдена")
     await callback.message.answer("Подписка отменена." if deleted else "Подписка не найдена.")
 
@@ -608,6 +598,7 @@ async def delete_address(callback: CallbackQuery, container: AppContainer) -> No
     async with container.session_factory() as session:
         deleted = await repo.delete_user_address(session, callback.from_user.id, address_id)
         await session.commit()
+    container.delivery.wake()
     await callback.answer("Удалено" if deleted else "Адрес не найден")
     await callback.message.answer("Адрес удален." if deleted else "Адрес не найден.")
 
@@ -629,6 +620,15 @@ def format_notification_settings(
     )
 
 
+def _settings_view(user):
+    prefs = dict(
+        reminders_enabled=user.reminders_enabled,
+        quiet_hours_start=user.quiet_hours_start,
+        quiet_hours_end=user.quiet_hours_end,
+    )
+    return format_notification_settings(**prefs), notification_settings_keyboard(version=user.settings_version, **prefs)
+
+
 @user_router.message(Command("settings"))
 async def settings_command(message: Message, container: AppContainer) -> None:
     async with container.session_factory() as session:
@@ -637,102 +637,43 @@ async def settings_command(message: Message, container: AppContainer) -> None:
             telegram_id=message.from_user.id,
             first_name=message.from_user.first_name,
             username=message.from_user.username,
+            allow_new=message.chat.type == ChatType.PRIVATE,
         )
         await session.commit()
-        reminders_enabled = user.reminders_enabled
-        quiet_start = user.quiet_hours_start
-        quiet_end = user.quiet_hours_end
-    await message.answer(
-        format_notification_settings(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-        reply_markup=notification_settings_keyboard(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-    )
+    text, markup = _settings_view(user)
+    await message.answer(text, reply_markup=markup)
 
 
-@user_router.callback_query(F.data == "settings:reminders")
-async def toggle_reminders_setting(callback: CallbackQuery, container: AppContainer) -> None:
-    async with container.session_factory() as session:
-        user = await repo.upsert_user(
-            session,
-            telegram_id=callback.from_user.id,
-            first_name=callback.from_user.first_name,
-            username=callback.from_user.username,
-        )
-        await repo.update_user_notification_settings(
-            session,
-            user,
-            reminders_enabled=not user.reminders_enabled,
-        )
-        await session.commit()
-        reminders_enabled = user.reminders_enabled
-        quiet_start = user.quiet_hours_start
-        quiet_end = user.quiet_hours_end
-    await callback.message.edit_text(
-        format_notification_settings(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-        reply_markup=notification_settings_keyboard(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-    )
-    await callback.answer("Утренние напоминания включены" if reminders_enabled else "Утренние напоминания отключены")
-
-
+@user_router.callback_query(F.data.startswith("settings:reminders"))
 @user_router.callback_query(F.data.startswith("settings:quiet:"))
-async def set_quiet_hours_setting(callback: CallbackQuery, container: AppContainer) -> None:
-    raw = callback.data[len("settings:quiet:") :]
-    if raw == "off":
-        quiet_start, quiet_end = None, None
-    else:
-        parts = raw.split(":")
-        if len(parts) != 2 or not all(p.isdigit() for p in parts):
-            await callback.answer("Неверный интервал", show_alert=True)
-            return
-        try:
-            quiet_start, quiet_end = validate_quiet_hours(int(parts[0]), int(parts[1]))
-        except ValueError:
-            await callback.answer("Неверный интервал", show_alert=True)
-            return
+async def change_setting(callback: CallbackQuery, container: AppContainer) -> None:
     async with container.session_factory() as session:
         user = await repo.upsert_user(
             session,
             telegram_id=callback.from_user.id,
             first_name=callback.from_user.first_name,
             username=callback.from_user.username,
+            allow_new=False,
         )
-        await repo.update_user_notification_settings(
-            session,
-            user,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-            update_quiet_hours=True,
-        )
+        version = str(user.settings_version)
+        match callback.data.split(":"):
+            case ["settings", "reminders", ("0" | "1") as target, v] if v == version:
+                await repo.update_user_notification_settings(session, user, reminders_enabled=target == "1")
+            case ["settings", "quiet", "off", v] if v == version:
+                await repo.update_user_notification_settings(session, user, update_quiet_hours=True)
+            case ["settings", "quiet", a, b, v] if v == version:
+                try:
+                    start, end = validate_quiet_hours(int(a), int(b))
+                except ValueError:
+                    await callback.answer("Неверный интервал")
+                    return
+                await repo.update_user_notification_settings(
+                    session, user, quiet_hours_start=start, quiet_hours_end=end, update_quiet_hours=True
+                )
         await session.commit()
-        reminders_enabled = user.reminders_enabled
-    await callback.message.edit_text(
-        format_notification_settings(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-        reply_markup=notification_settings_keyboard(
-            reminders_enabled=reminders_enabled,
-            quiet_hours_start=quiet_start,
-            quiet_hours_end=quiet_end,
-        ),
-    )
-    await callback.answer(f"Тихие часы: {format_quiet_hours(quiet_start, quiet_end)}")
+    container.delivery.wake()
+    await callback.answer()
+    await _refresh(callback, *_settings_view(user))
 
 
 @user_router.callback_query(F.data == "settings:done")
@@ -748,7 +689,10 @@ async def history(message: Message, container: AppContainer) -> None:
     if not items:
         await message.answer("Истории уведомлений пока нет.")
         return
-    await message.answer("Последние уведомления:\n\n" + "\n\n".join(format_history_item(item) for item in items))
+    for item in items:
+        text = format_history_item(item)
+        for offset in range(0, len(text), 4096):
+            await message.answer(text[offset : offset + 4096], disable_notification=True)
 
 
 @user_router.message(Command("help"))
@@ -769,6 +713,7 @@ async def delete_me(message: Message, container: AppContainer) -> None:
     async with container.session_factory() as session:
         deleted = await repo.delete_user(session, message.from_user.id)
         await session.commit()
+    container.delivery.wake()
     await message.answer("Ваши данные удалены." if deleted else "Данных для удаления не найдено.")
 
 
@@ -784,11 +729,7 @@ async def admin_panel(message: Message, container: AppContainer) -> None:
         )
     text = _format_admin_overview(overview)
     admin_url = _admin_webapp_url(container.settings.miniapp_url)
-    reply_markup = (
-        admin_panel_keyboard(admin_url)
-        if admin_url and message.chat.type == ChatType.PRIVATE
-        else None
-    )
+    reply_markup = admin_panel_keyboard(admin_url) if admin_url and message.chat.type == ChatType.PRIVATE else None
     if not admin_url:
         text += (
             "\n\nДля открытия веб-админки внутри Telegram задайте MINIAPP_URL в .env "
@@ -801,12 +742,7 @@ async def admin_panel(message: Message, container: AppContainer) -> None:
 async def sync(message: Message, container: AppContainer) -> None:
     if not _is_admin(container, message.from_user.id):
         return
-    result = await SyncService(
-        settings=container.settings,
-        session_factory=container.session_factory,
-        bot=container.bot,
-        log_hub=container.log_hub,
-    ).sync(dry_run=False)
+    result = await container.sync.sync(dry_run=False)
     await message.answer(_format_sync_result(result))
 
 
@@ -814,13 +750,62 @@ async def sync(message: Message, container: AppContainer) -> None:
 async def sync_dry_run(message: Message, container: AppContainer) -> None:
     if not _is_admin(container, message.from_user.id):
         return
-    result = await SyncService(
-        settings=container.settings,
-        session_factory=container.session_factory,
-        bot=container.bot,
-        log_hub=container.log_hub,
-    ).sync(dry_run=True)
+    result = await container.sync.sync(dry_run=True)
     await message.answer(_format_sync_result(result))
+
+
+@admin_router.message(Command("clarify"))
+async def clarify(message: Message, command: CommandObject, state: FSMContext, container: AppContainer):
+    if not _is_admin(container, message.from_user.id) or message.chat.type != ChatType.PRIVATE:
+        return
+    args = (command.args or "").split(maxsplit=2)
+    if len(args) != 3 or args[1] not in ("unavailable", "cancelled"):
+        await message.answer(
+            "/clarify ID unavailable основание — проверил, график недоступен.\n"
+            "/clarify ID cancelled основание — укажите официальное подтверждение отмены для места и времени."
+        )
+        return
+    external_id, kind, basis = args
+    async with container.session_factory() as session:
+        entries = await review(session, container.delivery, external_id, kind)
+    if not entries:
+        await message.answer("Нет актуальных приостановленных работ для этого решения.")
+        return
+    proposals = {}
+    for identity, segment, url, count in entries:
+        token = token_hex(8)
+        proposals[token] = dict(identity=identity, basis=basis, admin=message.from_user.id)
+        await state.update_data(clarifications=proposals)
+        label = "Официально подтверждаю отмену" if kind == "cancelled" else "Подтверждаю недоступность"
+        interval = format_interval(segment.starts_at, segment.ends_at, segment.duration_text)
+        prompt = (
+            f"№{external_id} · {segment.event_date:%d.%m.%Y} · {interval} МСК\n{segment.raw_zone}\n"
+            f"{validated_source_url(url) or 'Ссылка недоступна'}\nОснование — {basis}\nПолучателей — {count}"
+        )
+        for offset in range(0, len(prompt), 4096):
+            await message.answer(prompt[offset : offset + 4096])
+        button = InlineKeyboardButton(text=label, callback_data=f"clarify:{token}")
+        await message.answer(
+            "Отправить уточнение прежним получателям?", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[button]])
+        )
+
+
+@admin_router.callback_query(F.data.startswith("clarify:"))
+async def confirm_clarification(callback: CallbackQuery, state: FSMContext, container: AppContainer):
+    if not _is_admin(container, callback.from_user.id):
+        return
+    proposal = (await state.get_data()).get("clarifications", {}).get(callback.data.split(":")[1])
+    if not proposal or proposal["admin"] != callback.from_user.id:
+        await callback.answer("Повторите проверку карточки")
+        return
+    identity = proposal["identity"]
+    async with container.session_factory.begin() as session:
+        saved = await review(
+            session, container.delivery, identity["external_id"], identity["kind"], confirmation=proposal
+        )
+    if saved:
+        container.delivery.wake()
+    await callback.answer("Уточнение сохранено" if saved else "Уже обработано или данные изменились")
 
 
 @admin_router.message(Command("latest"))
@@ -907,8 +892,8 @@ async def broadcast_cancel(callback: CallbackQuery, container: AppContainer) -> 
         return
     broadcast_id = int(callback.data.rsplit(":", 1)[1])
     async with container.session_factory() as session:
-        broadcast = await session.get(Broadcast, broadcast_id)
-        if broadcast:
+        broadcast = await session.get(Broadcast, broadcast_id, with_for_update=True)
+        if broadcast and broadcast.status == "draft":
             broadcast.status = "cancelled"
         await session.commit()
     await callback.answer("Отменено")
@@ -921,34 +906,14 @@ async def broadcast_send(callback: CallbackQuery, container: AppContainer) -> No
         return
     broadcast_id = int(callback.data.rsplit(":", 1)[1])
     async with container.session_factory() as session:
-        broadcast = await session.get(Broadcast, broadcast_id)
+        broadcast = await session.get(Broadcast, broadcast_id, with_for_update=True)
         if broadcast is None or broadcast.status != "draft":
             await callback.answer("Рассылка не найдена или уже обработана")
             return
-        users = await repo.get_all_active_users(session)
-        sent = 0
-        failed = 0
-        for user in users:
-            try:
-                await container.bot.send_message(user.telegram_id, broadcast.text)
-                sent += 1
-            except TelegramForbiddenError:
-                user.is_active = False
-                failed += 1
-            except TelegramAPIError:
-                failed += 1
-        broadcast.status = "sent"
-        broadcast.sent_count = sent
-        await session.commit()
-    if (hub := _get_log_hub(container)) is not None:
-        await hub.record_event(
-            "INFO",
-            "broadcast",
-            f"Рассылка #{broadcast_id} (из бота): доставлено {sent}, ошибок {failed}.",
-        )
-    await callback.answer("Отправлено")
-    suffix = f", ошибок: {failed}" if failed else ""
-    await callback.message.answer(f"Рассылка отправлена. Получателей: {sent}{suffix}")
+        await enqueue_broadcast(session, broadcast, container.delivery.now())
+    container.delivery.wake()
+    await callback.answer("Рассылка запланирована")
+    await callback.message.answer(f"Рассылка #{broadcast_id} поставлена в очередь.")
 
 
 def _admin_webapp_url(miniapp_url: str | None) -> str | None:
@@ -1001,7 +966,7 @@ def _format_sync_result(result) -> str:
         return f"Не удалось получить данные источника.\n{result.error}"
     heading = "Проверка без отправки завершена" if result.dry_run else "Синхронизация завершена"
     metrics = result.metrics
-    summary = f"Отправлено уведомлений: {result.notifications_sent}"
+    summary = "Результаты доставки доступны в статистике."
     if result.dry_run:
         summary = (
             f"Получателей: {metrics['recipients']}, готово: {metrics['ready']}, отложено: {metrics['deferred']}\n"

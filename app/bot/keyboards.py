@@ -292,10 +292,13 @@ def zone_subscriptions_keyboard(subscriptions: Sequence) -> InlineKeyboardMarkup
             continue
         mode = district_subscription_mode(item.normalized_name)
         if mode is not None:
+            target = "full" if mode == "all" else "all"
             next_label = f"#{item.id}: только весь" if mode == "all" else f"#{item.id}: все упоминания"
             rows.append(
                 [
-                    InlineKeyboardButton(text=next_label, callback_data=f"zone:mode:{item.id}"),
+                    InlineKeyboardButton(
+                        text=next_label, callback_data=f"zone:mode:{item.id}.{item.mode_version or 0}:{target}"
+                    ),
                     InlineKeyboardButton(text=f"Удалить #{item.id}", callback_data=f"zone:delete:{item.id}"),
                 ]
             )
@@ -313,30 +316,33 @@ def zone_subscriptions_keyboard(subscriptions: Sequence) -> InlineKeyboardMarkup
 
 def notification_settings_keyboard(
     *,
+    version: int = 0,
     reminders_enabled: bool,
     quiet_hours_start: int | None,
     quiet_hours_end: int | None,
 ) -> InlineKeyboardMarkup:
     reminder_label = (
-        "🔔 Утреннее напоминание (08:00): Вкл"
-        if reminders_enabled
-        else "🔕 Утреннее напоминание (08:00): Выкл"
+        "🔔 Утреннее напоминание (08:00): Вкл" if reminders_enabled else "🔕 Утреннее напоминание (08:00): Выкл"
     )
     quiet_row = [
         InlineKeyboardButton(
             text=f"✓ {label}" if (quiet_hours_start, quiet_hours_end) == (start, end) else label,
-            callback_data=f"settings:quiet:{start}:{end}",
+            callback_data=f"settings:quiet:{start}:{end}:{version}",
         )
         for label, start, end in QUIET_HOURS_PRESETS
     ]
     off_active = quiet_hours_start is None or quiet_hours_end is None
     rows = [
-        [InlineKeyboardButton(text=reminder_label, callback_data="settings:reminders")],
+        [
+            InlineKeyboardButton(
+                text=reminder_label, callback_data=f"settings:reminders:{int(not reminders_enabled)}:{version}"
+            )
+        ],
         quiet_row,
         [
             InlineKeyboardButton(
                 text="✓ Тихие часы выкл." if off_active else "Выключить тихие часы",
-                callback_data="settings:quiet:off",
+                callback_data=f"settings:quiet:off:{version}",
             )
         ],
         [InlineKeyboardButton(text="Готово", callback_data="settings:done")],

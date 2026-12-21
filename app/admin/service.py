@@ -8,7 +8,7 @@ from itertools import combinations
 from typing import Any
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,12 +21,13 @@ from app.db.models import (
     AdminLog,
     Broadcast,
     MetricSnapshot,
-    Notification,
+    NotificationLog,
     Outage,
     OutageSegment,
     SourceCheck,
     User,
 )
+from app.services.delivery import enqueue_broadcast
 from app.sources.district_coverage import district_coverage
 from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.places import match_notice_places
@@ -246,15 +247,14 @@ async def get_overview_stats(
     ]
 
     # Уведомления и отключения
-    total_notifications = await session.scalar(select(func.count(Notification.id))) or 0
-    notifications_24h = (
-        await session.scalar(select(func.count(Notification.id)).where(Notification.sent_at >= since_24h)) or 0
-    )
-    notifications_7d = (
-        await session.scalar(select(func.count(Notification.id)).where(Notification.sent_at >= since_7d)) or 0
-    )
+    sent = select(func.count(NotificationLog.id)).where(NotificationLog.status == "sent")
+    total_notifications = await session.scalar(sent) or 0
+    notifications_24h = await session.scalar(sent.where(NotificationLog.accepted_at >= since_24h)) or 0
+    notifications_7d = await session.scalar(sent.where(NotificationLog.accepted_at >= since_7d)) or 0
     type_rows = await session.execute(
-        select(Notification.notification_type, func.count(Notification.id)).group_by(Notification.notification_type)
+        select(NotificationLog.notification_type, func.count(NotificationLog.id))
+        .where(NotificationLog.status == "sent")
+        .group_by(NotificationLog.notification_type)
     )
     by_type = {row[0]: int(row[1]) for row in type_rows.all()}
 
@@ -373,7 +373,11 @@ async def get_timeseries(
 
     # Уведомления по дням
     notif_dates = list(
-        await session.scalars(select(Notification.sent_at).where(Notification.sent_at >= start_dt))
+        await session.scalars(
+            select(NotificationLog.accepted_at).where(
+                NotificationLog.status == "sent", NotificationLog.accepted_at >= start_dt
+            )
+        )
     )
     notifs_by_day: Counter[str] = Counter()
     for sent_at in notif_dates:
@@ -445,7 +449,9 @@ async def list_users(
 
     # Количество уведомлений по user_id
     notif_rows = await session.execute(
-        select(Notification.user_id, func.count(Notification.id)).group_by(Notification.user_id)
+        select(NotificationLog.user_id, func.count(NotificationLog.id))
+        .where(NotificationLog.status == "sent")
+        .group_by(NotificationLog.user_id)
     )
     notif_counts = {int(row[0]): int(row[1]) for row in notif_rows.all()}
 
@@ -595,55 +601,18 @@ async def list_broadcasts(session: AsyncSession, limit: int = 20) -> list[dict[s
 async def execute_broadcast(
     session: AsyncSession,
     *,
-    bot: Bot,
+    delivery,
     admin_telegram_id: int,
     text: str,
-    settings: Settings,
-    log_hub: AdminLogHub | None = None,
 ) -> dict[str, Any]:
     clean_text = text.strip()
     if not clean_text:
         raise ValueError("Текст рассылки пустой")
     broadcast = await repo.create_broadcast(session, admin_telegram_id, clean_text)
-    users = await repo.get_all_active_users(session)
-    sent = 0
-    failed = 0
-    deactivated = 0
-
-    for user in users:
-        try:
-            await bot.send_message(user.telegram_id, clean_text)
-            sent += 1
-        except TelegramForbiddenError:
-            user.is_active = False
-            failed += 1
-            deactivated += 1
-        except TelegramAPIError as exc:
-            logger.warning("Broadcast failed for telegram_id=%s: %s", user.telegram_id, exc)
-            failed += 1
-
-    broadcast.status = "sent"
-    broadcast.sent_count = sent
-    broadcast.sent_at = datetime.now(settings.tz)
-    await session.commit()
-
-    if log_hub is not None:
-        await log_hub.record_event(
-            "INFO",
-            "broadcast",
-            f"Рассылка #{broadcast.id} завершена: доставлено {sent}, ошибок {failed} (деактивировано {deactivated}).",
-            details={"broadcast_id": broadcast.id, "sent": sent, "failed": failed, "deactivated": deactivated},
-            notify_telegram=True,
-        )
-
-    return {
-        "id": broadcast.id,
-        "status": broadcast.status,
-        "sentCount": sent,
-        "failedCount": failed,
-        "deactivatedCount": deactivated,
-        "sentAt": broadcast.sent_at.isoformat(),
-    }
+    await enqueue_broadcast(session, broadcast, delivery.now())
+    delivery.wake()
+    return {"id": broadcast.id, "status": broadcast.status, "sentCount": 0,
+            "failedCount": 0, "deactivatedCount": 0, "sentAt": None}
 
 
 async def record_metrics_snapshot(

@@ -413,9 +413,9 @@ def test_zone_subscriptions_keyboard_adds_mode_toggle_only_for_districts() -> No
 
     markup = zone_subscriptions_keyboard([district_all, district_full, settlement])
     assert markup is not None
-    assert [btn.callback_data for btn in markup.inline_keyboard[0]] == ["zone:mode:1", "zone:delete:1"]
+    assert [btn.callback_data for btn in markup.inline_keyboard[0]] == ["zone:mode:1.0:full", "zone:delete:1"]
     assert "только весь" in markup.inline_keyboard[0][0].text
-    assert [btn.callback_data for btn in markup.inline_keyboard[1]] == ["zone:mode:2", "zone:delete:2"]
+    assert [btn.callback_data for btn in markup.inline_keyboard[1]] == ["zone:mode:2.0:all", "zone:delete:2"]
     assert "все упоминания" in markup.inline_keyboard[1][0].text
     assert [btn.callback_data for btn in markup.inline_keyboard[2]] == ["zone:delete:3"]
 
@@ -728,70 +728,5 @@ def test_notification_preferences_reminders_and_quiet_hours() -> None:
     text = format_notification_settings(reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8)
     assert "отключены" in text and "22:00–08:00" in text
     kb = notification_settings_keyboard(reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8)
-    assert kb.inline_keyboard[0][0].callback_data == "settings:reminders"
+    assert kb.inline_keyboard[0][0].callback_data == "settings:reminders:1:0"
     assert any("✓ 22:00–08:00" in btn.text for btn in kb.inline_keyboard[1])
-
-
-async def test_sync_service_respects_reminders_toggle_and_quiet_hours(monkeypatch) -> None:
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    from app.config import Settings
-    from app.domain import NotificationType
-    from app.services import sync as sync_module
-    from app.services.sync import SyncService
-
-    tz = ZoneInfo("Europe/Moscow")
-    settings = Settings(
-        BOT_TOKEN="123:test",
-        DATABASE_URL="postgresql+asyncpg://u:p@127.0.0.1:5432/db",
-    )
-    bot = AsyncMock()
-    service = SyncService(settings=settings, session_factory=Mock(), bot=bot)
-    session = AsyncMock()
-
-    seg = SimpleNamespace(
-        id=10,
-        event_date=date(2026, 12, 4),
-        starts_at=time(9, 0),
-        ends_at=time(16, 0),
-        duration_text=None,
-        raw_zone="Весь Веденский район",
-        normalized_zone="весь веденский район",
-        district="веденский",
-        locality=None,
-        streets=[],
-        landmarks=[],
-        segment_hash="h",
-        version=1,
-    )
-    sub = UserZoneSubscription(id=1, display_name="Веденский район", normalized_name="district:веденский")
-    user_no_rem = SimpleNamespace(
-        id=1, telegram_id=101, is_active=True, reminders_enabled=False, quiet_hours_start=22, quiet_hours_end=8
-    )
-
-    create_notif = AsyncMock(return_value=SimpleNamespace(id=1))
-    monkeypatch.setattr(sync_module.repo, "create_notification", create_notif)
-
-    fixed_now = datetime(2026, 12, 3, 23, 30, tzinfo=tz)
-    check = SimpleNamespace(id=1, status="success", started_at=fixed_now, map_snapshot={"scope": "all-territories"})
-    monkeypatch.setattr(sync_module.repo, "latest_check_id", AsyncMock(return_value=1))
-    # Disabled reminders skip before creating a DB notification
-    sent = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.REMINDER, check=check)
-    assert sent == 0
-    create_notif.assert_not_awaited()
-    bot.send_message.assert_not_awaited()
-
-    # Backfill during quiet hours sends silently (disable_notification=True)
-
-    class FixedDateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return fixed_now
-
-    monkeypatch.setattr(sync_module, "datetime", FixedDateTime)
-    sent_backfill = await service._deliver_to_user(
-        session, user_no_rem, seg, [], [sub], NotificationType.BACKFILL, check=check
-    )
-    assert sent_backfill == 1
-    assert bot.send_message.await_args.kwargs.get("disable_notification") is True

@@ -33,6 +33,7 @@ async def main() -> None:
     include_routers(dispatcher)
     scheduler = create_scheduler(container)
     runner = None
+    delivery = None
     try:
         if settings.miniapp_url and not (DIST / "index.html").is_file():
             raise RuntimeError("Missing miniapp/dist/index.html. Build miniapp before enabling MINIAPP_URL.")
@@ -40,6 +41,8 @@ async def main() -> None:
             runner = web.AppRunner(create_app(session_factory, source_timezone=settings.timezone, container=container))
             await runner.setup()
             await web.TCPSite(runner, host=settings.miniapp_host, port=settings.miniapp_port).start()
+        await container.sync.sync(origin="startup")
+        delivery = asyncio.create_task(container.delivery.run())
         scheduler.start()
         await container.log_hub.record_event("INFO", "system", "Бот и админ-панель запущены.")
         while True:
@@ -53,6 +56,9 @@ async def main() -> None:
     finally:
         if scheduler.running:
             scheduler.shutdown(wait=False)
+        if delivery:
+            delivery.cancel()
+            await asyncio.gather(delivery, return_exceptions=True)
         if runner:
             await runner.cleanup()
         await bot.session.close()

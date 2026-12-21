@@ -16,7 +16,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.admin import service as admin_service
 from app.services.container import AppContainer
-from app.services.sync import SyncService
 from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
 
 logger = logging.getLogger(__name__)
@@ -237,19 +236,12 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
                 dry_run = body["dry_run"]
             except ValueError:
                 return _json({"error": "invalid_sync_mode"}, status=400)
-        sync_service = SyncService(
-            settings=container.settings,
-            session_factory=container.session_factory,
-            bot=container.bot,
-            log_hub=container.log_hub,
-        )
-        result = await sync_service.sync(dry_run=dry_run)
+        result = await container.sync.sync(dry_run=dry_run)
         return _json(
             {
                 "dryRun": result.dry_run,
                 "eventsFound": result.events_found,
                 "segmentsFound": result.segments_found,
-                "notificationsSent": result.notifications_sent,
                 "metrics": result.metrics,
                 "error": result.error,
             }
@@ -284,11 +276,9 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
             async with container.session_factory() as session:
                 result = await admin_service.execute_broadcast(
                     session,
-                    bot=container.bot,
+                    delivery=container.delivery,
                     admin_telegram_id=identity.telegram_id,
                     text=text,
-                    settings=container.settings,
-                    log_hub=container.log_hub,
                 )
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Failed to send broadcast", exc_info=True)

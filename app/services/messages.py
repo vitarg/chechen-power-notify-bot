@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, time, timedelta
 
-from app.db.models import Notification, OutageSegment, UserAddress
+from app.db.models import NotificationLog, OutageSegment, UserAddress
 from app.domain import NotificationType
 
 NOTIFICATION_LABELS = {
@@ -82,9 +82,7 @@ def format_date(value: date) -> str:
     return f"{value.day} {MONTHS[value.month]} {value.year}"
 
 
-def format_history_item(notification: Notification) -> str:
-    targets = [f"адреса: {', '.join(notification.address_titles)}"] if notification.address_titles else []
-    if notification.zone_names:
-        targets.append(f"зоны: {', '.join(notification.zone_names)}")
-    kind = NOTIFICATION_LABELS.get(notification.notification_type, "Уведомление")
-    return "\n".join([f"{notification.sent_at:%d.%m.%Y %H:%M} · {kind}", *targets])
+def format_history_item(notification: NotificationLog) -> str:
+    from zoneinfo import ZoneInfo
+    accepted = notification.accepted_at.astimezone(ZoneInfo("Europe/Moscow"))
+    return f"{accepted:%d.%m.%Y %H:%M} МСК\n{notification.text}"
