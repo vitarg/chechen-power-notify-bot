@@ -101,6 +101,11 @@ class Outage(TimestampMixin, Base):
     modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw_text: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    calendar_start: Mapped[date | None] = mapped_column(Date)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pause_reason: Mapped[str | None] = mapped_column(Text)
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     current_version: Mapped[int] = mapped_column(default=1, server_default="1")
 
     segments: Mapped[list[OutageSegment]] = relationship(
@@ -124,6 +129,7 @@ class OutageSegment(TimestampMixin, Base):
     locality: Mapped[str | None] = mapped_column(String(255), index=True)
     streets: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
     landmarks: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    location_data: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     segment_hash: Mapped[str] = mapped_column(String(64), index=True)
     version: Mapped[int] = mapped_column(default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
@@ -188,6 +194,8 @@ class SourceCheck(TimestampMixin, Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error_message: Mapped[str | None] = mapped_column(Text)
     consecutive_errors: Mapped[int] = mapped_column(default=0, server_default="0")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    poll_details: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     map_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 

@@ -17,11 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.admin.logging_hub import AdminLogHub
 from app.admin.routes import register_admin_routes
 from app.db import repositories as repo
-from app.domain import SourceCheckStatus
-from app.jobs.scheduler import source_sync_trigger
 from app.miniapp.snapshot import snapshot_rows
 from app.services.container import AppContainer
 from app.services.notification_prefs import serialize_notification_settings, validate_quiet_hours
+from app.services.schedule import fresh_snapshot, next_poll, unavailable
 from app.services.sync import SyncService
 from app.subscriptions.catalog import ZoneCatalogEntry, zone_selection_key
 from app.subscriptions.outage_stats import get_top_outage_places, parse_stats_period
@@ -46,7 +45,6 @@ def create_app(
     container: AppContainer | None = None,
 ) -> web.Application:
     root = dist.resolve()
-    schedule = source_sync_trigger(source_timezone)
     app = web.Application()
 
     async def outages(request: web.Request) -> web.Response:
@@ -61,7 +59,7 @@ def create_app(
         if day is None or day.isoformat() != dates[0] or not today <= day <= upper_bound:
             return _json({"error": "invalid_date"}, status=400)
 
-        if session_factory is None:
+        if session_factory is None or session_factory in unavailable:
             return _json({"error": "source_unavailable"}, status=503)
         try:
             async with asyncio.timeout(5), session_factory() as session:
@@ -69,21 +67,20 @@ def create_app(
         except (OSError, PostgresError, SQLAlchemyError):
             logger.warning("Cannot read mini app schedule", exc_info=True)
             return _json({"error": "source_unavailable"}, status=503)
-        if check is None or check.status != SourceCheckStatus.SUCCESS or not check.map_snapshot:
-            return _json({"error": "source_unavailable"}, status=503)
-        next_sync = schedule.get_next_fire_time(None, check.checked_at + timedelta(seconds=1))
-        snapshot = check.map_snapshot
-        if snapshot.get("scope") != "all-territories":
-            return _json({"error": "source_unavailable"}, status=503)
+        now = datetime.now(MOSCOW)
+        snapshot = fresh_snapshot(check, now)
+        failure_body = {"error": "source_unavailable"}
+        if check and check.last_success_at:
+            failure_body["updatedAt"] = check.last_success_at.isoformat()
         selected = day.isoformat()
+        if not snapshot or not snapshot["from"] <= selected <= snapshot["through"]:
+            return _json(failure_body, status=503)
         rows = snapshot["days"].get(selected, [])
         complete = rows is not None and selected not in snapshot.get("incompleteDays", [])
-        if (
-            now >= next_sync + timedelta(hours=1)
-            or not snapshot["from"] <= selected <= snapshot["through"]
-            or (not rows and not complete)
-        ):
-            return _json({"error": "source_unavailable"}, status=503)
+        rows = [row for row in rows or [] if not row.get("endsAt")
+                or (row.get("endDate", selected), row["endsAt"]) > (today.isoformat(), now.strftime("%H:%M"))]
+        if not rows and not complete:
+            return _json(failure_body, status=503)
         rows = snapshot_rows(rows, snapshot.get("streetVersion"))
         if any("subscriptionZones" not in row for row in rows):
             try:
@@ -102,6 +99,7 @@ def create_app(
                 "outages": rows,
                 "complete": complete,
                 "updatedAt": check.checked_at.isoformat(),
+                "nextCheckAt": next_poll(check.started_at or check.checked_at, source_timezone).isoformat(),
                 "availableThrough": min(snapshot["through"], upper_bound.isoformat()),
             }
         )

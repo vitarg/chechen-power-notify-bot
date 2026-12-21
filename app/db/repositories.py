@@ -4,7 +4,7 @@ from collections import defaultdict
 from dataclasses import fields
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import Row, delete, func, or_, select
+from sqlalchemy import Row, delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, selectinload
@@ -331,14 +331,16 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
 
     existing_by_hash = {segment.segment_hash: segment for segment in outage.segments}
     incoming = {segment.segment_hash: segment for segment in event.segments}
+    outage.published_at = event.published_at
+    outage.modified_at = event.modified_at
+    outage.source_url = event.url
+    outage.rest_url = event.rest_url
+    outage.calendar_start = event.calendar_start
     changed = outage.content_hash != event.content_hash
     if not created and changed:
         outage.current_version += 1
         outage.title = event.title
-        outage.source_url = event.url
-        outage.rest_url = event.rest_url
         outage.event_date = event.event_date
-        outage.modified_at = event.modified_at
         outage.raw_text = event.raw_text
         outage.content_hash = event.content_hash
     if created or changed:
@@ -348,7 +350,16 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
                 version=outage.current_version,
                 content_hash=event.content_hash,
                 raw_text=event.raw_text,
-                payload={"title": event.title, "url": event.url},
+                payload={
+                    "title": event.title, "url": event.url, "source": event.source_fields,
+                    "preamble": event.schedule_preamble, "date": event.event_date.isoformat(),
+                    "segments": [
+                        {"hash": item.segment_hash, "zone": item.raw_zone, "locations": item.location_data,
+                         "start": item.starts_at.isoformat(), "end": item.ends_at.isoformat() if item.ends_at else None,
+                         "duration": item.duration_text}
+                        for item in event.segments
+                    ],
+                },
             )
         )
 
@@ -366,6 +377,8 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
             new_or_changed_segments.append(segment)
             continue
         # A parser update can refine the matched places without changing the source text.
+        previous = segment.location_data
+        segment.location_data = parsed_segment.location_data
         segment.raw_zone = parsed_segment.raw_zone
         segment.district = parsed_segment.district
         segment.locality = parsed_segment.locality
@@ -374,6 +387,11 @@ async def upsert_outage_event(session: AsyncSession, event: ParsedEvent) -> tupl
         if segment.status != "active":
             segment.status = "active"
             segment.version = max(segment.version + 1, outage.current_version)
+            new_or_changed_segments.append(segment)
+        elif previous != segment.location_data:
+            # Re-evaluate newly eligible recipients, retaining delivery history for unchanged terms.
+            if previous and previous.get("restrictions") != (segment.location_data or {}).get("restrictions"):
+                segment.version += 1
             new_or_changed_segments.append(segment)
 
     await session.flush()
@@ -433,17 +451,6 @@ async def find_matching_zone_subscriptions(
     return matches
 
 
-async def notified_user_ids(session: AsyncSession, segment: OutageSegment) -> set[int]:
-    # Напоминание тоже содержит все сведения об отключении этой версии.
-    result = await session.scalars(
-        select(Notification.user_id).where(
-            Notification.outage_segment_id == segment.id,
-            Notification.segment_version == segment.version,
-        )
-    )
-    return set(result)
-
-
 async def create_notification(
     session: AsyncSession,
     *,
@@ -482,26 +489,6 @@ async def saved_card_zones(session: AsyncSession, day: date) -> dict[str, list[d
     }
 
 
-async def future_segments(session: AsyncSession, from_date: date, *, user_id: int) -> list[OutageSegment]:
-    # BACKFILL имеет отдельный уникальный ключ даже после успешного INITIAL или UPDATE.
-    already_notified = (
-        select(Notification.id)
-        .where(
-            Notification.user_id == user_id,
-            Notification.outage_segment_id == OutageSegment.id,
-            Notification.segment_version == OutageSegment.version,
-        )
-        .exists()
-    )
-    result = await session.scalars(
-        select(OutageSegment)
-        .where(OutageSegment.event_date >= from_date, OutageSegment.status == "active", ~already_notified)
-        .options(selectinload(OutageSegment.outage))
-        .order_by(OutageSegment.event_date, OutageSegment.starts_at)
-    )
-    return list(result)
-
-
 async def user_history(session: AsyncSession, telegram_id: int, limit: int = 10) -> list[Notification]:
     result = await session.scalars(
         select(Notification)
@@ -528,28 +515,32 @@ async def stats(session: AsyncSession) -> dict[str, int]:
     }
 
 
-async def record_source_success(session: AsyncSession, *, checked_at: datetime, map_snapshot: dict) -> SourceCheck:
+async def record_source_success(
+    session: AsyncSession, *, checked_at: datetime, map_snapshot: dict, started_at: datetime, poll_details: dict
+) -> SourceCheck:
     check = SourceCheck(
         status=SourceCheckStatus.SUCCESS.value,
         checked_at=checked_at,
         last_success_at=checked_at,
         consecutive_errors=0,
-        map_snapshot=map_snapshot,
+        map_snapshot=map_snapshot, started_at=started_at, poll_details=poll_details,
     )
     session.add(check)
     await session.flush()
     return check
 
 
-async def record_source_error(session: AsyncSession, error_message: str) -> SourceCheck:
-    last = await session.scalar(select(SourceCheck).order_by(SourceCheck.checked_at.desc()).limit(1))
+async def record_source_error(
+    session: AsyncSession, error_message: str, *, started_at: datetime, poll_details: dict
+) -> SourceCheck:
+    last = await last_source_check(session, source="chechenenergo")
     consecutive_errors = (last.consecutive_errors if last else 0) + 1
     last_success_at = last.last_success_at if last else None
     check = SourceCheck(
         status=SourceCheckStatus.ERROR.value,
         checked_at=datetime.now().astimezone(),
         last_success_at=last_success_at,
-        error_message=error_message[:4000],
+        error_message=error_message[:4000], started_at=started_at, poll_details=poll_details,
         consecutive_errors=consecutive_errors,
     )
     session.add(check)
@@ -570,7 +561,7 @@ async def cleanup_old_data(session: AsyncSession, older_than_days: int = 90) -> 
     await session.execute(delete(Notification).where(Notification.created_at < cutoff))
     await session.execute(delete(OutageVersion).where(OutageVersion.created_at < cutoff))
     await session.execute(delete(SourceCheck).where(SourceCheck.created_at < cutoff))
-    await session.execute(delete(Outage).where(Outage.created_at < cutoff))
+    await session.execute(delete(Outage).where(Outage.created_at < cutoff, Outage.event_date < cutoff.date()))
     await session.execute(delete(AdminLog).where(AdminLog.created_at < log_cutoff))
 
 
@@ -599,6 +590,7 @@ def _build_segment(
         streets=parsed_segment.streets,
         landmarks=parsed_segment.landmarks,
         segment_hash=parsed_segment.segment_hash,
+        location_data=parsed_segment.location_data,
         version=version,
     )
 
@@ -618,4 +610,42 @@ def _segment_to_domain(segment: OutageSegment | ParsedOutageSegment) -> ParsedOu
         streets=segment.streets,
         landmarks=segment.landmarks,
         segment_hash=segment.segment_hash,
+        location_data=getattr(segment, "location_data", None),
+    )
+
+
+async def schedule_outages(session: AsyncSession, start: date, end: date) -> list[Outage]:
+    return list(await session.scalars(
+        select(Outage)
+        .where(Outage.source == "chechenenergo", Outage.event_date.between(start, end))
+        .options(selectinload(Outage.segments))
+    ))
+
+
+async def confirmed_segments(session: AsyncSession, versions: dict) -> list[OutageSegment]:
+    if not versions:
+        return []
+    rows = await session.scalars(
+        select(OutageSegment)
+        .where(OutageSegment.id.in_([int(key) for key in versions]), OutageSegment.status == "active")
+        .order_by(OutageSegment.event_date, OutageSegment.starts_at, OutageSegment.id)
+    )
+    return [s for s in rows if s.location_data and versions.get(str(s.id), {}).get("version") == s.version]
+
+
+async def last_deliveries(session: AsyncSession, copies: list) -> dict[int, datetime]:
+    if not copies:
+        return {}
+    result = await session.execute(
+        select(Notification.user_id, func.max(Notification.sent_at))
+        .where(tuple_(Notification.outage_segment_id, Notification.segment_version).in_(copies))
+        .group_by(Notification.user_id)
+    )
+    return dict(result.all())
+
+
+async def latest_check_id(session: AsyncSession) -> int | None:
+    return await session.scalar(
+        select(SourceCheck.id).where(SourceCheck.source == "chechenenergo")
+        .order_by(SourceCheck.checked_at.desc(), SourceCheck.id.desc()).limit(1)
     )

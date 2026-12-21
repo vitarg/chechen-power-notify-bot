@@ -173,3 +173,14 @@ test('401 retries once with fresh Telegram data and stops when the session is st
   const payload = {key: zone.key, districtMode: 'full'};
   assert.deepEqual(calls, [['tma launch', payload], ['tma bridge', payload], ['tma bridge', undefined]]);
 });
+
+test('subscription plan uses all matched street keys even without buttons', () => {
+  const keys = Array.from({length: 9}, (_, i) => 'street' + i);
+  const zone = {...streets[0], key: keys[8], mapId: 'akhmatovsky'};
+  const item = {startsAt: '09:00', endsAt: '16:00', subscriptionZones: [], matchKeys: keys,
+    streets: [{label: 'ул. Попова'}], matchReasons: {[zone.key]: 'Район не уточнён'}};
+  const schedule = {complete: true, outages: [item]};
+  const plan = planFor(zone, undefined, schedule);
+  assert.equal(plan.events[0].scope, 'Район не уточнён');
+  assert.deepEqual(planFor({...zone, key: 'other'}, undefined, schedule), {complete: true, events: []});
+});

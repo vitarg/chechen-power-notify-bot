@@ -15,6 +15,15 @@ def match_address_to_segment(
     if not address.locality:
         return MatchResult(False, "address_has_no_locality")
 
+    if segment.location_data:
+        from app.subscriptions.reference import reference_registry
+
+        if segment.location_data["restrictions"]:
+            return MatchResult(False, "restricted_area")
+        places = reference_registry().settlements_by_alias.get(address.locality, ())
+        if any(place.is_homonym for place in places):
+            return MatchResult(False, "ambiguous_locality")
+
     segment_locality = comparable_name(segment.locality)
     address_locality = comparable_name(address.locality)
     segment_landmarks = {comparable_name(landmark) for landmark in segment.landmarks}

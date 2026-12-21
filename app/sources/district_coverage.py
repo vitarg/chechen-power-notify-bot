@@ -32,7 +32,7 @@ _AREA_NAME = re.compile(rf"\b(?P<stem>{_MUNICIPAL_STEMS}|{_DISTRICT_STEM}){_ADJE
 _AREA_IDS = {**_MUNICIPAL_IDS, **_DISTRICT_IDS}
 _LIST_SEPARATOR = r"(?:\s*,\s*(?:и\s+)?|\s+и\s+)"
 _DISTRICT_GROUP = re.compile(
-    rf"\b{_GROUP_NAME}(?:{_LIST_SEPARATOR}(?:(?:частично|часть)\s+)?{_GROUP_NAME})*"
+    rf"\b{_GROUP_NAME}(?:{_LIST_SEPARATOR}(?:(?:частично|часть|полностью|весь)\s+)?{_GROUP_NAME})*"
     r"\s+(?:муниципальн[а-я]+\s+)?(?:район|р-н)(?:а|е|у|ом|ы|ов|ах|ам|ами)?\b"
 )
 _NEXT_HEADING = re.compile(
@@ -91,12 +91,20 @@ def district_coverage(title: str, *, preamble: str | None = "") -> dict[str, lis
         names = []
         for group in _DISTRICT_GROUP.finditer(included):
             members = list(_AREA_NAME.finditer(group[0]))
+            scope = None
+            mixed = len(members) > 1 and _RESTRICTION.search(clause[:group.end()])
             for member in members:
                 district_id = _AREA_IDS[member["stem"].replace(" ", "-")]
                 names.append(district_id)
                 prefix = clause[: group.start() + member.start()]
                 suffix = _SCOPE_TAIL.sub("", clause[group.end() :], count=1)
-                if _PART.search(prefix) or (len(members) == 1 and _LOCAL_DETAIL.match(suffix)):
+                if _PART.search(prefix):
+                    scope = "partial"
+                elif re.search(r"\b(?:весь|полностью|целиком)\s+$", prefix):
+                    scope = "full"
+                if mixed and scope == "full" and not restricted and not _EXCEPT.search(clause) and preamble is not None:
+                    whole.append(district_id)
+                if scope == "partial" or (len(members) == 1 and _LOCAL_DETAIL.match(suffix)):
                     partial.append(district_id)
         mentioned.extend(names)
         if not names:

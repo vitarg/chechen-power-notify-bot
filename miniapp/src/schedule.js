@@ -26,7 +26,11 @@ export async function loadSchedule(date, {today, demo, signal}) {
   const url = new URL('api/outages', document.baseURI);
   url.searchParams.set('date', date);
   const response = await fetch(url, {signal, cache: 'no-store', headers: {Accept: 'application/json'}});
-  if (!response.ok) throw new Error('Schedule unavailable: ' + response.status);
+  if (!response.ok) {
+    const error = new Error('Schedule unavailable: ' + response.status);
+    if (response.status === 503) error.updatedAt = (await response.json().catch(() => null))?.updatedAt;
+    throw error;
+  }
   const data = await response.json();
   if (data?.date !== date || !Array.isArray(data.outages)) throw new Error('Invalid schedule response');
   const outages = data.outages.filter(item =>

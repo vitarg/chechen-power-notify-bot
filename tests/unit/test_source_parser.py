@@ -230,3 +230,39 @@ async def test_backup_telegram_channel_parses_preview_html_and_cross_checks_site
     assert report.dates_only_in_channel == (date(2026, 12, 4),)
     assert report.dates_only_on_site == (date(2026, 12, 3),)
     assert report.matched_dates == ()
+
+
+@pytest.mark.parametrize("bad", [
+    {"total": None}, {"total_pages": None}, {"total_pages": 21}, {"total": 2},
+    {"next_rest_url": "https://calendar.example/events?page=2"},
+])
+async def test_unverified_calendar_end_rejects_entire_poll(bad):
+    with pytest.raises(ValueError):
+        await _fetch_pages([{"events": [_calendar_event(1)], "total": 1, "total_pages": 1, **bad}])
+
+
+async def test_blank_html_fetches_card_without_following_external_redirect_and_keeps_neighbors():
+    async def respond(request):
+        if request.url.host == "calendar.example":
+            blank = {**_calendar_event(1), "description": "<p></p>", "url": "https://chechenenergo.ru/event/1"}
+            return httpx.Response(200, json={"events": [blank, _calendar_event(2)], "total": 2, "total_pages": 1})
+        assert request.url.host == "chechenenergo.ru"
+        return httpx.Response(302, headers={"location": "https://outside.example/"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond), follow_redirects=True) as http:
+        source = ChechenenergoClient("https://calendar.example/events", client=http)
+        unknown, good = await source.fetch_events(date(2026, 11, 30), date(2026, 12, 30))
+    assert unknown.external_id == "1" and not unknown.schedule_complete
+    assert good.external_id == "2" and good.schedule_complete
+
+
+def test_cancellation_and_unconfirmed_midnight_hold_the_card():
+    from app.sources.chechenenergo import parse_event_payload
+
+    raw = _calendar_event(42)
+    assert not parse_event_payload({**raw, "title": "Работы отменены"}).segments
+    raw.update(description="с 23:00 до 02:00 с. Валерик")
+    assert not parse_event_payload(raw).segments
+    raw.update(description="с 23:00 до 02:00 следующего дня с. Валерик")
+    event = parse_event_payload(raw)
+    assert event.schedule_complete and event.segments[0].locality == "валерик"

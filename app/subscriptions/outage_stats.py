@@ -12,12 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import OutageSegment
 from app.domain import ParsedOutageSegment
 from app.sources.chechenenergo import is_valid_landmark
-from app.sources.district_coverage import district_coverage
-from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.catalog import _is_covered_by_reference_settlement, zone_selection_key
-from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import reference_registry
-from app.subscriptions.zones import normalize_zone_term
+from app.subscriptions.zones import normalize_zone_term, segment_subscription_match
 
 _DURATION_HOURS_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
@@ -96,7 +93,8 @@ def compute_top_outage_places(
         minutes = segment_duration_minutes(segment)
 
         # 1. Districts
-        coverage = district_coverage(segment.raw_zone)
+        match = segment_subscription_match(segment)
+        coverage = match.coverage
         full_set = set(coverage["fullDistrictIds"])
         for district_id in coverage["districtIds"]:
             district = registry.districts_by_id.get(district_id)
@@ -114,7 +112,10 @@ def compute_top_outage_places(
 
         # 2. Settlements + Chechenenergo-specific suburbs
         seen_settlements: set[str] = set()
-        for place in match_notice_places(segment.raw_zone):
+        for name in match.settlements:
+            place = registry.settlements_by_term.get(name)
+            if place is None:
+                continue
             if place.normalized_name in seen_settlements:
                 continue
             seen_settlements.add(place.normalized_name)
@@ -130,7 +131,7 @@ def compute_top_outage_places(
 
         for value in (segment.locality, *(segment.landmarks or ())):
             term = normalize_zone_term(value)
-            if term is None or term in seen_settlements:
+            if term is None or term in seen_settlements or term not in match.exact_terms:
                 continue
             if _is_covered_by_reference_settlement(term, registry.unambiguous_settlement_terms):
                 continue
@@ -147,21 +148,19 @@ def compute_top_outage_places(
             acc.record(event_date, minutes)
 
         # 3. Grozny streets
-        seen_streets: set[str] = set()
-        for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
-            for record in registry.notice_streets(street):
-                if record.normalized_name in seen_streets:
-                    continue
-                seen_streets.add(record.normalized_name)
-                acc = streets_acc.get(record.normalized_name)
-                if acc is None:
-                    acc = _PlaceAccumulator(
-                        normalized_name=record.normalized_name,
-                        display_name=record.display_name,
-                        subtitle=record.subtitle,
-                    )
-                    streets_acc[record.normalized_name] = acc
-                acc.record(event_date, minutes)
+        for name in match.streets:
+            record = registry.streets_by_term.get(name)
+            if record is None:
+                continue
+            acc = streets_acc.get(name)
+            if acc is None:
+                acc = _PlaceAccumulator(
+                    normalized_name=name,
+                    display_name=record.display_name,
+                    subtitle=record.subtitle,
+                )
+                streets_acc[name] = acc
+            acc.record(event_date, minutes)
 
     def _rank(bucket: dict[str, _PlaceAccumulator], *, include_full: bool = False) -> list[dict[str, Any]]:
         ordered = sorted(

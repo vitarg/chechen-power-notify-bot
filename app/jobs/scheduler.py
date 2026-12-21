@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.services.container import AppContainer
+from app.services.schedule import source_sync_trigger
 from app.services.sync import SyncService
 
 logger = logging.getLogger(__name__)
-
-
-def source_sync_trigger(timezone: str) -> CronTrigger:
-    return CronTrigger(day_of_week="mon-fri", hour="10-18", minute=0, timezone=timezone)
 
 
 def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
@@ -23,20 +21,23 @@ def create_scheduler(container: AppContainer) -> AsyncIOScheduler:
         bot=container.bot,
         log_hub=container.log_hub,
     )
+
+    async def daytime_poll():
+        now = datetime.now(container.settings.tz)
+        result = await sync_service.sync(origin="scheduled")
+        if not result.error and (now.hour, now.minute) == (8, 0):
+            await sync_service.send_today_reminders()
+
     scheduler.add_job(
-        sync_service.sync,
+        daytime_poll,
         source_sync_trigger(container.settings.timezone),
-        kwargs={"dry_run": False},
         id="source_sync",
         replace_existing=True,
-        max_instances=1,
+        misfire_grace_time=90,
+        max_instances=2,
     )
     scheduler.add_job(
-        sync_service.send_today_reminders,
-        CronTrigger(hour=8, minute=0, timezone=container.settings.timezone),
-        id="daily_reminders",
-        replace_existing=True,
-        max_instances=1,
+        sync_service.sync, "date", kwargs={"origin": "startup"}, id="startup_sync", misfire_grace_time=90
     )
     scheduler.add_job(
         _record_metrics,

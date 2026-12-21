@@ -624,8 +624,8 @@ def format_notification_settings(
         "Настройки уведомлений\n\n"
         f"• Утреннее напоминание: {reminder_text}\n"
         f"• Тихие часы (МСК): {quiet_text}\n\n"
-        "В тихие часы несрочные уведомления (на будущие дни, напоминания и backfill) "
-        "приходят без звука. Срочные отключения на сегодня доставляются как обычно."
+        "С 23:00 до 08:00 МСК и в выбранные часы все сообщения об отключениях приходят без звука, "
+        "включая изменения на сегодня."
     )
 
 
@@ -1000,12 +1000,19 @@ def _format_sync_result(result) -> str:
     if result.error:
         return f"Не удалось получить данные источника.\n{result.error}"
     heading = "Проверка без отправки завершена" if result.dry_run else "Синхронизация завершена"
-    count_label = "Возможных уведомлений" if result.dry_run else "Отправлено уведомлений"
+    metrics = result.metrics
+    summary = f"Отправлено уведомлений: {result.notifications_sent}"
+    if result.dry_run:
+        summary = (
+            f"Получателей: {metrics['recipients']}, готово: {metrics['ready']}, отложено: {metrics['deferred']}\n"
+            f"Пропущено: {metrics['skipped']}\n"
+            f"{metrics['elapsed_ms']} мс, снимок {metrics['snapshot_bytes']} байт"
+        )
     return (
         f"{heading}\n"
         f"Объявлений: {result.events_found}\n"
         f"Участков отключений: {result.segments_found}\n"
-        f"{count_label}: {result.notifications_sent}"
+        f"{summary}"
     )
 
 

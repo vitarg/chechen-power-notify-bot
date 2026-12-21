@@ -36,6 +36,7 @@ def match_notice_places(title: str) -> list[SettlementRecord]:
         districts: list[str] = []
         after_district = False
 
+        included = re.sub(r"(\b(?:район|р-н)(?:а|е|ов|ах|ы)?)\s*[,–—-]\s*", r"\1:", included)
         for part in included.split(":"):
             fragment = part.strip()
             if _DISTRICT_HEADING_RE.search(fragment):

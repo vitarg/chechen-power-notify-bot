@@ -255,11 +255,11 @@ def test_external_link_from_event_is_only_published_for_the_source():
     assert row["sourceUrl"] is None
 
 
-def test_unrecognized_time_on_following_line_preserves_only_known_interval():
+def test_unrecognized_time_holds_the_unverified_revision():
     source = event("<p>с 09:00 до 12:00 — г. Гудермес</p><p>Часть г. Грозного — 13:00–15:00</p>")
     snapshot = build_map_snapshot([source], DAY, DAY)
     assert snapshot["incompleteDays"] == [str(DAY)]
-    assert [r["title"] for r in snapshot["days"][str(DAY)]] == ["г. Гудермес"]
+    assert snapshot["days"] == {}
 
 
 def test_each_territory_heading_before_its_time_stays_with_its_own_streets():
@@ -320,13 +320,17 @@ async def test_checked_weekend_snapshot_and_inclusive_moscow_horizon(client, ses
     short_end = DAY + timedelta(days=2)
     snapshot = build_map_snapshot([event("с 09.00 до 12.15 г. Грозный: ул. Мира")], DAY, short_end)
     session.scalar.return_value = SourceCheck(status="success", checked_at=friday, map_snapshot=snapshot)
+    assert (await client.get(f"/miniapp/api/outages?date={DAY}")).status == 503
+    sunday = datetime(2026, 11, 29, 21, 50, tzinfo=web.MOSCOW)
+    session.scalar.return_value = SourceCheck(status="success", checked_at=sunday, map_snapshot=snapshot)
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert await response.json() == {
         "date": str(DAY),
         "outages": snapshot["days"][str(DAY)],
-        "updatedAt": friday.isoformat(),
+        "updatedAt": sunday.isoformat(),
+        "nextCheckAt": "2026-11-30T06:00:00+03:00",
         "availableThrough": str(short_end),
         "complete": True,
     }
@@ -468,7 +472,10 @@ async def test_unavailable_source_returns_an_error(client, session, check):
     session.scalar.return_value = check
     response = await client.get(f"/miniapp/api/outages?date={DAY}")
     assert response.status == 503
-    assert await response.json() == {"error": "source_unavailable"}
+    expected = {"error": "source_unavailable"}
+    if check and check.last_success_at:
+        expected["updatedAt"] = NOW.isoformat()
+    assert await response.json() == expected
 
 
 async def test_database_failure_is_not_a_successful_empty_day(client, session):
@@ -610,3 +617,18 @@ async def test_open_zones_callback_opens_catalog(monkeypatch, session):
     await open_zones(callback, state, container)
     show_catalog.assert_awaited_once_with(callback.message, state, container)
     callback.answer.assert_awaited_once()
+
+
+async def test_midnight_carry_over_and_exclusive_end_on_map(client, session):
+    yesterday = DAY - timedelta(days=1)
+    overnight = parse_event_payload({
+        "id": 2, "start_date": yesterday.isoformat(),
+        "description": "с 23:00 до 02:00 следующего дня — с. Валерик",
+    })
+    expired = event("с 00:00 до 00:10 — г. Грозный")
+    snapshot = build_map_snapshot([expired, overnight], yesterday, DAY)
+    session.scalar.return_value = SourceCheck(status="success", started_at=NOW, checked_at=NOW, map_snapshot=snapshot)
+    response = await client.get(f"/miniapp/api/outages?date={DAY}")
+    [row] = (await response.json())["outages"]
+    assert row["startDate"] == str(yesterday) and row["endDate"] == str(DAY)
+    assert row["startsAt"] == "23:00" and row["endsAt"] == "02:00"

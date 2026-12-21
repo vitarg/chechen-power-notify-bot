@@ -200,7 +200,13 @@ async def test_backfill_keeps_successful_delivery_when_next_message_fails(monkey
     service = web.SyncService(settings=Mock(tz=ZoneInfo("Europe/Moscow")), session_factory=lambda: session, bot=Mock())
     user = Mock()
     monkeypatch.setattr(web.repo, "get_user_by_telegram_id", AsyncMock(return_value=user))
-    monkeypatch.setattr(web.repo, "future_segments", AsyncMock(return_value=[Mock(), Mock()]))
+    now = web.datetime.now(web.MOSCOW)
+    segments = [Mock(id=i, event_date=now.date() + web.timedelta(days=1), starts_at=local_time(9),
+                     ends_at=local_time(12)) for i in [1, 2]]
+    snapshot = {"scope": "all-territories", "from": str(now.date()), "through": str(segments[0].event_date),
+                "confirmed": {"1": {"copies": []}, "2": {"copies": []}}}
+    session.scalar.return_value = Mock(status="success", started_at=now, map_snapshot=snapshot)
+    monkeypatch.setattr(web.repo, "confirmed_segments", AsyncMock(return_value=segments))
     monkeypatch.setattr(web.repo, "find_matching_zone_subscriptions", AsyncMock(return_value={user: [Mock()]}))
     monkeypatch.setattr(service, "_deliver_to_user", AsyncMock(side_effect=[1, OSError("Bot unavailable")]))
     with pytest.raises(OSError):

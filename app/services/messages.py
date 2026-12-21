@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from app.db.models import Notification, OutageSegment, UserAddress
 from app.domain import NotificationType
@@ -59,6 +59,9 @@ def format_segment_message(
         targets.append(f"{zone_line}: {zones}")
     interval = format_interval(segment.starts_at, segment.ends_at, segment.duration_text)
     when = f"{format_date(segment.event_date)} · {interval}"
+    if segment.ends_at is not None and segment.ends_at < segment.starts_at:
+        tomorrow = format_date(segment.event_date + timedelta(days=1))
+        when = f"{format_date(segment.event_date)} {segment.starts_at:%H:%M} – {tomorrow} {segment.ends_at:%H:%M}"
     area = "\n".join([*targets, f"Зона: {segment.raw_zone}"])
     return source_excerpt(f"{kind}\n{when}\n\n{area}", "Источник: Чеченэнерго")
 

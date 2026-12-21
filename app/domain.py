@@ -59,6 +59,9 @@ class ParsedEvent:
     last_event_date: date | None = None
     schedule_complete: bool = False
     schedule_preamble: str = ""
+    calendar_start: date | None = None
+    source_fields: dict = field(default_factory=dict)
+    problem: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class ParsedOutageSegment:
     landmarks: list[str]
     segment_hash: str
     duration_text: str | None = None
+    location_data: dict | None = None
 
 
 @dataclass(frozen=True)

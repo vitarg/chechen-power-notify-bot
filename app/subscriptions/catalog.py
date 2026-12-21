@@ -10,9 +10,6 @@ from typing import Any
 
 from app.domain import ParsedOutageSegment
 from app.sources.chechenenergo import is_valid_landmark
-from app.sources.district_coverage import district_coverage
-from app.sources.notice_streets import parse_notice_streets
-from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import (
     reference_registry,
     street_name_key,
@@ -408,19 +405,21 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
     options: list[dict[str, str]] = []
     seen_terms: set[str] = set()
 
+    match = segment_subscription_match(segment)
+
     def add_option(term: str, name: str, kind: str) -> None:
-        if term in seen_terms:
+        if term in seen_terms or term not in match.exact_terms:
             return
         seen_terms.add(term)
         options.append({"key": zone_selection_key(term), "name": name, "kind": kind})
 
-    coverage = district_coverage(segment.raw_zone)
-    for district_id in coverage["districtIds"]:
+    for district_id in match.coverage["districtIds"]:
         if district := registry.districts_by_id.get(district_id):
             add_option(district.normalized_name, district.display_name, "district")
 
-    for place in match_notice_places(segment.raw_zone):
-        add_option(place.normalized_name, place.display_name, "settlement")
+    for term in match.settlements:
+        if place := registry.settlements_by_term.get(term):
+            add_option(term, place.display_name, "settlement")
 
     for value in (segment.locality, *segment.landmarks):
         term = normalize_zone_term(value)
@@ -432,17 +431,10 @@ def segment_zone_options(segment: ParsedOutageSegment) -> list[dict[str, str]]:
             continue
         add_option(term, value.strip(), subscription_kind(term))
 
-    street_candidates: list[tuple[str, str]] = []
-    seen_streets: set[str] = set()
-    for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
-        for record in registry.notice_streets(street):
-            if record.normalized_name not in seen_streets:
-                seen_streets.add(record.normalized_name)
-                street_candidates.append((record.normalized_name, record.display_name))
-
-    if len(street_candidates) <= _CARD_MAX_STREETS:
-        for term, name in street_candidates:
-            add_option(term, name, "street")
+    if len(match.streets) <= _CARD_MAX_STREETS:
+        for term in match.streets:
+            if record := registry.streets_by_term.get(term):
+                add_option(term, record.display_name, "street")
 
     return options
 

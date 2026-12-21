@@ -45,22 +45,9 @@ def is_silent_delivery(
     notification_type: NotificationType,
     now: datetime,
 ) -> bool:
-    """Определяет, нужно ли доставить уведомление без звука в тихие часы.
-
-    Срочные уведомления (INITIAL/UPDATE на сегодня) доставляются со звуком.
-    Несрочные уведомления (BACKFILL, REMINDER, INITIAL/UPDATE на будущие даты)
-    в пределах тихих часов доставляются тихо (disable_notification=True).
-    """
-    start = getattr(user, "quiet_hours_start", None)
-    end = getattr(user, "quiet_hours_end", None)
-    if not is_in_quiet_hours(now.hour, start, end):
-        return False
-    if notification_type in {NotificationType.BACKFILL, NotificationType.REMINDER}:
-        return True
-    event_date = getattr(segment, "event_date", None)
-    if event_date is not None and event_date > now.date():
-        return True
-    return False
+    return is_in_quiet_hours(now.hour, 23, 8) or is_in_quiet_hours(
+        now.hour, getattr(user, "quiet_hours_start", None), getattr(user, "quiet_hours_end", None)
+    )
 
 
 def format_quiet_hours(start: int | None, end: int | None) -> str:

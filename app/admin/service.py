@@ -566,6 +566,7 @@ async def list_source_checks(session: AsyncSession, limit: int = 15) -> list[dic
             "lastSuccessAt": c.last_success_at.isoformat() if c.last_success_at else None,
             "consecutiveErrors": c.consecutive_errors,
             "errorMessage": c.error_message,
+            "metrics": {k: v for k, v in (c.poll_details or {}).items() if k != "ids"},
         }
         for c in checks
     ]

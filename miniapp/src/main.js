@@ -23,7 +23,7 @@ let today = todayInGrozny();
 let date = today;
 let lastDay = addDays(today, 30);
 let request;
-let checkedAt = 0;
+let refreshAt = 0;
 let loadedDate;
 let notices = [];
 let index = 0;
@@ -275,7 +275,9 @@ function renderNotice(refreshSubscriptions = false) {
   noticeSubscriptions.show(item, refreshSubscriptions);
   const time = outageTime(item.startsAt, item.endsAt, item.durationText, desktopLayout.matches ? ' — ' : '–');
   const intervalLabel = time?.label || 'Время не указано';
-  el('interval').textContent = time?.interval || intervalLabel;
+  el('interval').textContent = item.endDate
+    ? formatDate(item.startDate) + ' ' + item.startsAt + ' – ' + formatDate(item.endDate) + ' ' + item.endsAt
+    : time?.interval || intervalLabel;
   el('notice-duration').textContent = time?.duration || '';
   el('notice-duration').hidden = !time?.duration;
 
@@ -284,7 +286,8 @@ function renderNotice(refreshSubscriptions = false) {
   coverageEl.dataset.kind = meta.kind;
   coverageEl.hidden = false;
 
-  const scope = districtScope(item);
+  const scope = [districtScope(item), item.restrictions && !displayTitle.includes(item.restrictions)
+    ? item.restrictions : ''].filter(Boolean).join(' · ');
   const scopeNote = el('district-scope');
   scopeNote.textContent = scope;
   scopeNote.hidden = !scope;
@@ -347,7 +350,9 @@ async function refreshSchedule() {
     loadedDate = date;
     notices = data.outages;
     ({index, selectedId} = noticeSelection(notices, selectedId));
-    checkedAt = Date.now();
+    refreshAt = Date.parse(data.nextCheckAt) || Date.now() + 300000;
+    const updated = formatCheckTime(data.updatedAt);
+    el('partial-schedule').firstChild.textContent = 'Данные неполные. ' + (updated ? 'Проверено ' + updated + '. ' : '');
     el('partial-schedule').hidden = data.complete !== false;
     if (notices.length) {
       renderNotice(true);
@@ -359,13 +364,16 @@ async function refreshSchedule() {
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
       setCardMessage('На ' + formatDate(date, true) + ' объявлений нет', detail, false, 'Объявлений пока нет');
     }
-  } catch {
+  } catch (error) {
     if (request !== current) return;
     loadedDate = undefined;
     notices = [];
     selectedId = undefined;
     syncMap();
-    setCardMessage('Не удалось загрузить расписание', 'Попробуйте ещё раз или откройте календарь Чеченэнерго.', true);
+    refreshAt = Date.now() + 60000;
+    const updated = formatCheckTime(error.updatedAt);
+    setCardMessage('Не удалось проверить график', updated
+      ? 'Последняя успешная проверка ' + updated + '.' : 'Попробуйте ещё раз или откройте календарь Чеченэнерго.', true);
   } finally {
     clearTimeout(timeout);
     if (request === current) el('card').setAttribute('aria-busy', 'false');
@@ -379,8 +387,8 @@ function chooseDate(value) {
   refreshSchedule();
 }
 
-function refreshAfterResume() {
-  subscriptions.refreshAfterResume();
+function refreshAfterResume(event) {
+  subscriptions.refreshAfterResume(Boolean(event));
   if (document.hidden || !mapStarted) return;
   const newToday = todayInGrozny();
   if (newToday !== today) {
@@ -390,7 +398,7 @@ function refreshAfterResume() {
     lastDay = addDays(today, 30);
     if (calendar.open) calendar.close();
     refreshSchedule();
-  } else if (!demo && Date.now() - checkedAt >= 300000 && el('card').getAttribute('aria-busy') === 'false') {
+  } else if (!demo && (event || Date.now() >= refreshAt) && el('card').getAttribute('aria-busy') === 'false') {
     refreshSchedule();
   }
 }
@@ -500,7 +508,14 @@ connectTelegram(webApp => {
   telegram.expand();
 });
 document.addEventListener('visibilitychange', refreshAfterResume);
-setInterval(refreshAfterResume, 60000);
+// Align with Moscow minute boundaries, including midnight and the next source check.
+function refreshOnMinute() {
+  setTimeout(() => {
+    refreshAfterResume();
+    refreshOnMinute();
+  }, 60000 - Date.now() % 60000 + 1000);
+}
+refreshOnMinute();
 
 function measureMap() {
   if (el('map-screen').hidden) return;

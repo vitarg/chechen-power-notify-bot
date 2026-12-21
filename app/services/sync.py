@@ -1,32 +1,48 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from collections import defaultdict
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from random import uniform
+from time import monotonic
 
+import httpx
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
 from aiohttp import ClientError
-from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.admin.logging_hub import AdminLogHub
 from app.config import Settings
 from app.db import repositories as repo
 from app.db.models import OutageSegment, User, UserAddress, UserZoneSubscription
-from app.domain import NotificationType, ParsedOutageSegment
+from app.domain import NotificationType
 from app.miniapp.snapshot import build_map_snapshot
 from app.services.messages import NOTIFICATION_LABELS, format_segment_message
 from app.services.notification_prefs import is_silent_delivery, should_skip_notification
-from app.sources.chechenenergo import ChechenenergoClient
+from app.services.publication import active_copies, publish_schedule
+from app.services.schedule import fresh_snapshot, interval_bounds, next_poll, plan_key, unavailable
+from app.sources.chechenenergo import ChechenenergoClient, fetch_detail_description, html_to_text
 from app.subscriptions.zones import segment_subscription_match
 
 logger = logging.getLogger(__name__)
 
 # Планировщик, бот и веб-обработчики создают разные SyncService в одном event loop.
 _sync_lock = asyncio.Lock()
+_delivery_lock = asyncio.Lock()
+_running: asyncio.Task | None = None
+_next_attempt: dict = {}
+
+
+@dataclass
+class _PollSignals:
+    failed: bool = False
+    recovered: bool = False
+    alerts: list[str] = field(default_factory=list)
+    recheck: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -36,6 +52,7 @@ class SyncResult:
     notifications_sent: int
     dry_run: bool = False
     error: str | None = None
+    metrics: dict = field(default_factory=dict, compare=False)
 
 
 @dataclass
@@ -59,176 +76,211 @@ class SyncService:
         self.log_hub = log_hub
         self.source = ChechenenergoClient(settings.source_api_url)
 
-    async def sync(self, *, dry_run: bool = False) -> SyncResult:
-        async with _sync_lock:
-            return await self._sync(dry_run=dry_run)
-
-    async def _sync(self, *, dry_run: bool) -> SyncResult:
-        today = datetime.now(self.settings.tz).date()
-        start_date = today - timedelta(days=1)
-        end_date = today + timedelta(days=self.settings.lookahead_days)
-        try:
-            events = await self.source.fetch_events(start_date, end_date)
-            checked_at = datetime.now(self.settings.tz)
-        except Exception as exc:
-            logger.exception("Source sync failed")
-            async with self.session_factory() as session:
-                check = await repo.record_source_error(session, str(exc))
-                await session.commit()
-            if check.consecutive_errors >= self.settings.error_alert_threshold:
-                await self._notify_admins_about_source_error(str(exc), check.consecutive_errors)
-            if self.log_hub is not None:
-                await self.log_hub.record_event(
-                    "ERROR",
-                    "sync",
-                    f"Ошибка синхронизации с источником (подряд: {check.consecutive_errors}): {exc}",
-                    notify_telegram=False,
-                )
-            return SyncResult(0, 0, 0, dry_run=dry_run, error=str(exc))
-
+    async def sync(self, *, dry_run: bool = False, origin: str = "manual") -> SyncResult:
+        global _running
         if dry_run:
-            async with self.session_factory() as session:
-                notifications = 0
-                for event in events:
-                    for segment in event.segments:
-                        matches = await self._find_matches_for_parsed_segment(session, segment)
-                        notifications += len(matches)
-            return SyncResult(
-                events_found=len(events),
-                segments_found=sum(len(event.segments) for event in events),
-                notifications_sent=notifications,
-                dry_run=True,
-            )
+            async with _sync_lock:
+                return await self._poll(True, origin, _PollSignals())
 
-        stats = _DeliveryStats()
-        async with self.session_factory() as session:
-            processed: set[tuple[int, int]] = set()
-            for event in sorted(events, key=lambda item: item.external_id):
-                outage, changed_segments, created = await repo.upsert_outage_event(session, event)
-                notification_type = NotificationType.INITIAL if created else NotificationType.UPDATE
-                for segment in changed_segments:
-                    processed.add((segment.id, segment.version))
-                    await self._send_segment_notifications(session, segment, notification_type, stats)
-                if created:
-                    continue
-                incoming = {item.segment_hash for item in event.segments}
-                for segment in outage.segments:
-                    key = (segment.id, segment.version)
-                    if key in processed or segment.status != "active" or segment.event_date < today:
-                        continue
-                    if segment.segment_hash not in incoming:
-                        continue
-                    processed.add(key)
-                    kind = NotificationType.INITIAL if segment.version == 1 else NotificationType.UPDATE
-                    await self._send_segment_notifications(session, segment, kind, stats, retry=True)
-            await repo.record_source_success(
-                session, checked_at=checked_at, map_snapshot=build_map_snapshot(events, start_date, end_date)
-            )
-            await session.commit()
+        requested = datetime.now(self.settings.tz)
+        while _running and not _running.done():
+            started, result = await asyncio.shield(_running)
+            if requested < next_poll(started, self.settings.tz):
+                return result
+        if origin == "scheduled" and monotonic() < _next_attempt.get(self.session_factory, 0):
+            return SyncResult(0, 0, 0, error="Опрос отложен после ошибки источника")
+        signals = _PollSignals()
+        _running = asyncio.create_task(self._working_poll(origin, signals))
+        _, result = await asyncio.shield(_running)
+        await self._report_poll(signals, result)
+        if result.error:
+            return result
+        stats = await self._send_confirmed()
+        return replace(result, notifications_sent=stats.sent)
 
-        result = SyncResult(
-            events_found=len(events),
-            segments_found=sum(len(event.segments) for event in events),
-            notifications_sent=stats.sent,
-        )
-        if self.log_hub is not None:
-            msg = (
-                f"Синхронизация завершена: объявлений {result.events_found}, "
-                f"участков {result.segments_found}, уведомлений {result.notifications_sent}."
-            )
+    async def _working_poll(self, origin, signals):
+        async with _sync_lock:
+            started = datetime.now(self.settings.tz)
+            return started, await self._poll(False, origin, signals)
+
+    async def _report_poll(self, signals: _PollSignals, result: SyncResult):
+        if not self.log_hub:
+            return
+        if signals.failed and result.error:
+            await self.log_hub.record_event("ERROR", "sync", f"Сбой опроса Чеченэнерго: {result.error[:300]}")
+        if signals.recovered:
+            await self.log_hub.record_event("INFO", "sync", "Опрос Чеченэнерго восстановлен.", notify_telegram=True)
+        for external_id, url in signals.recheck:
+            # Diagnostic only. The detail page cannot reinstate a missing calendar entry.
+            try:
+                async with asyncio.timeout(15), httpx.AsyncClient() as client:
+                    text = html_to_text(await fetch_detail_description(client, url))
+                status = "доступна" if text else "пустая"
+            except (TimeoutError, httpx.HTTPError, ValueError, KeyError):
+                status = "недоступна"
+            signals.alerts.append(f"Страница №{external_id} {status}")
+        if signals.alerts:
             await self.log_hub.record_event(
-                "INFO",
-                "sync",
-                msg,
-                details={
-                    "events": result.events_found,
-                    "segments": result.segments_found,
-                    "notifications": result.notifications_sent,
-                },
-                notify_telegram=result.notifications_sent > 0,
+                "WARNING", "sync", "Рассылка приостановлена. " + ", ".join(signals.alerts), notify_telegram=True
             )
-        await self._log_delivery_failures("Синхронизация", stats.failed)
-        return result
+
+    async def _poll(self, dry_run: bool, origin: str, signals: _PollSignals) -> SyncResult:
+        started = datetime.now(self.settings.tz)
+        start = started.date() - timedelta(days=1)
+        end = started.date() + timedelta(days=self.settings.lookahead_days)
+        metrics = {"origin": origin, "from": str(start), "through": str(end)}
+        before = monotonic()
+        check_id = None
+        try:
+            events = await self.source.fetch_events(start, end)
+            checked = datetime.now(self.settings.tz)
+            metrics.update(self.source.metrics, response_at=checked.isoformat())
+            snapshot = build_map_snapshot(events, start, end)
+            count = sum(len(event.segments) for event in events)
+            async with self.session_factory() as session:
+                if dry_run:
+                    metrics["snapshot_bytes"] = len(json.dumps(snapshot, ensure_ascii=False).encode())
+                    metrics["elapsed_ms"] = round((monotonic() - before) * 1000)
+                    return await self._preview(session, events, started, end, metrics)
+                previous = await repo.last_source_check(session, source="chechenenergo")
+                signals.alerts, signals.recheck = await publish_schedule(session, events, snapshot, started, previous)
+                metrics["snapshot_bytes"] = len(json.dumps(snapshot, ensure_ascii=False).encode())
+                metrics["elapsed_ms"] = round((monotonic() - before) * 1000)
+                check = await repo.record_source_success(
+                    session, started_at=started, checked_at=checked, map_snapshot=snapshot, poll_details=metrics
+                )
+                check_id = check.id
+                await session.commit()
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            metrics.update(self.source.metrics, elapsed_ms=round((monotonic() - before) * 1000))
+            if dry_run:
+                return SyncResult(0, 0, 0, dry_run=True, error=error, metrics=metrics)
+            try:
+                async with self.session_factory() as session:
+                    if check_id and await repo.latest_check_id(session) == check_id:
+                        unavailable.discard(self.session_factory)
+                        _next_attempt.pop(self.session_factory, None)
+                        return SyncResult(len(events), count, 0, metrics=metrics)
+                    failure = await repo.record_source_error(session, error, started_at=started, poll_details=metrics)
+                    await session.commit()
+                failures = failure.consecutive_errors
+                delay = min(3600, 600 * 2 ** min(3, failures - 1)) - uniform(1, 30)
+                _next_attempt[self.session_factory] = max(
+                    before + delay, monotonic() + metrics.get("retry_after", 0)
+                )
+                signals.failed = failures == self.settings.error_alert_threshold
+            except Exception:
+                unavailable.add(self.session_factory)
+                logger.warning("Cannot persist failed calendar check")
+            signals.alerts.clear()
+            signals.recheck.clear()
+            return SyncResult(0, 0, 0, error=error, metrics=metrics)
+
+        unavailable.discard(self.session_factory)
+        _next_attempt.pop(self.session_factory, None)
+        signals.recovered = bool(previous and previous.consecutive_errors >= self.settings.error_alert_threshold)
+        return SyncResult(len(events), count, 0, metrics=metrics)
+
+    async def _preview(self, session, events, started, end, metrics):
+        start = started.date() - timedelta(days=1)
+        saved = await repo.schedule_outages(session, start, end)
+        copies = active_copies(saved)
+        existing = {(outage.external_id, s.segment_hash): s for outage in saved
+                    for s in outage.segments if s.status == "active"}
+        skipped = Counter()
+        recipients = set()
+        ready = 0
+        seen = set()
+        for event in events:
+            if not event.schedule_complete:
+                skipped[event.problem or "incomplete"] += 1
+                continue
+            for segment in event.segments:
+                key = plan_key(segment)
+                if key in seen:
+                    skipped["duplicate"] += 1
+                    continue
+                seen.add(key)
+                if not start <= segment.event_date <= end or interval_bounds(segment, started.tzinfo)[1] <= started:
+                    skipped["expired_or_outside"] += 1
+                    continue
+                stored = existing.get((event.external_id, segment.segment_hash))
+                history = copies[key].copy()
+                if stored and (stored.location_data or {}).get("restrictions", "") == (
+                    segment.location_data or {}
+                ).get("restrictions", ""):
+                    history.append([stored.id, stored.version])
+                notified = await repo.last_deliveries(session, history)
+                for user in await self._find_notification_targets(session, segment):
+                    if user.id in notified:
+                        skipped["already_sent"] += 1
+                    elif user.is_active:
+                        ready += 1
+                        recipients.add(user.id)
+        metrics.update(recipients=len(recipients), ready=ready, deferred=0, skipped=dict(skipped))
+        return SyncResult(len(events), sum(len(e.segments) for e in events), 0, dry_run=True, metrics=metrics)
 
     async def send_today_reminders(self) -> int:
-        today = datetime.now(self.settings.tz).date()
-        stats = _DeliveryStats()
-        async with self.session_factory() as session:
-            segments = await repo.active_segments_for_date(session, today)
-            for segment in segments:
-                await self._send_segment_notifications(session, segment, NotificationType.REMINDER, stats)
-            await session.commit()
-        await self._log_delivery_failures("Напоминания", stats.failed)
-        return stats.sent
-
-    async def _log_delivery_failures(self, operation: str, failed: int) -> None:
-        if failed and self.log_hub is not None:
-            await self.log_hub.record_event(
-                "WARNING",
-                "sync",
-                f"{operation}. Не доставлено уведомлений: {failed}.",
-                details={"failed": failed},
-                notify_telegram=False,
-            )
+        return (await self._send_confirmed(reminder=True)).sent
 
     async def notify_known_segments_for_user(self, telegram_id: int) -> int:
-        async with _sync_lock:
-            return await self._notify_known_segments_for_user(telegram_id)
+        return (await self._send_confirmed(telegram_id=telegram_id)).sent
 
-    async def _notify_known_segments_for_user(self, telegram_id: int) -> int:
-        today = datetime.now(self.settings.tz).date()
-        sent = 0
-        async with self.session_factory() as session:
-            user = await repo.get_user_by_telegram_id(session, telegram_id)
-            if user is None:
-                return 0
-            segments = await repo.future_segments(session, today, user_id=user.id)
-            for segment in segments:
-                zone_matches = await repo.find_matching_zone_subscriptions(session, segment, user_id=user.id)
-                zones = zone_matches.get(user, [])
-                if zones:
+    async def _send_confirmed(self, *, telegram_id=None, reminder=False) -> _DeliveryStats:
+        stats = _DeliveryStats()
+        async with _delivery_lock, self.session_factory() as session:
+            check = await repo.last_source_check(session, source="chechenenergo")
+            now = datetime.now(self.settings.tz)
+            snapshot = fresh_snapshot(check, now)
+            if not snapshot or not check.started_at or self.session_factory in unavailable:
+                return stats
+            versions = snapshot.get("confirmed", {})
+            target = None
+            if telegram_id is not None:
+                target = await repo.get_user_by_telegram_id(session, telegram_id)
+                if not target or not target.is_active:
+                    return stats
+            for segment in await repo.confirmed_segments(session, versions):
+                info = versions[str(segment.id)]
+                begin, finish = interval_bounds(segment, now.tzinfo)
+                if finish <= now or (reminder and (begin.date() != now.date() or begin <= now)):
+                    continue
+                if not snapshot["from"] <= str(segment.event_date) <= snapshot["through"]:
+                    continue
+                if target:
+                    matched = await repo.find_matching_zone_subscriptions(session, segment, user_id=target.id)
+                    targets = {target: ([], matched[target])} if target in matched else {}
+                    kind = NotificationType.BACKFILL
+                else:
+                    targets = await self._find_notification_targets(session, segment)
+                    kind = NotificationType.INITIAL if info["initial"] else NotificationType.UPDATE
+                    if reminder:
+                        kind = NotificationType.REMINDER
+                if not targets:
+                    continue
+                notified = await repo.last_deliveries(session, info["copies"])
+                for user, (addresses, zones) in targets.items():
+                    if not target:
+                        zones = [z for z in zones if z.created_at <= check.checked_at]
+                        addresses = [a for a in addresses if a.created_at <= check.checked_at]
+                        if not zones and not addresses:
+                            continue
+                    last = notified.get(user.id)
+                    if not user.is_active or (last and (not reminder or now - last < timedelta(hours=4))):
+                        continue
                     delivered = await self._deliver_to_user(
-                        session,
-                        user,
-                        segment,
-                        [],
-                        zones,
-                        NotificationType.BACKFILL,
+                        session, user, segment, addresses, zones, kind, stats, check=check
                     )
+                    stats.sent += delivered
                     if delivered or not user.is_active:
                         await session.commit()
-                        sent += delivered
-        return sent
-
-    async def _send_segment_notifications(
-        self,
-        session: AsyncSession,
-        segment: OutageSegment,
-        notification_type: NotificationType,
-        stats: _DeliveryStats,
-        *,
-        retry: bool = False,
-    ) -> None:
-        matches = await self._find_notification_targets(session, segment)
-        if not matches:
-            return
-        if retry:
-            notified = await repo.notified_user_ids(session, segment)
-            # Уточнение мест парсером может сбросить updated_at в ORM после flush.
-            if segment.version > 1 and "updated_at" in inspect(segment).expired_attributes:
-                await session.refresh(segment, ["updated_at"])
-            announced_at = segment.created_at if segment.version == 1 else segment.updated_at
-        for user, (addresses, zones) in matches.items():
-            if retry:
-                if not user.is_active or user.id in notified:
-                    continue
-                addresses = [address for address in addresses if address.created_at <= announced_at]
-                zones = [zone for zone in zones if zone.created_at <= announced_at]
-                if not addresses and not zones:
-                    continue
-            stats.sent += await self._deliver_to_user(
-                session, user, segment, addresses, zones, notification_type, stats
+        if stats.failed and self.log_hub:
+            await self.log_hub.record_event(
+                "WARNING", "sync", f"Не доставлено уведомлений: {stats.failed}.",
+                details={"failed": stats.failed}, notify_telegram=False,
             )
+        return stats
 
     async def _deliver_to_user(
         self,
@@ -239,6 +291,7 @@ class SyncService:
         zones: list[UserZoneSubscription],
         notification_type: NotificationType,
         stats: _DeliveryStats | None = None,
+        *, check,
     ) -> int:
         if should_skip_notification(user, notification_type):
             return 0
@@ -262,18 +315,29 @@ class SyncService:
         if notification is None:
             return 0
         kind = NOTIFICATION_LABELS[notification_type]
-        now = datetime.now(self.settings.tz)
-        silent = is_silent_delivery(user, segment, notification_type, now)
-        send_kwargs = {"disable_notification": True} if silent else {}
         text = format_segment_message(segment, titles, zone_names, kind=kind)
         try:
-            try:
-                await self.bot.send_message(user.telegram_id, text, **send_kwargs)
-            except TelegramRetryAfter as exc:
-                if exc.retry_after > 30:
-                    raise
-                await asyncio.sleep(exc.retry_after)
-                await self.bot.send_message(user.telegram_id, text, **send_kwargs)
+            for attempt in range(2):
+                latest = await repo.latest_check_id(session)
+                now = datetime.now(self.settings.tz)
+                begin, finish = interval_bounds(segment, now.tzinfo)
+                if (
+                    latest != check.id or self.session_factory in unavailable or not fresh_snapshot(check, now)
+                    or now >= finish or (notification_type == NotificationType.REMINDER and now >= begin)
+                ):
+                    await session.delete(notification)
+                    await session.flush()
+                    return 0
+                silent = is_silent_delivery(user, segment, notification_type, now)
+                send_kwargs = {"disable_notification": True} if silent else {}
+                try:
+                    await self.bot.send_message(user.telegram_id, text, **send_kwargs)
+                    notification.sent_at = datetime.now(self.settings.tz)
+                    return 1
+                except TelegramRetryAfter as exc:
+                    if attempt or exc.retry_after > 30:
+                        raise
+                    await asyncio.sleep(exc.retry_after)
         except TelegramForbiddenError:
             user.is_active = False
             logger.info("User telegram_id=%s blocked the bot; marked inactive", user.telegram_id)
@@ -282,8 +346,6 @@ class SyncService:
             # Освобождаем уникальный ключ для следующей попытки доставки.
             await session.delete(notification)
             await session.flush()
-        else:
-            return 1
         if stats is not None:
             stats.failed += 1
         return 0
@@ -304,28 +366,3 @@ class SyncService:
             current_addresses, current_zones = targets.get(user, ([], []))
             targets[user] = (current_addresses + addresses, current_zones)
         return targets
-
-    async def _find_matches_for_parsed_segment(
-        self,
-        session: AsyncSession,
-        segment: ParsedOutageSegment,
-    ) -> dict[int, list[str]]:
-        matches_by_user: dict[int, list[str]] = defaultdict(list)
-        zone_matches = await repo.find_matching_zone_subscriptions(session, segment)
-        for user, zones in zone_matches.items():
-            matches_by_user[user.telegram_id].extend(f"Зона: {zone.display_name}" for zone in zones)
-        if self.settings.legacy_address_matching_enabled:
-            matches = await repo.find_matching_addresses(session, segment)
-            for user, addresses in matches.items():
-                matches_by_user[user.telegram_id].extend(address.title for address in addresses)
-        return matches_by_user
-
-    async def _notify_admins_about_source_error(self, error: str, consecutive_errors: int) -> None:
-        text = (
-            "Проблема с источником\n\n"
-            "Сайт Чеченэнерго недоступен или изменилась структура страницы.\n"
-            f"Ошибок подряд: {consecutive_errors}\n"
-            f"Ошибка: {error[:1000]}"
-        )
-        for admin_id in self.settings.admin_ids:
-            await self.bot.send_message(admin_id, text)

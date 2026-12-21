@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.domain import ParsedOutageSegment
-from app.sources.district_coverage import district_coverage
+from app.sources.district_coverage import district_coverage, fold_district_text
 from app.sources.notice_streets import parse_notice_streets
 from app.subscriptions.places import match_notice_places
 from app.subscriptions.reference import (
@@ -42,6 +43,9 @@ class SegmentSubscriptionMatch:
     exact_terms: frozenset[str]
     full_city_districts: frozenset[str]
     reasons: Mapping[str, str]
+    coverage: dict[str, list[str]]
+    settlements: tuple[str, ...]
+    streets: tuple[str, ...]
 
     def matches(self, normalized_name: str) -> bool:
         if normalized_name in self.exact_terms:
@@ -59,26 +63,44 @@ class SegmentSubscriptionMatch:
 
 
 def segment_subscription_match(segment: ParsedOutageSegment) -> SegmentSubscriptionMatch:
-    """Извлекает все подтверждённые ключи подписок, затронутые сегментом.
+    data = getattr(segment, "location_data", None)
+    if data:
+        return SegmentSubscriptionMatch(
+            frozenset(data["terms"]), frozenset(data["city"]), data["reasons"], data["coverage"],
+            tuple(data["settlements"]), tuple(data["streets"]),
+        )
+    return _match(segment, district_coverage(segment.raw_zone), "; ".join(_EXCEPTION.findall(segment.raw_zone)))
 
-    Поддерживает:
-    - явные населённые пункты и ориентиры из парсера (обратная совместимость);
-    - канонические населённые пункты из справочника (единые правила с картой);
-    - 5 районов Грозного и 15 муниципальных районов через ``district_coverage``;
-    - улицы Грозного через ``parse_notice_streets`` и полные отключения их района.
-    """
+
+_EXCEPTION = re.compile(r"\b(?:кроме|исключая|за исключением)\b[^;\n]*", re.I)
+
+
+def resolve_locations(segment: ParsedOutageSegment, title: str, preamble: str) -> ParsedOutageSegment:
+    introduction = title + "\n" + preamble
+    coverage = district_coverage(segment.raw_zone, preamble=fold_district_text(introduction))
+    restrictions = "; ".join(_EXCEPTION.findall(introduction + "\n" + segment.raw_zone))
+    match = _match(segment, coverage, restrictions)
+    return replace(segment, location_data={
+        "coverage": coverage, "terms": sorted(match.exact_terms), "city": sorted(match.full_city_districts),
+        "reasons": dict(match.reasons), "restrictions": restrictions,
+        "settlements": list(match.settlements), "streets": list(match.streets),
+    })
+
+
+def _match(segment: ParsedOutageSegment, coverage: dict, restrictions: str) -> SegmentSubscriptionMatch:
     registry = reference_registry()
     exact_terms: set[str] = set()
     reasons: dict[str, str] = {}
 
-    for value in (segment.locality, *segment.landmarks):
+    for value in (segment.locality, *(segment.landmarks or [])):
         if term := normalize_zone_term(value):
-            exact_terms.add(term)
+            candidates = registry.settlements_by_alias.get(term, ())
+            if not any(place.is_homonym for place in candidates):
+                exact_terms.add(term)
 
-    for place in match_notice_places(segment.raw_zone):
-        exact_terms.add(place.normalized_name)
+    settlements = [p.normalized_name for p in match_notice_places(segment.raw_zone)]
+    exact_terms.update(settlements)
 
-    coverage = district_coverage(segment.raw_zone)
     whole_districts = set(coverage["fullDistrictIds"])
     partial_districts = set(coverage["partialDistrictIds"])
     for district_id in coverage["districtIds"]:
@@ -96,7 +118,10 @@ def segment_subscription_match(segment: ParsedOutageSegment) -> SegmentSubscript
         else:
             reasons[term] = "упомянут район"
 
+    street_terms: dict[str, None] = {}
     for street in parse_notice_streets(segment.raw_zone, include_aliases=True):
+        for record in registry.notice_streets(street):
+            street_terms[record.normalized_name] = None
         kind = street["kind"]
         district_id = street["districtId"]
         detail = street.get("detail")
@@ -125,11 +150,25 @@ def segment_subscription_match(segment: ParsedOutageSegment) -> SegmentSubscript
                 else:
                     reasons.setdefault(term, reason)
 
+    if restrictions:
+        excluded = comparable_name(restrictions) or ""
+        for term in exact_terms.copy():
+            name = term.rsplit(":", 1)[-1]
+            record = registry.streets_by_term.get(term) or registry.settlements_by_term.get(term)
+            names = (name, *record.aliases) if record else (name,)
+            if any(re.search(rf"(?<!\w){re.escape(n.casefold())}(?!\w)", excluded) for n in names):
+                exact_terms.remove(term)
+                reasons.pop(term, None)
+            else:
+                reasons[term] = ", ".join(filter(None, (reasons.get(term), restrictions)))
     full_city_districts = frozenset(d for d in whole_districts if d in registry.city_district_ids)
     return SegmentSubscriptionMatch(
         exact_terms=frozenset(exact_terms),
         full_city_districts=full_city_districts,
         reasons=reasons,
+        coverage=coverage,
+        settlements=tuple(term for term in settlements if term in exact_terms),
+        streets=tuple(term for term in street_terms if term in exact_terms),
     )
 
 

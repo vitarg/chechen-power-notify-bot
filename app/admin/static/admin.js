@@ -822,7 +822,7 @@ function bindEvents() {
         resEl.textContent = `Ошибка: ${r.error}`;
       } else {
         resEl.className = 'notice ok';
-        resEl.textContent = `${r.dryRun ? 'Dry-run' : 'Синхронизация'} завершена: объявлений ${r.eventsFound}, участков ${r.segmentsFound}, уведомлений ${r.notificationsSent}.`;
+        resEl.textContent = `${r.dryRun ? 'Dry-run' : 'Синхронизация'} завершена: объявлений ${r.eventsFound}, участков ${r.segmentsFound}, ${r.dryRun ? `получателей ${r.metrics.recipients}, готово ${r.metrics.ready}, отложено ${r.metrics.deferred}, пропущено ${JSON.stringify(r.metrics.skipped)}` : `уведомлений ${r.notificationsSent}`}.`;
       }
       loadOps();
     } catch (err) {

@@ -350,11 +350,11 @@ def test_homonym_settlements_require_district_disambiguation() -> None:
     assert matching_subscription_terms(
         ["place:веденский:белгатой", "place:шалинский:белгатой", "белгатой"],
         vedensky,
-    ) == ["place:веденский:белгатой", "белгатой"]
+    ) == ["place:веденский:белгатой"]
     assert matching_subscription_terms(
         ["place:веденский:белгатой", "place:шалинский:белгатой", "белгатой"],
         ambiguous,
-    ) == ["белгатой"]
+    ) == []
 
 
 def test_card_zone_options_include_targeted_streets_and_cap_large_lists() -> None:
@@ -719,8 +719,8 @@ def test_notification_preferences_reminders_and_quiet_hours() -> None:
     late_night = datetime(2026, 12, 3, 23, 15, tzinfo=tz)
     today_seg = segment(event_date=date(2026, 12, 3))
     tomorrow_seg = segment(event_date=date(2026, 12, 4))
-    # Urgent today INITIAL/UPDATE stays audible; future INITIAL, BACKFILL, REMINDER are silent
-    assert is_silent_delivery(user_muted, today_seg, NotificationType.INITIAL, late_night) is False
+    # Quiet hours include changes for today.
+    assert is_silent_delivery(user_muted, today_seg, NotificationType.INITIAL, late_night) is True
     assert is_silent_delivery(user_muted, tomorrow_seg, NotificationType.INITIAL, late_night) is True
     assert is_silent_delivery(user_muted, today_seg, NotificationType.BACKFILL, late_night) is True
     assert is_silent_delivery(user_muted, today_seg, NotificationType.REMINDER, late_night) is True
@@ -773,14 +773,16 @@ async def test_sync_service_respects_reminders_toggle_and_quiet_hours(monkeypatc
     create_notif = AsyncMock(return_value=SimpleNamespace(id=1))
     monkeypatch.setattr(sync_module.repo, "create_notification", create_notif)
 
+    fixed_now = datetime(2026, 12, 3, 23, 30, tzinfo=tz)
+    check = SimpleNamespace(id=1, status="success", started_at=fixed_now, map_snapshot={"scope": "all-territories"})
+    monkeypatch.setattr(sync_module.repo, "latest_check_id", AsyncMock(return_value=1))
     # Disabled reminders skip before creating a DB notification
-    sent = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.REMINDER)
+    sent = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.REMINDER, check=check)
     assert sent == 0
     create_notif.assert_not_awaited()
     bot.send_message.assert_not_awaited()
 
     # Backfill during quiet hours sends silently (disable_notification=True)
-    fixed_now = datetime(2026, 12, 3, 23, 30, tzinfo=tz)
 
     class FixedDateTime(datetime):
         @classmethod
@@ -788,6 +790,8 @@ async def test_sync_service_respects_reminders_toggle_and_quiet_hours(monkeypatc
             return fixed_now
 
     monkeypatch.setattr(sync_module, "datetime", FixedDateTime)
-    sent_backfill = await service._deliver_to_user(session, user_no_rem, seg, [], [sub], NotificationType.BACKFILL)
+    sent_backfill = await service._deliver_to_user(
+        session, user_no_rem, seg, [], [sub], NotificationType.BACKFILL, check=check
+    )
     assert sent_backfill == 1
     assert bot.send_message.await_args.kwargs.get("disable_notification") is True

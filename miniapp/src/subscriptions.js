@@ -135,7 +135,7 @@ export function installSubscriptions({
   let noticeTimer;
   let schedule;
   let scheduleRequest;
-  let checkedAt;
+  let refreshAt;
   let editing = false;
   const picked = new Set();
   const stack = [];
@@ -393,20 +393,20 @@ export function installSubscriptions({
       const result = await loadSchedule(date, {today: date, demo, signal: current.signal});
       if (scheduleRequest !== current || root.hidden) return;
       schedule = result;
-    } catch {
+    } catch (error) {
       if (scheduleRequest !== current || root.hidden) return;
-      schedule = {date, error: true};
+      schedule = {date, error: true, updatedAt: error.updatedAt};
     } finally {
       clearTimeout(timeout);
       if (scheduleRequest === current) scheduleRequest = null;
     }
-    checkedAt = Date.now();
+    refreshAt = Date.parse(schedule.nextCheckAt) || Date.now() + (schedule.error ? 60000 : 300000);
     redraw();
   }
 
-  function refreshAfterResume() {
+  function refreshAfterResume(resumed = false) {
     if (root.hidden || !data || document.hidden || scheduleRequest) return;
-    if (schedule?.date !== todayInGrozny() || Date.now() - checkedAt >= 300000) refreshPlan();
+    if (schedule?.date !== todayInGrozny() || resumed || Date.now() >= refreshAt) refreshPlan();
     else if (!home.query && !editing && saved.size) renderHome();
   }
 
@@ -716,8 +716,11 @@ export function installSubscriptions({
 
   function status(complete) {
     if (schedule.loading) return 'Проверяем график…';
-    if (schedule.error) return 'Не удалось проверить график';
-    if (!complete) return 'График неполный';
+    if (schedule.error || !complete) {
+      const updated = formatCheckTime(schedule.updatedAt);
+      const message = schedule.error ? 'Не удалось проверить график' : 'Данные неполные';
+      return updated ? message + ' · Последняя проверка ' + updated : message;
+    }
     return '';
   }
 
@@ -848,8 +851,11 @@ export function installSubscriptions({
     if (schedule.loading) quote.append(hint(status(complete)));
     else if (!complete) quote.append(retryBlock(status(complete), refreshPlan));
     else if (!events.length) quote.append(element('p', '', 'По этой подписке объявлений на сегодня нет.'));
-    for (const {item, label} of events) {
+    for (const {item, label, scope} of events) {
       quote.append(element('span', 'when', label + ' МСК'), element('p', '', item.title));
+      if (scope && (item.restrictions || item.matchReasons?.[zone.key]) && !item.title.includes(scope)) {
+        quote.append(hint(scope));
+      }
       if (/^https?:\/\//i.test(item.sourceUrl || '')) {
         const link = element('a', 'sub', 'Открыть объявление');
         link.href = item.sourceUrl;
@@ -947,7 +953,7 @@ export function installSubscriptions({
           option.disabled = settingsBusy;
           group.append(option);
         }
-        list.append(group, hint('Время московское. Напоминания и сообщения о будущих отключениях придут без звука. Срочные сообщения на сегодня — как обычно.'));
+        list.append(group, hint('С 23:00 до 08:00 МСК и в выбранные часы все сообщения об отключениях приходят без звука, включая изменения на сегодня.'));
         return;
       }
       const reminder = button('', 'setting', () => requestSettings({remindersEnabled: !remindersEnabled}));

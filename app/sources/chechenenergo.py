@@ -1,19 +1,26 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 import re
-from datetime import date, datetime, time, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
+from email.utils import parsedate_to_datetime
 from html import unescape
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 from bs4 import BeautifulSoup
 
 from app.domain import ParsedEvent, ParsedOutageSegment
+from app.sources.links import validated_source_url
 from app.utils.text import comparable_name, normalize_text, split_csv_like, stable_hash
 
 TIME_RE = re.compile(
     r"\b[сc]\s*(?P<start>[01]?\d|2[0-3])[.:](?P<start_min>[0-5]\d)\s*"
-    r"(?:(?:до|-)\s*(?P<end>[01]?\d|2[0-3])[.:](?P<end_min>[0-5]\d)(?!\d)"
+    r"(?:(?:до|[-–—])\s*(?P<end>[01]?\d|2[0-3])[.:](?P<end_min>[0-5]\d)(?!\d)"
     r"|на\s+(?P<duration>(?:полтора|1[,.]5)\s*[-–—]\s*(?:два|2)\s+часа)\b)",
     re.IGNORECASE,
 )
@@ -66,6 +73,12 @@ _LANDMARK_SENTENCE_RE = re.compile(
 )
 
 
+_NEGATIVE = re.compile(
+    r"\b(?:отмен\w*|откладыва\w*|перенес\w*|не\s+(?:буд\w*|планиру\w*|отключ\w*|затрон\w*|состо\w*)|"
+    r"без\s+отключ\w*|отключени[ея]\s+нет)\b", re.I
+)
+
+
 class ChechenenergoClient:
     def __init__(
         self,
@@ -77,8 +90,10 @@ class ChechenenergoClient:
         self.api_url = api_url
         self.timeout = timeout
         self._client = client
+        self.metrics = {}
 
     async def fetch_events(self, start_date: date, end_date: date) -> list[ParsedEvent]:
+        self.metrics = {"pages": 0, "cards": 0, "ids": {}}
         close_client = False
         client = self._client
         if client is None:
@@ -86,7 +101,8 @@ class ChechenenergoClient:
             close_client = True
 
         try:
-            return await self._fetch_events(client, start_date, end_date)
+            async with asyncio.timeout(60):
+                return await self._fetch_events(client, start_date, end_date)
         finally:
             if close_client:
                 await client.aclose()
@@ -102,8 +118,9 @@ class ChechenenergoClient:
         seen_ids: set[str] = set()
         expected_counts = None
         while True:
+            self.metrics["pages"] += 1
             response = await client.get(
-                self.api_url,
+                self.api_url, timeout=self.timeout,
                 params={
                     "start_date": start_date.isoformat(),
                     "end_date": end_date.isoformat(),
@@ -111,6 +128,14 @@ class ChechenenergoClient:
                     "page": page,
                 },
             )
+            if response.is_error and (retry := response.headers.get("Retry-After")):
+                try:
+                    wait = int(retry) if retry.isdecimal() else (
+                        parsedate_to_datetime(retry) - datetime.now(UTC)
+                    ).total_seconds()
+                    self.metrics["retry_after"] = max(0, wait)
+                except (TypeError, ValueError, OverflowError):
+                    pass
             response.raise_for_status()
             payload = response.json()
             if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
@@ -118,24 +143,62 @@ class ChechenenergoClient:
             raw_events = payload["events"]
             total = _count(payload.get("total"))
             pages = _count(payload.get("total_pages"))
+            if total is None or pages is None or pages > 20 or (pages == 0 and total):
+                raise ValueError("Invalid or missing calendar totals")
             if expected_counts is not None and expected_counts != (total, pages):
                 raise ValueError("Calendar totals changed during pagination")
             expected_counts = (total, pages)
-            if not raw_events and pages and (page > 1 or pages > 1):
+            self.metrics.update(total=total, total_pages=pages)
+            for name, count in (("X-TEC-Total", total), ("X-TEC-TotalPages", pages),
+                                ("X-TEC-Total-Pages", pages), ("X-TEC-Page", page)):
+                if name in response.headers and _count(response.headers[name]) != count:
+                    raise ValueError("Contradictory calendar headers")
+            links = [payload[name] for name in ("next_rest_url", "next_url", "next") if name in payload]
+            if "next" in response.links:
+                links.append(response.links["next"].get("url"))
+            for link in links:
+                if not link and page < pages:
+                    raise ValueError("Missing calendar continuation")
+                if link and (page >= pages or httpx.URL(link).params.get("page") != str(page + 1)):
+                    raise ValueError("Unexpected calendar continuation")
+            if not raw_events and (total or pages > 1):
                 raise ValueError("Calendar page is unexpectedly empty")
-            for raw_event in raw_events:
-                event_id = str(raw_event["id"])
-                if not raw_event["id"] or event_id in seen_ids:
+            for raw in raw_events:
+                value = raw.get("id") if isinstance(raw, dict) else None
+                if type(value) not in (str, int) or not value:
+                    raise ValueError("Invalid calendar ID")
+                event_id = str(value).strip()
+                if not event_id or event_id in seen_ids:
                     raise ValueError("Calendar returned an invalid or repeated event ID")
                 seen_ids.add(event_id)
-                if not raw_event.get("description") and raw_event.get("url"):
-                    raw_event["description"] = await fetch_detail_description(client, str(raw_event["url"]))
-                events.append(parse_event_payload(raw_event))
-
-            if not raw_events or (pages is not None and page >= pages):
+                raw["id"] = event_id
+                info = {k: raw.get(k) for k in (
+                    "start_date", "end_date", "start_date_details", "end_date_details",
+                    "date_utc", "date", "modified_utc", "modified", "url",
+                )}
+                self.metrics["ids"][event_id] = info
+                try:
+                    if not html_to_text(str(raw.get("description") or "")) and raw.get("url"):
+                        self.metrics["cards"] += 1
+                        raw["description"] = await fetch_detail_description(client, str(raw["url"]))
+                    event = parse_event_payload(raw)
+                except (httpx.TimeoutException, TimeoutError):
+                    raise
+                except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError, OverflowError) as exc:
+                    try:
+                        event = parse_event_payload({**raw, "description": ""})
+                    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                        event = ParsedEvent(event_id, "", "", None, None, None, start_date, "", "",
+                                            last_event_date=end_date, problem="unknown_date")
+                    if not event.problem or event.problem == "incomplete":
+                        event = replace(event, problem=type(exc).__name__)
+                info["quality"] = event.problem or "confirmed"
+                info["work_date"] = str(event.event_date) if event.problem != "unknown_date" else None
+                events.append(event)
+            if page >= pages:
                 break
             page += 1
-        if (total is not None and total != len(events)) or (pages == 0 and events):
+        if total != len(events):
             raise ValueError("Calendar response does not contain all announced events")
         return events
 
@@ -147,24 +210,39 @@ def parse_event_payload(payload: dict[str, Any]) -> ParsedEvent:
     rest_url = payload.get("rest_url")
     raw_description = str(payload.get("description") or "")
     raw_text = html_to_text(raw_description)
-    event_date = _parse_event_date(payload)
+    calendar_start = event_date = _parse_event_date(payload)
     last_event_date = _last_event_date(payload, event_date)
     if last_event_date == event_date and (match := NOTICE_TITLE_DATE.fullmatch(unescape(title).strip())):
         try:
             event_date = last_event_date = datetime.strptime(match[1], "%d.%m.%Y").date()
         except ValueError:
             pass  # An invalid title date cannot override the calendar.
-    content_hash = stable_hash(title, raw_text, event_date.isoformat())
+    fields = {k: payload.get(k) for k in ("start_date", "end_date", "start_date_details", "end_date_details",
+                                         "date_utc", "date", "modified_utc", "modified", "description", "timezone")}
     segments, complete, preamble = _parse_schedule(event_date, raw_text)
-    if last_event_date != event_date:
+    problem = None
+    if _NEGATIVE.search((title + " " + raw_text).replace("ё", "е")):
+        problem = "cancellation"
+    elif last_event_date != event_date or not complete or _TIME_HINT.search(title):
+        problem = "incomplete"
+    if problem:
         segments, complete = [], False
+    else:
+        from app.subscriptions.zones import resolve_locations
+
+        segments = [resolve_locations(segment, title, preamble) for segment in segments]
+    revision = [title, raw_description, fields["start_date"], fields["start_date_details"],
+                fields["end_date"], fields["end_date_details"],
+                [(s.segment_hash, s.location_data) for s in segments]]
+    content_hash = hashlib.sha256(json.dumps(revision, sort_keys=True).encode()).hexdigest()
     return ParsedEvent(
         external_id=external_id,
         title=title,
         url=url,
         rest_url=str(rest_url) if rest_url else None,
-        published_at=_parse_datetime(payload.get("date_utc") or payload.get("date")),
-        modified_at=_parse_datetime(payload.get("modified_utc") or payload.get("modified")),
+        published_at=_timestamp(payload, "date"),
+        modified_at=_timestamp(payload, "modified"),
+        calendar_start=calendar_start, source_fields=fields, problem=problem,
         event_date=event_date,
         raw_text=raw_text,
         content_hash=content_hash,
@@ -176,7 +254,14 @@ def parse_event_payload(payload: dict[str, Any]) -> ParsedEvent:
 
 
 async def fetch_detail_description(client: httpx.AsyncClient, url: str) -> str:
-    response = await client.get(url)
+    for _ in range(6):
+        url = validated_source_url(url)
+        if not url:
+            raise ValueError("Untrusted event URL")
+        response = await client.get(url, follow_redirects=False, timeout=15)
+        if not response.is_redirect:
+            break
+        url = str(response.url.join(response.headers["location"]))
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "lxml")
     description = soup.select_one(".tribe-events-single-event-description")
@@ -187,15 +272,19 @@ async def fetch_detail_description(client: httpx.AsyncClient, url: str) -> str:
 
 def html_to_text(html: str) -> str:
     soup = BeautifulSoup(unescape(html), "lxml")
-    paragraphs = [paragraph.get_text(" ", strip=True) for paragraph in soup.find_all("p")]
-    if paragraphs:
-        return "\n".join(paragraph for paragraph in paragraphs if paragraph)
-    return soup.get_text("\n", strip=True)
+    for tag in soup.find_all(["p", "div", "br", "li"]):
+        tag.insert_before("\n")
+        tag.insert_after("\n")
+    return "\n".join(line.strip() for line in soup.get_text().splitlines() if line.strip())
 
 
 def parse_segments(event_date: date, text: str) -> list[ParsedOutageSegment]:
-    segments, _, _ = _parse_schedule(event_date, text)
-    return segments
+    from app.subscriptions.zones import resolve_locations
+
+    segments, _, preamble = _parse_schedule(event_date, text)
+    if _NEGATIVE.search(text):
+        return []
+    return [resolve_locations(segment, "", preamble) for segment in segments]
 
 
 def _parse_schedule(event_date: date, text: str) -> tuple[list[ParsedOutageSegment], bool, str]:
@@ -235,6 +324,20 @@ def _parse_schedule(event_date: date, text: str) -> tuple[list[ParsedOutageSegme
             duration_text = "1,5–2 часа"
         else:
             ends_at = time(int(match["end"]), int(match["end_min"]))
+
+            if ends_at <= starts_at:
+                tomorrow = event_date + timedelta(days=1)
+                marker = re.match(r"\s*(следующего дня|\d{1,2}\.\d{1,2}\.\d{4})\b", text[match.end():], re.I)
+                if ends_at == starts_at or not marker or (
+                    marker[1][0].isdigit() and datetime.strptime(marker[1], "%d.%m.%Y").date() != tomorrow
+                ):
+                    complete = False
+                    continue
+                zone_text = zone_text.removeprefix(marker[1]).lstrip(" -–—:;")
+                lines[0] = lines[0].removeprefix(marker[1]).lstrip(" -–—:;")
+                if not zone_text:
+                    complete = False
+                    continue
 
         # Preserve the source's full area for display. Only affirmative mentions
         # can become subscription terms. Continuations may contain bare street
@@ -447,26 +550,40 @@ def _normalize_locality_form(value: str) -> str:
 
 def _parse_event_date(payload: dict[str, Any]) -> date:
     details = payload.get("start_date_details") or {}
-    if details.get("year") and details.get("month") and details.get("day"):
-        return date(int(details["year"]), int(details["month"]), int(details["day"]))
+    if isinstance(details, dict) and details.get("year") and details.get("month") and details.get("day"):
+        try:
+            return date(int(details["year"]), int(details["month"]), int(details["day"]))
+        except (ValueError, TypeError, OverflowError):
+            pass
     start_date = str(payload.get("start_date") or "")
     return datetime.fromisoformat(start_date).date()
 
 
 def _last_event_date(payload: dict[str, Any], start: date) -> date:
     raw_end = str(payload.get("end_date") or "")
-    if raw_end:
-        stamp = datetime.fromisoformat(raw_end)
+    if raw_end and (stamp := _parse_datetime(raw_end)):
         end = stamp.date()
         at_midnight = len(raw_end) > 10 and stamp.time() == time.min
     elif details := payload.get("end_date_details"):
         end = date(int(details["year"]), int(details["month"]), int(details["day"]))
-        at_midnight = "hour" in details and all(
+        at_midnight = "hour" in details and "minutes" in details and all(
             int(details.get(unit, 0)) == 0 for unit in ("hour", "minutes", "seconds")
         )
+    elif raw_end:
+        raise ValueError("Invalid calendar end")
     else:
         return start
     return end - timedelta(days=1) if end > start and at_midnight else end
+
+
+def _timestamp(payload: dict, key: str) -> datetime | None:
+    utc = _parse_datetime(payload.get(key + "_utc"))
+    if utc and len(str(payload.get(key + "_utc"))) > 10:
+        return utc if utc.tzinfo else utc.replace(tzinfo=UTC)
+    local = _parse_datetime(payload.get(key))
+    if local and not local.tzinfo and payload.get("timezone") == "Europe/Moscow":
+        return local.replace(tzinfo=ZoneInfo("Europe/Moscow"))
+    return local if local and local.tzinfo else None
 
 
 def _parse_datetime(value: object) -> datetime | None:

@@ -232,10 +232,11 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
         if request.can_read_body:
             try:
                 body = await request.json()
-                if isinstance(body, dict):
-                    dry_run = bool(body.get("dry_run", False))
+                if not isinstance(body, dict) or type(body.get("dry_run")) is not bool:
+                    return _json({"error": "invalid_sync_mode"}, status=400)
+                dry_run = body["dry_run"]
             except ValueError:
-                pass
+                return _json({"error": "invalid_sync_mode"}, status=400)
         sync_service = SyncService(
             settings=container.settings,
             session_factory=container.session_factory,
@@ -249,6 +250,7 @@ def register_admin_routes(app: web.Application, container: AppContainer | None) 
                 "eventsFound": result.events_found,
                 "segmentsFound": result.segments_found,
                 "notificationsSent": result.notifications_sent,
+                "metrics": result.metrics,
                 "error": result.error,
             }
         )
