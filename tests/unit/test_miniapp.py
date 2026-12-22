@@ -531,7 +531,9 @@ async def test_public_schedule_distinguishes_empty_incomplete_and_stale(client, 
     check = SourceCheck(status="success", checked_at=NOW, map_snapshot=snapshot)
     session.scalar.return_value = check
     empty = await client.get(path)
-    assert empty.status == 200 and "не исключает аварий" in await empty.text()
+    html = await empty.text()
+    assert empty.status == 200 and "нет текущих или предстоящих плановых отключений" in html
+    assert "Аварии и внеплановые отключения в него не попадают." in html
     snapshot["incompleteDays"] = [str(DAY)]
     partial = await (await client.get(path)).text()
     assert "неполные" in partial and "нет текущих" not in partial

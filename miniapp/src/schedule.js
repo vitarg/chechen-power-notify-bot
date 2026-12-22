@@ -1,6 +1,8 @@
 import {isDateKey, outageTime} from './dates.js';
 import {readNoticeStreets} from './notice-streets.js';
 
+export const SCHEDULE_NOTE = 'Показываем только плановый график Чеченэнерго. Аварии и внеплановые отключения в него не попадают.';
+
 export const DEMO_ZONE = 'sheikh-mansurovsky';
 export const DEMO_DISTRICT_SUBSCRIPTION = {key: 'demo-sheikh-mansurovsky', name: 'Шейх-Мансуровский район'};
 

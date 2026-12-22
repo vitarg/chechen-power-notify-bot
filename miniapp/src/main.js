@@ -5,7 +5,7 @@ import {installCalendar} from './calendar.js';
 import {addDays, formatCheckTime, formatDate, isDateKey, outageTime, todayInGrozny} from './dates.js';
 import {noticeShare, shareNotice} from './share.js';
 import {mapStreets, noticeSelection} from './map-notices.js';
-import {loadSchedule} from './schedule.js';
+import {loadSchedule, SCHEDULE_NOTE} from './schedule.js';
 import {renderStreetList} from './notice-streets.js';
 import {installBotPromo} from './bot-promo.js';
 import {connectTelegram, isTelegramLaunch} from './telegram.js';
@@ -371,6 +371,7 @@ async function refreshSchedule() {
       let detail = 'Выберите другой день или проверьте карту позже.';
       if (demo) detail = 'Выберите «Сегодня», чтобы посмотреть примеры отключений.';
       else if (checkTime) detail = 'Расписание проверено ' + checkTime + '.';
+      if (!demo) detail += ' ' + SCHEDULE_NOTE;
       setCardMessage('На ' + formatDate(date, true) + ' объявлений нет', detail, false, 'Объявлений пока нет');
     }
   } catch (error) {

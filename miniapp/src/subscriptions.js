@@ -4,7 +4,7 @@ import {buildZoneTree} from './zone-tree.js';
 import {placeLabel, searchZones} from './zone-search.js';
 import {icon, scenery} from './subscription-art.js';
 import {moscowClock, planFor} from './subscription-schedule.js';
-import {loadSchedule} from './schedule.js';
+import {loadSchedule, SCHEDULE_NOTE} from './schedule.js';
 
 const PAGE_SIZE = 60;
 const FILTERS = [['all', 'Все'], ['district', 'Районы'], ['settlement', 'Города и сёла'], ['street', 'Улицы']];
@@ -768,6 +768,7 @@ export function installSubscriptions({
     else if (!planned.length) group.append(element('p', 'noplans', 'На сегодня по вашим подпискам объявлений нет.'));
     for (const {zone, events} of planned) group.append(placeRow(zone, true, events));
     feed.append(group);
+    if (!demo && !schedule.loading && !schedule.error) feed.append(hint(SCHEDULE_NOTE));
     if (!other.length) return;
     if (planned.length) {
       const section = heading(complete ? 'Без объявлений на сегодня' : 'Другие места', other.length);

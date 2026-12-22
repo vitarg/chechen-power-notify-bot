@@ -92,24 +92,24 @@ async def start(
         )
     await state.clear()
     map_url = container.settings.miniapp_url
+    greeting = (
+        "Привет! Я присылаю уведомления об отключениях света.\n\n"
+        "Показываем только плановый график Чеченэнерго. Аварии и внеплановые отключения в него не попадают.\n\n"
+    )
     if map_url and message.chat.type == ChatType.PRIVATE:
         await message.answer(
-            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
+            f"{greeting}"
             "Откройте мини-приложение, чтобы выбрать зону для уведомлений или посмотреть отключения на карте. "
             "Также зоны можно настроить прямо в чате — через кнопку ниже или команду /zones.",
             reply_markup=start_keyboard(map_url),
         )
     elif message.chat.type == ChatType.PRIVATE:
         await message.answer(
-            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
-            "Выберите зоны отключений через кнопку ниже или команду /zones, чтобы получать уведомления.",
+            f"{greeting}Выберите зоны отключений через кнопку ниже или команду /zones, чтобы получать уведомления.",
             reply_markup=start_keyboard(None),
         )
     else:
-        await message.answer(
-            "Привет! Я присылаю уведомления о плановых отключениях света.\n\n"
-            "Настроить подписки на зоны можно командой /zones."
-        )
+        await message.answer(f"{greeting}Настроить подписки на зоны можно командой /zones.")
 
 
 _KIND_LABELS = {

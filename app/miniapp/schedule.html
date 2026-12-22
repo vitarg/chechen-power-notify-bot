@@ -95,10 +95,11 @@
       % endif
     </p>
     <h1>${heading}</h1>
-    <p class="note">График Чеченэнерго · <time datetime="${today}">${today.strftime('%d.%m.%Y')}</time>
+    <p class="note"><time datetime="${today}">${today.strftime('%d.%m.%Y')}</time>
       % if checked_at:
       · Проверено в <time datetime="${checked_at.isoformat()}">${checked_at.strftime('%H:%M')}</time> мск
       % endif
+      <br>Показываем только плановый график Чеченэнерго. Аварии и внеплановые отключения в него не попадают.
     </p>
     <div class="actions">
       <form method="get" role="search" action="${place.path}">
@@ -139,8 +140,7 @@
         % if street:
         <p>Упоминаний улицы «${street}» в объявлениях нет.</p>
         % elif label == "Сегодня":
-        <p>В графике на сегодня нет текущих или предстоящих плановых отключений.
-          Это не исключает аварий и изменений в графике.</p>
+        <p>В графике на сегодня нет текущих или предстоящих плановых отключений.</p>
         % else:
         <p>Плановых отключений в графике пока нет.</p>
         % endif
